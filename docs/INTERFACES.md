@@ -25,6 +25,25 @@ class EarableSample:
     gyro: Optional[tuple[float, float, float]] = None  # deg/s
     rssi_dbm: Optional[float] = None                   # as seen by the hub
 
+# earable -> hub: raw signal chunks (proposed; confirm the real channels and
+# sampling rates after T-02). Use these for our own signal processing.
+@dataclass
+class SignalChunk:
+    ts_start: float        # time of the first sample
+    fs_hz: float           # sampling rate of this channel
+    channel: str           # e.g. "ppg_green", "ppg_ir", "acc_x", "bone_acc", "mag_x"
+    samples: list[float]
+
+# earable (signal processing) -> hub: derived features (proposed)
+@dataclass
+class EarableFeatures:
+    ts: float
+    hr_bpm: Optional[float] = None
+    hrv_rmssd_ms: Optional[float] = None
+    resp_rate_bpm: Optional[float] = None
+    motion_level: Optional[float] = None   # 0..1, from IMU
+    quality: float = 0.0                   # 0..1, trust in the PPG-derived values
+
 # hub (decision logic) -> everyone
 @dataclass
 class StressEvent:
@@ -83,7 +102,7 @@ class STT(Protocol):
     def transcribe(self, wav: bytes) -> str: ...
 ```
 
-Backends: `piper` (default), `elevenlabs`, `espeak`, `mock`. The backend is chosen by `TTS_BACKEND` / `STT_BACKEND` in `.env`; see DECISIONS.md D-003. Playback stays separate from synthesis, so any backend can play through the station speaker.
+Backends: `piper` (default), `espeak`, `kokoro` (to try), `mock`. All run on the Jetson. The backend is chosen by `TTS_BACKEND` / `STT_BACKEND` in `.env`; see DECISIONS.md D-007. Playback stays separate from synthesis, so any backend can play through the station speaker.
 
 ## Mock rule
 

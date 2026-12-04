@@ -21,7 +21,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 
 ## D-003: Voice runs locally by default; ElevenLabs is optional
 - **Date:** 2026-12-04
-- **Status:** accepted
+- **Status:** superseded by D-007
 - **Decision:** Text to speech sits behind one interface (`voice/`, see `docs/INTERFACES.md`) with swappable backends:
   1. `piper`: default, offline neural TTS on the Jetson.
   2. `elevenlabs`: used only if we get an API key from the partner.
@@ -47,9 +47,23 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 
 ## D-006: Audio plays on the station speaker first
 - **Date:** 2026-12-04
-- **Status:** proposed
+- **Status:** accepted
 - **Decision:** Voice output goes through the Hama E80 speaker on the base station. Playing audio inside the OpenEarable is a stretch goal.
 - **Why:** The OpenEarable's audio needs an Android phone with LE Audio, which we may not have.
+
+## D-007: Voice is fully on-device; no ElevenLabs
+- **Date:** 2026-12-04
+- **Status:** accepted
+- **Supersedes:** D-003
+- **Decision:** We have no ElevenLabs API key, so the cloud backend is dropped. Text to speech runs on the Jetson behind the same `TTS` interface (`docs/INTERFACES.md`) with these backends:
+  1. `piper`: default, offline neural TTS.
+  2. `espeak`: robotic last-resort fallback that always works.
+  3. `kokoro`: more natural voice, heavier. Try it only after the first slice works and only if the Jetson keeps up.
+  4. `mock`: writes the text to the log, for development.
+
+  Speech to text, when needed: local Whisper (`faster-whisper` or `whisper.cpp`), with a `mock` backend.
+- **Why:** No key, unreliable venue Wi-Fi, lower latency, and a better privacy story for elderly users.
+- **Consequence:** Spoken sentences come from fixed templates unless we decide on a local model or an API for wording (see open questions). Scene description needs a local model or plain detector labels read out by a template.
 
 ---
 

@@ -2,6 +2,8 @@
 
 What we hold, what each part can do for the Personal Companion idea, and what we should therefore build.
 
+> Voice is on-device (DECISIONS.md D-007); there is no ElevenLabs key.
+>
 > Written from general knowledge of these products, not from datasheets. Anything marked **VERIFY** must be checked on the real hardware before we rely on it. See the smoke-test list at the end.
 
 Related: [README](../README.md) (idea, architecture, plan).
@@ -19,7 +21,7 @@ Related: [README](../README.md) (idea, architecture, plan).
 | Item | What it gives us | Use in project | Notes |
 |---|---|---|---|
 | OpenEarable 2 | Heart rate / PPG, skin temperature, 9-axis IMU, bone-conduction accelerometer, two mics, speaker, BLE (supports LE Audio). VERIFY exact sensor list on our unit | Stress signals, head motion, BLE signal strength for zones | Streams over BLE. Official app and open-source libraries exist (VERIFY which one gives us raw data fastest). Prototype, non-medical use only |
-| Jetson Orin Nano Dev Kit | GPU compute, USB, DisplayPort, 40-pin GPIO, I2C, Wi-Fi and Bluetooth card (VERIFY it is fitted) | The hub. Runs BLE client, camera pipeline, decision logic, cloud calls | Needs JetPack flashed to the microSD. Plan time for setup |
+| Jetson Orin Nano Dev Kit | GPU compute, USB, DisplayPort, 40-pin GPIO, I2C, Wi-Fi and Bluetooth card (VERIFY it is fitted) | The hub. Runs BLE client, camera pipeline, decision logic, on-device voice, optional API calls | Needs JetPack flashed to the microSD. Plan time for setup |
 | OAK-D Lite | Stereo depth, 4K colour, on-board neural network inference over USB-C | Person detection, pose, fall detection, scene frames for the LLM | Runs models without loading the Jetson. Needs the DepthAI library |
 | WowRobo USB camera, 2 MP | Plain USB (UVC) video | Backup or second view | Probably redundant if OAK-D Lite works |
 | Waveshare 7" LCD (H) | 1024x600 display, touch | Status screen for the demo: heart rate, state, last message | Not essential for the product, very useful for the pitch |
@@ -38,11 +40,11 @@ Not in hand: Raspberry Pi 5, Arduino UNO Q, Arduino Nano ESP32. Do not plan arou
 | Feature | Needs | Feasibility | Main risk |
 |---|---|---|---|
 | Hub gets live data from the earable | OpenEarable, Jetson BLE | Medium. Depends on the data path | Getting a stable BLE stream, or having to go through a phone |
-| Voice output (ElevenLabs) | Network, speaker | High | Wi-Fi at the venue, speaker connection |
+| Voice output (on-device TTS: Piper, espeak fallback) | Speaker, Jetson CPU/GPU | High | Speaker connection, voice quality |
 | Stress detection | PPG heart rate, IMU, skin temp | Medium to low for real accuracy. High for a demo with a baseline and threshold | PPG is noisy when the person moves. Skin temperature changes slowly |
-| Calming message | Stress trigger, LLM, ElevenLabs | High once the trigger works | Wording and tone, not tech |
+| Calming message | Stress trigger, message templates (or a local LLM), on-device TTS | High once the trigger works | Wording and tone, not tech |
 | Fall detection | OAK-D Lite, pose or depth model | Medium to high | False alarms. Needs a clear camera view and a staged demo |
-| "What do you see?" | Camera frame, vision LLM, ElevenLabs | High | Latency of cloud round trip |
+| "What do you see?" | OAK-D detector labels read out by a template. A local vision-language model or an API only if we have one | High for labels, low to medium for full descriptions | A local model may be too slow on the Jetson |
 | Voice question from the person | Mic or earable mic, speech to text | Medium | Mic hardware (risk 3). Earable mic could replace it |
 | Zone-level location (near / far) | BLE signal strength | Medium for near/far. Low for rooms | Signal strength is noisy and body-dependent |
 | Spoken directions | Location plus head direction | Low | Needs good location first. Probably out of scope |
@@ -63,7 +65,7 @@ Not in hand: Raspberry Pi 5, Arduino UNO Q, Arduino Nano ESP32. Do not plan arou
 
 - Earable data reaches the Jetson over BLE.
 - Simple stress rule: heart rate well above the person's own resting baseline, while motion is low.
-- Jetson writes a calming message, ElevenLabs speaks it through the station speaker.
+- Hub picks a calming message from templates (or a local model), Piper speaks it through the station speaker.
 - Small status screen showing live values and the current state.
 
 **Stretch 1, camera safety (if the loop works by Saturday):**
@@ -92,7 +94,7 @@ Tick each when done and note the result. A failure on an early item changes the 
 - [ ] Jetson sees Bluetooth (`bluetoothctl`) and Wi-Fi
 - [ ] Jetson connects to the OpenEarable over BLE and prints heart rate and IMU values
 - [ ] Speaker plays sound from the Jetson
-- [ ] ElevenLabs text to speech plays through the speaker
+- [ ] Piper text to speech plays through the speaker (espeak as fallback)
 - [ ] OAK-D Lite streams video and depth
 - [ ] Microphone records usable audio (or we decide to drop voice input)
 - [ ] BNO055 reads over I2C (low priority)

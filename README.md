@@ -12,7 +12,7 @@ Track: **Personal Companion**.
 
 ## Idea
 
-An assistive companion for elderly and visually impaired people. The person wears an earphone with sensors (OpenEarable). A base station in the room reads the signals, decides what is going on, and talks to the person with a natural voice. The voice runs locally on the station by default; ElevenLabs is optional (see DECISIONS.md D-003).
+An assistive companion for elderly and visually impaired people. The person wears an earphone with sensors (OpenEarable). A base station in the room reads the signals, decides what is going on, and talks to the person with a natural voice. The voice is generated on the station itself (on-device text to speech, no cloud account needed; see DECISIONS.md D-007).
 
 Three possible behaviours. We may build only one or two of them:
 
@@ -27,13 +27,13 @@ Three possible behaviours. We may build only one or two of them:
    PPG, IMU, skin temp, mics
         |  BLE
         v
- Base station (Jetson Orin Nano in hand; Raspberry Pi 5 optional; hub choice TBD)
+ Base station (NVIDIA Jetson Orin Nano, see D-002)
    - reads earphone signals
    - camera: fall detection / scene description
    - decision logic (stress, location, fall)
-   - voice: local TTS (Piper) by default, ElevenLabs if a key exists,
-     espeak as fallback; local Whisper for speech to text (later)
-   - optional cloud: LLM for wording / scene description, n8n (TBD)
+   - voice: on-device TTS (Piper by default, espeak as fallback);
+     local Whisper for speech to text (later)
+   - optional: LLM for wording / scene description (local or API, TBD)
         |
         v
  Audio out: Hama speaker at the station (earphone via LE Audio is a stretch)
@@ -41,7 +41,7 @@ Three possible behaviours. We may build only one or two of them:
 
 Open technical questions:
 
-- How do we get live data from the OpenEarable to the hub? Direct BLE to the Pi, or through a phone app (TBD).
+- How do we get live data from the OpenEarable to the hub? Direct BLE to the Jetson, or through a phone app (TBD).
 - Can we play audio into the earphone? It needs an Android phone with LE Audio. Fallback: a speaker at the station.
 - BLE signal strength is noisy. We aim for zone-level location (near / far / which room), not exact distance.
 
@@ -87,7 +87,7 @@ Optional, available any time from the desk (large stock): Raspberry Pi Pico 2 W 
 ├── hub/              orchestrator and decision logic (Jetson)
 ├── earable/          OpenEarable data collection and features
 ├── vision/           cameras, fall detection, scene description
-├── voice/            TTS / STT backends (piper, elevenlabs, espeak, mock)
+├── voice/            TTS / STT backends (piper, espeak, mock; kokoro to try)
 ├── ui/               touchscreen interface
 └── hardware/         enclosure models and wiring notes
 ```

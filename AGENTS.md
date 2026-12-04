@@ -41,7 +41,7 @@ You may change your own module freely. In someone else's module, keep changes mi
 9. **Stop loops.** After 3 failed attempts at the same error, or 45 minutes stuck, write it under *Blocked* in `PROGRESS.md` and switch tasks or ask a human.
 10. **Secrets never enter git.** Keys go in `.env`, which is gitignored. `.env.example` lists names only. Never print keys in logs or chat.
 11. **No big files in git.** Models, recordings and videos go in `models/` and `data/` (both gitignored). Commit a download script instead.
-12. **The hardware is borrowed.** No firmware flashing, storage formatting, JetPack upgrades or `apt full-upgrade` on the Jetson without both humans agreeing. Everything goes back to the desk complete.
+12. **The hardware is borrowed.** No firmware flashing, storage formatting, JetPack upgrades or `apt full-upgrade` on the Jetson without both humans agreeing. Everything goes back to the desk complete. Writing a JetPack image to our own microSD card is agreed and expected for T-01.
 13. **The demo is the deliverable.** If something doesn't improve the Sunday demo, it waits. Check the demo script in `PROGRESS.md`.
 14. **End every session with a log entry.** Append 3-5 lines to the log in `PROGRESS.md`: what changed, what is broken, what comes next. Update the task status.
 
