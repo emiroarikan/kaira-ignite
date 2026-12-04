@@ -76,6 +76,12 @@ class UiAction:
     action: Literal["im_ok", "call"]   # "call" is sent after a 2 s press-and-hold; "im_ok" also cancels a call
     # proposed (T-19, optional): "describe" asks the camera what is in front of the person
 
+# hub -> notifier: start the emergency call (T-18). Demo version: simulated call and an alert to a teammate
+@dataclass
+class CallRequest:
+    ts: float
+    reason: str           # "no answer after a fall" | "call button"
+
 # voice (speech to text) -> hub
 @dataclass
 class UserUtterance:
