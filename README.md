@@ -68,6 +68,8 @@ Picked up from the hackathon hardware desk on 2026-12-04. Everything must be ret
 
 Not in hand yet (reserved in the form, not confirmed at pickup): Raspberry Pi 5 8 GB kit, Arduino UNO Q kit, Arduino Nano ESP32.
 
+Details on what each part can do, risks and the proposed scope: [docs/hardware-scope.md](docs/hardware-scope.md).
+
 Optional, available any time from the desk (large stock): Raspberry Pi Pico 2 W / Pico 2 WH. Possible use: extra BLE nodes or small sensor nodes. Not required for the core demo.
 
 ## Repository layout
