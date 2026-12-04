@@ -13,7 +13,7 @@ from ui.server import UiServer
 from .brain import Brain, BrainConfig
 from .bus import Bus
 from .messages import CallRequest, FallEvent, SpeakRequest, StressEvent, UiAction, UiState
-from .mock import MockEarable, MockInjector
+from .mock import MockEarable, MockInjector, ReplayEarable
 
 log = logging.getLogger(__name__)
 
@@ -58,11 +58,13 @@ async def _mock_notifier(bus: Bus) -> None:
             log.info("stress event: %s %.2f (%s)", m.level, m.score, m.reason)
 
 
-async def run(mock: bool, host: str, port: int, cfg: BrainConfig) -> None:
+async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool = False) -> None:
     if not mock:
         raise SystemExit("Only --mock exists so far: the real earable, vision and voice backends are not written yet.")
     bus, brain = Bus(), Brain(cfg)
-    earable = MockEarable(bus)
+    earable = ReplayEarable(bus) if replay else MockEarable(bus)
+    if replay:
+        log.info("earable: replaying a real recording through EarableProcessor (key 2 plays it faster)")
 
     async def on_action(a: dict) -> None:
         bus.publish(UiAction(ts=a["ts"], action=a["action"]))

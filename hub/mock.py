@@ -6,6 +6,8 @@ import random
 import time
 
 from earable.messages import EarableFeatures
+from earable.pipeline import EarableProcessor
+from earable.replay import FixturePlayer
 
 from .bus import Bus
 from .messages import FallEvent, UiAction, UiState
@@ -34,17 +36,44 @@ class MockEarable:
             return self.base + 3  # following the circle brings the pulse down
         return self.base * 1.4 if self.stressed else self.base
 
+    def _follow_screen(self) -> None:
+        while not self._ui.empty():
+            mode = self._ui.get_nowait().mode
+            if mode != self.mode and mode in ("breathing", "ok"):  # only a change of screen calms the mock
+                self.stressed = False
+            self.mode = mode
+
     async def run(self) -> None:
         hr = self.base
         while True:
-            while not self._ui.empty():
-                mode = self._ui.get_nowait().mode
-                if mode != self.mode and mode in ("breathing", "ok"):  # only a change of screen calms the mock
-                    self.stressed = False
-                self.mode = mode
+            self._follow_screen()
             hr += (self._target() - hr) * 0.25
             self.bus.publish(EarableFeatures(ts=time.time(), hr_bpm=round(hr + random.uniform(-0.8, 0.8), 1),
                                              quality=0.95, motion_level=0.03))
+            await asyncio.sleep(self.period_s)
+
+
+class ReplayEarable(MockEarable):
+    """Like MockEarable, but the numbers come from the real pipeline (T-22): a real OpenEarable recording
+    is replayed through `EarableProcessor`. The stress spike plays the recording faster, so the measured
+    pulse rises; the screen and the debug keys work exactly as with the fake earable."""
+
+    def __init__(self, bus: Bus, base: float = 72.0, period_s: float = 1.0, prime_s: float = 10.0) -> None:
+        super().__init__(bus, base, period_s)
+        self.prime_s = prime_s  # fill the pipeline window at start so a heart rate shows at once
+
+    async def run(self) -> None:
+        player = FixturePlayer.from_fixture(t0=time.time() - self.prime_s)
+        proc = EarableProcessor()
+        for c in player.next_chunks(self.prime_s):
+            proc.push(c)
+        speed = 1.0
+        while True:
+            self._follow_screen()
+            speed += (self._target() / self.base - speed) * 0.25
+            for c in player.next_chunks(self.period_s, speed):
+                proc.push(c)
+            self.bus.publish(proc.compute())
             await asyncio.sleep(self.period_s)
 
 
