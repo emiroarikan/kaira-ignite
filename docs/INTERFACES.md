@@ -25,8 +25,9 @@ class EarableSample:
     gyro: Optional[tuple[float, float, float]] = None  # deg/s
     rssi_dbm: Optional[float] = None                   # as seen by the hub
 
-# earable -> hub: raw signal chunks. Channels and rates are confirmed from the firmware
-# (see docs/hardware-scope.md section 3); check them on our device in T-02.
+# earable -> hub: raw signal chunks. Confirmed on our device in T-02 (docs/earable-device.md):
+# the relay sends one sample per event (device timestamp in microseconds), so the reader groups
+# samples into chunks. Demo rates: ppg.* and acc/gyro/mag 50 Hz, optical_temp 4 Hz.
 # The firmware sends no heart rate, so we compute it ourselves from ppg.*
 @dataclass
 class SignalChunk:
