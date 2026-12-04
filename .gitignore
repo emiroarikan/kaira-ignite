@@ -29,3 +29,6 @@ data/
 *.wav
 *.mp4
 *.blend1
+
+# Local hackathon extras (not part of the deliverable)
+screensaver.html
