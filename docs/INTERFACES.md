@@ -25,13 +25,15 @@ class EarableSample:
     gyro: Optional[tuple[float, float, float]] = None  # deg/s
     rssi_dbm: Optional[float] = None                   # as seen by the hub
 
-# earable -> hub: raw signal chunks (proposed; confirm the real channels and
-# sampling rates after T-02). Use these for our own signal processing.
+# earable -> hub: raw signal chunks. Channels and rates are confirmed from the firmware
+# (see docs/hardware-scope.md section 3); check them on our device in T-02.
+# The firmware sends no heart rate, so we compute it ourselves from ppg.*
 @dataclass
 class SignalChunk:
     ts_start: float        # time of the first sample
     fs_hz: float           # sampling rate of this channel
-    channel: str           # e.g. "ppg_green", "ppg_ir", "acc_x", "bone_acc", "mag_x"
+    channel: str           # "ppg.red", "ppg.ir", "ppg.green", "ppg.ambient", "acc.x", "gyro.x", "mag.x",
+                           # "bone_acc.x", "optical_temp", "mic.inner", "mic.outer" (names follow open-wearables)
     samples: list[float]
 
 # earable (signal processing) -> hub: derived features (proposed)
@@ -65,6 +67,12 @@ class ZoneEvent:
     ts: float
     zone: str             # e.g. "near_station", "far", "kitchen"
     confidence: float
+
+# ui -> hub: button presses on the touchscreen
+@dataclass
+class UiAction:
+    ts: float
+    action: Literal["im_ok", "call"]
 
 # voice (speech to text) -> hub
 @dataclass

@@ -41,8 +41,8 @@ Three possible behaviours. We may build only one or two of them:
 
 Open technical questions:
 
-- How do we get live data from the OpenEarable to the hub? Direct BLE to the Jetson, or through a phone app (TBD).
-- Can we play audio into the earphone? It needs an Android phone with LE Audio. Fallback: a speaker at the station.
+- How do we get live data from the OpenEarable to the hub? Proposed: through the phone app's WebSocket connector (D-008). Direct BLE from the Jetson is a later option.
+- Can we play audio into the earphone? Probably yes through the phone relay (`store_sound` / `play_sound`, D-009), no LE Audio needed. Fallback: a speaker at the station.
 - BLE signal strength is noisy. We aim for zone-level location (near / far / which room), not exact distance.
 
 ## Hardware

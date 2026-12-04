@@ -65,11 +65,26 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** No key, unreliable venue Wi-Fi, lower latency, and a better privacy story for elderly users.
 - **Consequence:** Spoken sentences come from fixed templates unless we decide on a local model or an API for wording (see open questions). Scene description needs a local model or plain detector labels read out by a template.
 
+## D-008: Phone app is the middleman to the OpenEarable (first version)
+- **Date:** 2026-12-04
+- **Status:** proposed
+- **Decision:** The OpenEarable connects to a phone running the OpenWearables app. The app's WebSocket connector exposes the earable to the Jetson over Wi-Fi (`ws://<phone-ip>:8765/ws`), read with the `open-wearables` Python client. Direct BLE from the Jetson is a later option.
+- **Why:** The relay is documented and has an official Python client. Direct BLE has no ready client and depends on the Jetson's Bluetooth.
+- **Consequence:** We need one phone, and a network both devices share (phone hotspot is the safe choice). `earable/` has a `phone_ws` backend (real), plus `mock`. Accept once T-02 and T-16 pass.
+
+## D-009: Voice can play in the earphone through the phone relay
+- **Date:** 2026-12-04
+- **Status:** proposed
+- **Decision:** Besides the station speaker (D-006), the hub can send synthesized speech to the earable with the WebSocket `store_sound` and `play_sound` calls. The station speaker stays as the fallback.
+- **Why:** Speech in the ear suits visually impaired users better and needs no LE Audio phone. Limits on size and latency are unknown.
+- **Consequence:** Accept after T-16 shows it works. Does not replace D-006 until then.
+
 ---
 
 ## Open questions
 
 - Which LLM, if any, writes the spoken sentences and describes scenes? Options: fixed text templates (no model), a small local model on the Jetson, or a partner API if credits exist.
-- How do we get live OpenEarable data? Direct BLE from the Jetson, or through the phone app?
+- Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?
+- How does the emergency "Call" button work (simulated alert, Android automation)? See `docs/hardware-scope.md` section 9.
 - Is n8n part of the build or only a nice-to-have?
 - Is the touchscreen UI a web page (kiosk browser) or a native app?
