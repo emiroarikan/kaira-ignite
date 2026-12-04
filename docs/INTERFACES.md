@@ -1,0 +1,90 @@
+# Interfaces
+
+The contracts between modules. If you change anything here, do it in the same commit as the code change and add a line to the log in `PROGRESS.md`.
+
+## Transport
+
+For now everything runs in one process. The hub owns an `asyncio` event bus; modules publish and subscribe to the message types below. If we later split processes, the same messages go over JSON (local WebSocket or ZeroMQ, to be decided in `DECISIONS.md`).
+
+All timestamps are `ts: float`, Unix seconds. Optional fields may be `None`.
+
+## Messages
+
+```python
+from dataclasses import dataclass
+from typing import Literal, Optional
+
+# earable -> hub
+@dataclass
+class EarableSample:
+    ts: float
+    hr_bpm: Optional[float] = None
+    spo2_pct: Optional[float] = None
+    skin_temp_c: Optional[float] = None
+    acc: Optional[tuple[float, float, float]] = None   # m/s^2
+    gyro: Optional[tuple[float, float, float]] = None  # deg/s
+    rssi_dbm: Optional[float] = None                   # as seen by the hub
+
+# hub (decision logic) -> everyone
+@dataclass
+class StressEvent:
+    ts: float
+    level: Literal["low", "medium", "high"]
+    score: float          # 0..1
+    reason: str           # e.g. "HR 32% over baseline for 60 s"
+
+# vision or earable IMU -> hub
+@dataclass
+class FallEvent:
+    ts: float
+    confidence: float     # 0..1
+    source: Literal["camera", "imu"]
+
+# earable / hub -> hub
+@dataclass
+class ZoneEvent:
+    ts: float
+    zone: str             # e.g. "near_station", "far", "kitchen"
+    confidence: float
+
+# voice (speech to text) -> hub
+@dataclass
+class UserUtterance:
+    ts: float
+    text: str
+
+# hub -> voice
+@dataclass
+class SpeakRequest:
+    ts: float
+    text: str
+    priority: Literal["normal", "urgent"] = "normal"
+    interrupt: bool = False   # stop whatever is playing
+
+# hub -> ui
+@dataclass
+class UiState:
+    ts: float
+    mode: Literal["ok", "stress", "fall_alert", "guiding"]
+    message: str
+    hr_bpm: Optional[float] = None
+```
+
+## Voice backends
+
+```python
+from typing import Protocol
+
+class TTS(Protocol):
+    def synth(self, text: str) -> bytes:
+        """Return WAV bytes."""
+
+class STT(Protocol):
+    def transcribe(self, wav: bytes) -> str: ...
+```
+
+Backends: `piper` (default), `elevenlabs`, `espeak`, `mock`. The backend is chosen by `TTS_BACKEND` / `STT_BACKEND` in `.env`; see DECISIONS.md D-003. Playback stays separate from synthesis, so any backend can play through the station speaker.
+
+## Mock rule
+
+Every module that produces messages must have a mock that emits realistic fake data, for example a heart rate drifting around 70 bpm with a spike on a key press. The full demo flow must be runnable with `python -m hub --mock`.

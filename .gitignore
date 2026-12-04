@@ -17,3 +17,15 @@ venv/
 # Data / recordings
 *.log
 recordings/
+
+# Big or generated files (use download scripts instead)
+*.key
+.pytest_cache/
+.ruff_cache/
+models/
+data/
+*.oe
+*.onnx
+*.wav
+*.mp4
+*.blend1

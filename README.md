@@ -12,7 +12,7 @@ Track: **Personal Companion**.
 
 ## Idea
 
-An assistive companion for elderly and visually impaired people. The person wears an earphone with sensors (OpenEarable). A base station in the room reads the signals, decides what is going on, and talks to the person with a natural voice.
+An assistive companion for elderly and visually impaired people. The person wears an earphone with sensors (OpenEarable). A base station in the room reads the signals, decides what is going on, and talks to the person with a natural voice. The voice runs locally on the station by default; ElevenLabs is optional (see DECISIONS.md D-003).
 
 Three possible behaviours. We may build only one or two of them:
 
@@ -31,15 +31,12 @@ Three possible behaviours. We may build only one or two of them:
    - reads earphone signals
    - camera: fall detection / scene description
    - decision logic (stress, location, fall)
-        |  HTTPS
-        v
- Cloud services
-   - ElevenLabs: text to speech (and speech to text if needed)
-   - LLM for wording and scene description
-   - n8n for workflow glue (TBD)
+   - voice: local TTS (Piper) by default, ElevenLabs if a key exists,
+     espeak as fallback; local Whisper for speech to text (later)
+   - optional cloud: LLM for wording / scene description, n8n (TBD)
         |
         v
- Audio out: speaker at the station (or phone / earphone via LE Audio, TBD)
+ Audio out: Hama speaker at the station (earphone via LE Audio is a stretch)
 ```
 
 Open technical questions:
@@ -73,34 +70,37 @@ Not in hand yet (reserved in the form, not confirmed at pickup): Raspberry Pi 5 
 
 Optional, available any time from the desk (large stock): Raspberry Pi Pico 2 W / Pico 2 WH. Possible use: extra BLE nodes or small sensor nodes. Not required for the core demo.
 
-## Repository layout (proposed)
+## Repository layout
 
 ```
 .
-├── README.md
-├── docs/           notes, diagrams, pitch material
-├── hub/            code running on the Raspberry Pi
-├── vision/         camera / fall detection code
-├── earable/        OpenEarable data collection and parsing
-└── voice/          ElevenLabs and prompt logic
+├── README.md         what the project is (this file)
+├── AGENTS.md         rules for humans and AI agents: read first
+├── CLAUDE.md         points Claude Code to AGENTS.md
+├── DECISIONS.md      settled choices and open questions
+├── PROGRESS.md       task board, demo script, blockers, session log
+├── .env.example      config names (copy to .env, never commit .env)
+├── docs/
+│   └── INTERFACES.md messages between modules
+├── hub/              orchestrator and decision logic (Jetson)
+├── earable/          OpenEarable data collection and features
+├── vision/           cameras, fall detection, scene description
+├── voice/            TTS / STT backends (piper, elevenlabs, espeak, mock)
+├── ui/               touchscreen interface
+└── hardware/         enclosure models and wiring notes
 ```
+
+## Working together
+
+We build this with two people and several AI agents in parallel. The workflow:
+
+1. Pull, then read `PROGRESS.md` and `DECISIONS.md`.
+2. Claim one task on the board.
+3. Work only through the contracts in `docs/INTERFACES.md`, mock first.
+4. Commit small, then log what you did in `PROGRESS.md`.
+
+All rules are in `AGENTS.md`.
 
 ## Getting started
 
-TBD. Will list setup steps, required API keys (ElevenLabs etc.) and how to run the demo. Keep keys in a local `.env` file and never commit it.
-
-## Plan for the weekend
-
-- [ ] Pick up hardware, confirm what we actually got
-- [ ] Get sensor data from the OpenEarable
-- [ ] Get ElevenLabs speaking from the hub
-- [ ] First end-to-end loop: signal in, decision, voice out
-- [ ] Camera and fall detection (if time allows)
-- [ ] Zone-level location with BLE (if time allows)
-- [ ] Demo script and pitch
-
-## Decisions log
-
-| Date | Decision |
-|---|---|
-| 2026-12-04 | Track: Personal Companion. Target users: elderly and visually impaired. |
+No code yet. The target is `python -m hub --mock`, which runs with no hardware and no keys. See `AGENTS.md` section 6.
