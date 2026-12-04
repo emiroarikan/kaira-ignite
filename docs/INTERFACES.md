@@ -72,7 +72,8 @@ class ZoneEvent:
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call"]
+    action: Literal["im_ok", "call"]   # "call" is sent after a 2 s press-and-hold; "im_ok" also cancels a call
+    # proposed (T-19, optional): "describe" asks the camera what is in front of the person
 
 # voice (speech to text) -> hub
 @dataclass
@@ -92,9 +93,11 @@ class SpeakRequest:
 @dataclass
 class UiState:
     ts: float
-    mode: Literal["ok", "stress", "fall_alert", "guiding"]
+    mode: Literal["ok", "stress", "breathing", "fall_alert", "calling", "guiding"]
     message: str
     hr_bpm: Optional[float] = None
+    countdown_s: Optional[int] = None   # fall_alert: seconds until the call starts; the hub owns the timer
+    # proposed (T-19, optional): mode "describe" shows `message` (scene description) in large text
 ```
 
 ## Voice backends

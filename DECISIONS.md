@@ -79,6 +79,13 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** Speech in the ear suits visually impaired users better and needs no LE Audio phone. Limits on size and latency are unknown.
 - **Consequence:** Accept after T-16 shows it works. Does not replace D-006 until then.
 
+## D-010: Touchscreen UI is a local web page in a kiosk browser
+- **Date:** 2026-12-04
+- **Status:** proposed
+- **Decision:** `ui/` serves one HTML page with `aiohttp`. The hub pushes `UiState` over a WebSocket and gets `UiAction` back. The Jetson shows the page in Chromium kiosk mode.
+- **Why:** It can be built and checked in a Mac browser while the Jetson is not ready, it has no heavy dependencies, and large high-contrast text is easy to style.
+- **Consequence:** Answers the open question on web page versus native app. Accept once the page runs on the Jetson screen (T-08).
+
 ---
 
 ## Open questions
@@ -87,4 +94,3 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?
 - How does the emergency "Call" button work (simulated alert, Android automation)? See `docs/hardware-scope.md` section 9.
 - Is n8n part of the build or only a nice-to-have?
-- Is the touchscreen UI a web page (kiosk browser) or a native app?

@@ -27,17 +27,18 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-05 | Stress heuristic v0: heart rate above personal baseline triggers a `StressEvent`. Include a baseline step and ignore data when motion is high or signal quality is low | hub | | todo |
 | T-06 | OAK-D Lite on the Jetson: person detection running | vision | | todo |
 | T-07 | Fall detection v0 (pose or bounding-box heuristic) emits a `FallEvent` | vision | | todo |
-| T-08 | Touchscreen UI v0: status, live heart rate, big "I'm okay" button | ui | | todo |
+| T-08 | Touchscreen UI v0: status, live heart rate, big "I'm okay" button | ui | Emirhan | doing |
 | T-09 | Zone detection from RSSI (stretch) | earable | | todo |
 | T-10 | Base station enclosure in Blender (Jetson and 7" screen), print | hardware | | todo |
 | T-11 | Create the repo, add the remote, push. Done on GitHub: `emiroarikan/kaira-ignite` (private), Bahadır invited | infra | Emirhan | done |
-| T-12 | Pitch deck and final demo script | docs | | todo |
+| T-12 | Final demo script and rehearsal (no pitch deck needed, submission is a live demo) | docs | | todo |
 | T-16 | Phone relay: pick the phone, put phone and Jetson on one network (hotspot), test `store_sound` / `play_sound` for speech in the earable | earable | | todo |
 | T-17 | Load test: OAK-D pose detection, Piper and the status screen together for 10 minutes; note RAM and CPU (`tegrastats`) | hub | | todo |
 | T-18 | Emergency "Call" button: demo version with a simulated call screen and an alert to a teammate's phone (see hardware-scope section 9) | ui | | todo |
-| T-13 | Ask the organisers whether the submission must be on GitLab; if so, mirror the repo | infra | | todo |
+| T-13 | Ask the organisers whether the submission must be on GitLab. Answered: live demo only, no GitLab, no pitch deck | infra | Emirhan | done |
 | T-14 | Earable signal processing: motion-robust heart rate, HRV, respiration rate and a signal quality index from raw PPG and IMU, emitting `EarableFeatures` | earable | | todo |
 | T-15 | IMU fall detection (impact then stillness) as a second `FallEvent` source | earable | | todo |
+| T-19 | Optional: "What's in front of me?" for visually impaired users. A button on the screen (`UiAction` "describe") makes the camera read out what it sees; the text shows in large type (`UiState` mode "describe") and is spoken. Needs T-06 detector labels. Contract is proposed in `docs/INTERFACES.md`; free for another agent (see `orchestration`), start with the UI half using mock text | ui | | todo |
 | T-16 | Document the demo wiring, processing flow, and bandwidth budget | docs | Codex | done |
 
 ## Blocked
@@ -55,3 +56,8 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
   Live BLE cadence, HDMI audio, and integrated latency still need a bench run. Next: T-01 and T-02 in parallel, then test the mock and OAK paths.
 - **2026-12-04 21:40 (Claude, for Emirhan):** Researched the OpenEarable GitHub repos and updated `docs/hardware-scope.md` (sensors and rates, phone WebSocket relay, audio into the ear, answers to the whiteboard questions). Proposed D-008 (data path) and D-009 (voice in the ear). Added `UiAction` and real channel names to `docs/INTERFACES.md`. Added T-16 to T-18. Nothing tested on hardware yet.
 - **2026-12-04 22:00 (Claude, for Emirhan):** Claimed T-01 (Jetson) for Emirhan and T-02 (OpenEarable) for Bahadır, both set to `doing`.
+- **2026-12-04 22:15 (Claude, for Emirhan):** Claimed T-08 (touchscreen UI) for Emirhan while the JetPack image is flashing for T-01. Emirhan now holds T-01 and T-08; T-01 stays the priority once the flash finishes. Plan: test screen and touch from the Mac first, build the UI against a mock `UiState`. Nothing built yet.
+- **2026-12-04 22:30 (Emirhan, noted by Claude):** Waveshare 7" screen and touch tested on a Mac: works. Still to re-check on the Jetson (needs the DP-to-HDMI adapter and a booted JetPack). Next: T-08 UI scaffold once the plan is approved.
+- **2026-12-04 22:45 (Emirhan, noted by Claude):** Submission is a live demo only: no GitLab mirror, no pitch deck. Closed T-13, narrowed T-12 to the demo script and a rehearsal. The working demo is now the whole deliverable.
+- **2026-12-04 23:10 (Claude, for Emirhan):** T-08 v0 in `ui/`: aiohttp server, one-page UI with four modes, live heart rate and an "I'm okay" button, mock data (`python -m ui --mock`, keys 1-4 switch mode). Added `requirements.txt`, `pytest.ini`, `tests/test_ui.py` (3 pass), and proposed D-010. Tested over a real WebSocket run; the look has not been checked on the 7" screen yet. Next: check on the Waveshare, then wire into the hub (T-04) and try kiosk mode on the Jetson.
+- **2026-12-05 00:05 (Claude, for Emirhan):** T-08 now has the fall countdown that ends in a simulated call, a press-and-hold (2 s) "Call for help" button, a breathing circle (4 s in, 6 s out), a heart-rate sparkline and an event strip. `UiState` gets modes `breathing` and `calling` and `countdown_s`; the hub owns the real countdown timer (`docs/INTERFACES.md` updated, T-19 contract proposed). 5 tests pass; checked screenshots at 1024x600 in headless Chrome. Not tried on the Jetson yet. Next: kiosk mode on the Jetson, then wire to the hub (T-04).
