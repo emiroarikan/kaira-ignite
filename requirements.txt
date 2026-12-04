@@ -1,0 +1,5 @@
+# aiohttp: serves the touchscreen page and its WebSocket (ui/). Pure Python with aarch64 wheels.
+aiohttp>=3.9
+# pytest: smoke tests
+pytest>=8
+pytest-asyncio>=0.23

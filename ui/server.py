@@ -1,0 +1,114 @@
+"""Serves the touchscreen page and bridges it to the hub.
+
+hub -> ui: call ``push_state()`` with the fields of ``UiState`` (docs/INTERFACES.md).
+ui -> hub: ``on_action`` is called with ``{"ts": float, "action": "im_ok" | "call"}`` (``UiAction``).
+"""
+from __future__ import annotations
+
+import json
+import logging
+import time
+from collections import deque
+from pathlib import Path
+from typing import Awaitable, Callable, Optional
+
+from aiohttp import WSMsgType, web
+
+log = logging.getLogger(__name__)
+
+STATIC = Path(__file__).parent / "static"
+MODES = ("ok", "stress", "breathing", "fall_alert", "calling", "guiding")
+FALL_COUNTDOWN_S = 20  # debug/mock only; in the real system the hub owns this timer
+ACTIONS = ("im_ok", "call")
+
+ActionHandler = Callable[[dict], Awaitable[None]]
+
+
+class UiServer:
+    def __init__(self, on_action: Optional[ActionHandler] = None, debug: bool = False) -> None:
+        self.on_action = on_action
+        self.debug = debug  # lets the page switch modes with keys 1-4 (mock runs only)
+        self.state: dict = {"ts": time.time(), "mode": "ok", "message": "All good", "hr_bpm": None, "countdown_s": None}
+        self.hr_history: deque[float] = deque(maxlen=90)   # for the sparkline
+        self.events: deque[dict] = deque(maxlen=5)         # one entry per mode change
+        self._clients: set[web.WebSocketResponse] = set()
+        self.app = web.Application()
+        self.app.add_routes([
+            web.get("/", self._index),
+            web.get("/ws", self._ws),
+            web.static("/static", STATIC),
+        ])
+
+    async def _index(self, request: web.Request) -> web.FileResponse:
+        return web.FileResponse(STATIC / "index.html")
+
+    async def push_state(
+        self, mode: str, message: str, hr_bpm: Optional[float] = None, countdown_s: Optional[int] = None
+    ) -> None:
+        if mode not in MODES:
+            raise ValueError(f"unknown mode {mode!r}")
+        if mode != self.state["mode"]:
+            self.events.append({"ts": time.time(), "label": EVENT_LABELS[mode]})
+        if hr_bpm is not None:
+            self.hr_history.append(hr_bpm)
+        self.state = {"ts": time.time(), "mode": mode, "message": message, "hr_bpm": hr_bpm, "countdown_s": countdown_s}
+        await self._broadcast()
+
+    def _payload(self) -> str:
+        return json.dumps({
+            "type": "state", "debug": self.debug, **self.state,
+            "hr_history": list(self.hr_history), "events": list(self.events),
+        })
+
+    async def _broadcast(self) -> None:
+        payload = self._payload()
+        for ws in list(self._clients):
+            try:
+                await ws.send_str(payload)
+            except ConnectionError:
+                self._clients.discard(ws)
+
+    async def _ws(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=15)
+        await ws.prepare(request)
+        self._clients.add(ws)
+        await ws.send_str(self._payload())
+        async for msg in ws:
+            if msg.type != WSMsgType.TEXT:
+                continue
+            try:
+                data = json.loads(msg.data)
+            except ValueError:
+                continue
+            await self._handle(data)
+        self._clients.discard(ws)
+        return ws
+
+    async def _handle(self, data: dict) -> None:
+        if data.get("type") == "action" and data.get("action") in ACTIONS:
+            action = {"ts": time.time(), "action": data["action"]}
+            log.info("ui action: %s", action["action"])
+            if self.on_action:
+                await self.on_action(action)
+        elif data.get("type") == "debug" and self.debug and data.get("mode") in MODES:
+            countdown = FALL_COUNTDOWN_S if data["mode"] == "fall_alert" else None
+            await self.push_state(data["mode"], MESSAGES[data["mode"]], self.state.get("hr_bpm"), countdown)
+
+
+EVENT_LABELS = {
+    "ok": "All good",
+    "stress": "Stress",
+    "breathing": "Breathing exercise",
+    "fall_alert": "Fall detected",
+    "calling": "Calling for help",
+    "guiding": "Guiding back",
+}
+
+MESSAGES = {
+    "ok": "All good",
+    "stress": "Let's slow down and breathe together",
+    "breathing": "Breathe with the circle",
+    "calling": "Calling for help",
+    "fall_alert": "Are you okay?",
+    "guiding": "Please come back to the station",
+}

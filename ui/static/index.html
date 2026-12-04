@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KAIRA Companion</title>
+<style>
+  :root { --bg:#0b3d2e; --fg:#ffffff; --accent:#7CFFB2; }
+  body[data-mode="stress"], body[data-mode="breathing"] { --bg:#5a3d00; --accent:#FFD166; }
+  body[data-mode="breathing"] { --bg:#2b2b66; --accent:#B8C4FF; }
+  body[data-mode="fall_alert"], body[data-mode="calling"] { --bg:#7a0b0b; --accent:#FFB3B3; }
+  body[data-mode="guiding"]    { --bg:#0b2f5a; --accent:#9CC9FF; }
+  * { box-sizing:border-box; }
+  html, body { height:100%; margin:0; }
+  body { background:var(--bg); color:var(--fg); font-family:system-ui, -apple-system, "Segoe UI", sans-serif;
+         display:flex; flex-direction:column; padding:18px 32px 22px; gap:8px; transition:background .4s;
+         user-select:none; -webkit-user-select:none; touch-action:manipulation; overflow:hidden; }
+  body[data-mode="fall_alert"] { animation:pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { background:#a01414; } }
+  @media (prefers-reduced-motion: reduce) { body[data-mode="fall_alert"] { animation:none; } }
+
+  header { display:flex; justify-content:space-between; align-items:center; font-size:22px; opacity:.9; }
+  #clock { font-size:26px; font-variant-numeric:tabular-nums; }
+  #conn { padding:4px 14px; border-radius:20px; background:rgba(0,0,0,.35); }
+  #conn.off { background:#000; color:#ff8a8a; }
+
+  main { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center; align-items:center; text-align:center; gap:6px; }
+  #message { font-size:54px; font-weight:700; line-height:1.12; max-width:940px; }
+  #hr { display:flex; align-items:baseline; gap:12px; color:var(--accent); }
+  #hr-val { font-size:96px; font-weight:800; line-height:1; font-variant-numeric:tabular-nums; }
+  #hr-unit { font-size:30px; }
+  #hr-label { font-size:22px; opacity:.85; }
+
+  /* fall countdown ring */
+  #ring { display:none; position:relative; width:150px; height:150px; }
+  #ring svg { transform:rotate(-90deg); }
+  #ring circle { fill:none; stroke-width:12; }
+  #ring .track { stroke:rgba(255,255,255,.25); }
+  #ring .bar { stroke:#fff; stroke-linecap:round; transition:stroke-dashoffset 1s linear; }
+  #ring-num { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:60px; font-weight:800; }
+  body[data-mode="fall_alert"] #ring { display:block; }
+
+  /* breathing circle: 4 s in, 6 s out */
+  #breath { display:none; align-items:center; justify-content:center; width:200px; height:200px; }
+  #breath-circle { width:130px; height:130px; border-radius:50%; background:var(--accent); opacity:.9;
+                   display:flex; align-items:center; justify-content:center; color:#012; font-size:26px; font-weight:800; transform:scale(1); }
+  body[data-mode="breathing"] #breath { display:flex; }
+  body[data-mode="breathing"] #hr-val { font-size:56px; }
+  body[data-mode="breathing"] #message { font-size:40px; }
+  body[data-mode="breathing"] #hr-label { display:none; }
+
+  body[data-mode="calling"] #hr, body[data-mode="calling"] #hr-label { display:none; }
+  body[data-mode="calling"] #message { font-size:68px; }
+  #call-sub { display:none; font-size:30px; opacity:.9; }
+  body[data-mode="calling"] #call-sub { display:block; }
+
+  /* history strip */
+  #strip { height:54px; display:flex; align-items:center; gap:20px; background:rgba(0,0,0,.28); border-radius:14px; padding:6px 16px; }
+  #spark { width:260px; height:42px; flex:none; }
+  #spark polyline { fill:none; stroke:var(--accent); stroke-width:2.5; stroke-linejoin:round; }
+  #events { font-size:20px; opacity:.95; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+
+  .row { display:flex; gap:16px; }
+  button { font:inherit; border:0; cursor:pointer; position:relative; overflow:hidden; touch-action:none; }
+  #ok { flex:1; height:112px; border-radius:26px; font-size:48px; font-weight:800; background:var(--fg); color:#102; }
+  #ok:active { transform:scale(.98); }
+  body[data-mode="ok"] #ok { opacity:.55; }
+  #call { width:250px; height:112px; border-radius:26px; font-size:30px; font-weight:800; background:#c62828; color:#fff; border:3px solid #fff; }
+  #call .fill { position:absolute; inset:0 auto 0 0; width:0; background:rgba(255,255,255,.35); }
+  #call .fill.go { width:100%; transition:width 2s linear; }
+  #call span { position:relative; }
+  #call small { display:block; font-size:18px; font-weight:600; opacity:.9; }
+  body[data-mode="calling"] #call { display:none; }
+</style>
+</head>
+<body data-mode="ok">
+<header><span>KAIRA Companion</span><span id="clock"></span><span id="conn" class="off">connecting…</span></header>
+<main>
+  <div id="message" role="status" aria-live="assertive">…</div>
+  <div id="call-sub">Your contact is being notified</div>
+  <div id="ring" aria-hidden="true">
+    <svg width="150" height="150" viewBox="0 0 150 150">
+      <circle class="track" cx="75" cy="75" r="66"/>
+      <circle class="bar" id="ring-bar" cx="75" cy="75" r="66" stroke-dasharray="414.7" stroke-dashoffset="0"/>
+    </svg>
+    <div id="ring-num">20</div>
+  </div>
+  <div id="breath" aria-hidden="true"><div id="breath-circle">In</div></div>
+  <div id="hr"><span id="hr-val">--</span><span id="hr-unit">bpm</span></div>
+  <div id="hr-label">Heart rate</div>
+</main>
+<div id="strip"><svg id="spark" viewBox="0 0 260 42" preserveAspectRatio="none"><polyline id="spark-line" points=""/></svg><div id="events">No events yet</div></div>
+<div class="row">
+  <button id="ok">I'm okay</button>
+  <button id="call"><div class="fill"></div><span>Call for help<small>hold 2 seconds</small></span></button>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const FALL_TOTAL = 20; // only for the ring's proportion
+let ws, last = 0, mode = "ok";
+
+function setConn(on) { $("conn").textContent = on ? "connected" : "reconnecting…"; $("conn").className = on ? "" : "off"; }
+function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+
+function render(s) {
+  mode = s.mode;
+  document.body.dataset.mode = s.mode;
+  $("message").textContent = s.message;
+  $("hr-val").textContent = s.hr_bpm == null ? "--" : Math.round(s.hr_bpm);
+  $("ok").textContent = s.mode === "calling" ? "Cancel call, I'm okay" : "I'm okay";
+  if (s.countdown_s != null) {
+    $("ring-num").textContent = s.countdown_s;
+    $("ring-bar").style.strokeDashoffset = 414.7 * (1 - Math.max(0, s.countdown_s) / FALL_TOTAL);
+  }
+  sparkline(s.hr_history || []);
+  const ev = (s.events || []).slice(-3).map(e => `${hhmm(e.ts)} ${e.label}`);
+  $("events").textContent = ev.length ? ev.join("  ·  ") : "No events yet";
+  last = Date.now();
+}
+
+function hhmm(ts) { return new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
+
+function sparkline(h) {
+  if (h.length < 2) { $("spark-line").setAttribute("points", ""); return; }
+  const lo = Math.min(...h), hi = Math.max(...h, lo + 20), n = h.length;
+  $("spark-line").setAttribute("points",
+    h.map((v, i) => `${(i / (n - 1) * 260).toFixed(1)},${(38 - (v - lo) / (hi - lo) * 34).toFixed(1)}`).join(" "));
+}
+
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => setConn(true);
+  ws.onclose = () => { setConn(false); setTimeout(connect, 1000); };
+  ws.onmessage = e => {
+    const s = JSON.parse(e.data);
+    if (s.type !== "state") return;
+    window.debugOn = s.debug;
+    render(s);
+  };
+}
+
+// "I'm okay" (also cancels a call)
+$("ok").addEventListener("click", () => send({ type: "action", action: "im_ok" }));
+
+// "Call for help": press and hold 2 s, so it can't be triggered by accident
+(() => {
+  const btn = $("call"), fill = btn.querySelector(".fill"); let timer = null;
+  const stop = () => { clearTimeout(timer); timer = null; fill.classList.remove("go"); };
+  btn.addEventListener("pointerdown", e => {
+    e.preventDefault(); fill.classList.add("go");
+    timer = setTimeout(() => { stop(); send({ type: "action", action: "call" }); }, 2000);
+  });
+  ["pointerup", "pointerleave", "pointercancel"].forEach(t => btn.addEventListener(t, stop));
+  btn.addEventListener("contextmenu", e => e.preventDefault());
+})();
+
+// Breathing circle: 4 s in, 6 s out, phase taken from the clock so it stays in rhythm
+let phase = "";
+setInterval(() => {
+  if (mode !== "breathing") { phase = ""; return; }
+  const inhale = (Date.now() % 10000) < 4000;
+  const p = inhale ? "in" : "out";
+  if (p === phase) return;
+  phase = p;
+  const c = $("breath-circle");
+  c.style.transition = `transform ${inhale ? 4 : 6}s ease-in-out`;
+  c.style.transform = inhale ? "scale(1.5)" : "scale(1)";
+  c.textContent = inhale ? "In" : "Out";
+}, 100);
+
+setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }, 1000);
+// Stale data is worse than no data: show "--" if nothing arrived for 5 s.
+setInterval(() => { if (last && Date.now() - last > 5000) $("hr-val").textContent = "--"; }, 1000);
+
+// Mock runs only: keys 1-6 jump to ok / stress / breathing / fall_alert / calling / guiding.
+addEventListener("keydown", e => {
+  const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding" }[e.key];
+  if (m && window.debugOn) send({ type: "debug", mode: m });
+});
+connect();
+</script>
+</body>
+</html>
