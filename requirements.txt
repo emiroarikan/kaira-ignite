@@ -1,5 +1,10 @@
 # aiohttp: serves the touchscreen page and its WebSocket (ui/). Pure Python with aarch64 wheels.
 aiohttp>=3.9
+# numpy, scipy: filtering and peak detection for earable signal processing (aarch64 wheels)
+numpy>=1.24
+scipy>=1.10
+# open-wearables: official client for the OpenEarable phone relay (D-008); pulls pandas, ipython, websockets
+open-wearables>=0.2.1
 # pytest: smoke tests
 pytest>=8
 pytest-asyncio>=0.23
