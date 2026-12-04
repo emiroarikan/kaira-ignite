@@ -29,7 +29,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-07 | Fall detection v0 (pose or bounding-box heuristic) emits a `FallEvent` | vision | | todo |
 | T-08 | Touchscreen UI v0: status, live heart rate, big "I'm okay" button | ui | Emirhan | doing |
 | T-09 | Zone detection from RSSI (stretch) | earable | | todo |
-| T-10 | Base station enclosure in Blender (Jetson and 7" screen), print | hardware | | todo |
+| T-10 | Base station enclosure in Blender (Jetson and 7" screen), print | hardware | Emirhan | doing |
 | T-11 | Create the repo, add the remote, push. Done on GitHub: `emiroarikan/kaira-ignite` (private), Bahadır invited | infra | Emirhan | done |
 | T-12 | Final demo script and rehearsal (no pitch deck needed, submission is a live demo) | docs | | todo |
 | T-16 | Phone relay: pick the phone, put phone and Jetson on one network (hotspot), test `store_sound` / `play_sound` for speech in the earable | earable | | todo |
@@ -75,3 +75,4 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
   Broken or untested: the thresholds are guesses until real recordings exist (T-21); the real earable reader (`earable/phone_ws.py`), vision and voice are not plugged in; not run on the Jetson; the screen look under the hub was not re-checked on the 7" panel.
   Next: `phone_ws` into the hub, a replay of the real fixture through `EarableProcessor`, voice (T-03) and the emotion experiment (T-20).
 - **2026-12-05 01:25 (Claude, for Emirhan):** Handed the next earable steps to Bahadır as T-22 (replay of the real fixture in the hub mock) and T-23 (`phone_ws` as the real earable source). Emirhan now owns T-03 (voice, Mac first). Bahadır: pull, run `python -m hub --mock`, and see the "Mock runs" part of the 01:10 entry. Hub files are in `hub/`; your code only needs to publish `EarableFeatures` with `bus.publish(...)`.
+- **2026-12-05 00:25 (Antigravity, for Emirhan):** Claimed T-10 and added [hardware/enclosure-dimensions.md](hardware/enclosure-dimensions.md) with layout choices and the physical measurements needed (Waveshare 7" LCD, Jetson Orin Nano, cable/adapter stick-out, optional OAK-D Lite/powerbank/speaker mounts, printer bed limits). No code changed; awaiting measured numbers before modelling the Blender/STL enclosure.
