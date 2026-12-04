@@ -22,11 +22,14 @@ FALL_COUNTDOWN_S = 20  # debug/mock only; in the real system the hub owns this t
 ACTIONS = ("im_ok", "call")
 
 ActionHandler = Callable[[dict], Awaitable[None]]
+DebugHandler = Callable[[str], Awaitable[None]]
 
 
 class UiServer:
-    def __init__(self, on_action: Optional[ActionHandler] = None, debug: bool = False) -> None:
+    def __init__(self, on_action: Optional[ActionHandler] = None, debug: bool = False,
+                 on_debug: Optional[DebugHandler] = None) -> None:
         self.on_action = on_action
+        self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
         self.debug = debug  # lets the page switch modes with keys 1-4 (mock runs only)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": "All good", "hr_bpm": None, "countdown_s": None}
         self.hr_history: deque[float] = deque(maxlen=90)   # for the sparkline
@@ -90,6 +93,8 @@ class UiServer:
             log.info("ui action: %s", action["action"])
             if self.on_action:
                 await self.on_action(action)
+        elif data.get("type") == "debug" and self.debug and self.on_debug and isinstance(data.get("mode"), str):
+            await self.on_debug(data["mode"])
         elif data.get("type") == "debug" and self.debug and data.get("mode") in MODES:
             countdown = FALL_COUNTDOWN_S if data["mode"] == "fall_alert" else None
             await self.push_state(data["mode"], MESSAGES[data["mode"]], self.state.get("hr_bpm"), countdown)

@@ -96,21 +96,22 @@
 </div>
 <script>
 const $ = id => document.getElementById(id);
-const FALL_TOTAL = 20; // only for the ring's proportion
-let ws, last = 0, mode = "ok";
+let ws, last = 0, mode = "ok", fallTotal = 20; // fallTotal: the first countdown value of this alert, for the ring
 
 function setConn(on) { $("conn").textContent = on ? "connected" : "reconnecting…"; $("conn").className = on ? "" : "off"; }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
 
 function render(s) {
+  const prevMode = mode;
   mode = s.mode;
   document.body.dataset.mode = s.mode;
   $("message").textContent = s.message;
   $("hr-val").textContent = s.hr_bpm == null ? "--" : Math.round(s.hr_bpm);
   $("ok").textContent = s.mode === "calling" ? "Cancel call, I'm okay" : "I'm okay";
   if (s.countdown_s != null) {
+    if (s.countdown_s > fallTotal || prevMode !== "fall_alert") fallTotal = s.countdown_s;
     $("ring-num").textContent = s.countdown_s;
-    $("ring-bar").style.strokeDashoffset = 414.7 * (1 - Math.max(0, s.countdown_s) / FALL_TOTAL);
+    $("ring-bar").style.strokeDashoffset = 414.7 * (1 - Math.max(0, s.countdown_s) / fallTotal);
   }
   sparkline(s.hr_history || []);
   const ev = (s.events || []).slice(-3).map(e => `${hhmm(e.ts)} ${e.label}`);
@@ -172,9 +173,9 @@ setInterval(() => { $("clock").textContent = new Date().toLocaleTimeString([], {
 // Stale data is worse than no data: show "--" if nothing arrived for 5 s.
 setInterval(() => { if (last && Date.now() - last > 5000) $("hr-val").textContent = "--"; }, 1000);
 
-// Mock runs only: keys 1-6 jump to ok / stress / breathing / fall_alert / calling / guiding.
+// Mock runs only: keys 1-7 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu). Standalone `python -m ui --mock` shows the mode; under the hub they inject events.
 addEventListener("keydown", e => {
-  const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding" }[e.key];
+  const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding", "7":"fall_imu" }[e.key];
   if (m && window.debugOn) send({ type: "debug", mode: m });
 });
 connect();
