@@ -1,7 +1,7 @@
 # Progress
 
 **Status:** hardware picked up, repo set up, no code yet.
-**Last updated:** 2026-12-04 21:00
+**Last updated:** 2026-12-04 21:05
 
 ## Demo goal
 
@@ -38,6 +38,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-13 | Ask the organisers whether the submission must be on GitLab; if so, mirror the repo | infra | | todo |
 | T-14 | Earable signal processing: motion-robust heart rate, HRV, respiration rate and a signal quality index from raw PPG and IMU, emitting `EarableFeatures` | earable | | todo |
 | T-15 | IMU fall detection (impact then stillness) as a second `FallEvent` source | earable | | todo |
+| T-16 | Document the demo wiring, processing flow, and bandwidth budget | docs | Codex | done |
 
 ## Blocked
 
@@ -49,5 +50,8 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
 
 - **2026-12-04 20:10 (Claude, for Emirhan):** Created README, AGENTS.md, DECISIONS.md, PROGRESS.md, docs/INTERFACES.md, .gitignore and .env.example. Switched the voice plan to local TTS by default (D-003). No code yet. Next: T-01, T-02 and T-04 in parallel.
 - **2026-12-04 21:00 (Claude, for Emirhan):** Added `docs/hardware-scope.md` (what each part can do, risks, proposed scope). Dropped ElevenLabs, voice is on-device (D-007, supersedes D-003); accepted D-006. Added `SignalChunk` and `EarableFeatures` to `docs/INTERFACES.md` (proposed, confirm after T-02). Fixed T-01, T-03, T-05, T-11, the demo script step 4 and stale README lines. Added T-13 to T-15. Next: T-01, T-02, T-04.
+- **2026-12-04 21:05 (Codex):** Added [the demo setup schematic](docs/setup-schematic.md) with wiring, processing order, and bench targets.
+  Verified the connection details against vendor docs and checked the schematic structure and bandwidth arithmetic.
+  Live BLE cadence, HDMI audio, and integrated latency still need a bench run. Next: T-01 and T-02 in parallel, then test the mock and OAK paths.
 - **2026-12-04 21:40 (Claude, for Emirhan):** Researched the OpenEarable GitHub repos and updated `docs/hardware-scope.md` (sensors and rates, phone WebSocket relay, audio into the ear, answers to the whiteboard questions). Proposed D-008 (data path) and D-009 (voice in the ear). Added `UiAction` and real channel names to `docs/INTERFACES.md`. Added T-16 to T-18. Nothing tested on hardware yet.
 - **2026-12-04 22:00 (Claude, for Emirhan):** Claimed T-01 (Jetson) for Emirhan and T-02 (OpenEarable) for Bahadır, both set to `doing`.
