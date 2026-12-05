@@ -17,7 +17,10 @@ WAKE_WORDS = ("kaira", "kayra", "kaera", "keira", "kira", "kyra", "kiera", "cara
 _NOT_OK = r"\b(i'?m|i am) not (okay|ok|fine|alright|all right|good)\b"
 _NO_HELP = r"\b(don'?t|do not|no) need (any )?help\b|\bno help\b(?! me\b)"  # "no, help me!" is a call for help
 _CALL = r"\b(call|phone|ring) (for help|someone|somebody|an ambulance|the ambulance|my \w+|help)\b|\bemergency\b|\bambulance\b"
-_HELP = r"\bhelp\b(?! (am|is|are|do|does|did|can|could|will|would|should) (i|my|the|it|that|you)\b)|\bi('?ve| have)? fall(en)?\b|\bi fell\b|\bi can'?t get up\b|\bi'?m hurt\b|\bit hurts\b|\bi'?m in pain\b"
+_HELP = (r"\bhelp\b(?! (am|is|are|do|does|did|can|could|will|would|should) (i|my|the|it|that|you)\b)"
+         r"(?! (me )?(to )?(find|look|locate|search|see|read|breathe?|relax|calm|remember|check)\b)"
+         r"|\bi (can'?t|cannot|could'?t|couldn'?t) breathe\b|\b(trouble|difficulty|hard to|struggling to) breath(e|ing)\b"
+         r"|\bchest (pain|hurts|is hurting|feels tight)\b|\bheart attack\b|\bi'?m (so )?(dizzy|faint)\b|\bi feel (dizzy|faint)\b|\bi('?ve| have)? fall(en)?\b|\bi fell\b|\bi can'?t get up\b|\bi'?m hurt\b|\bit hurts\b|\bi'?m in pain\b")
 _OK = (r"\b(i'?m|i am|i feel) (okay|ok|fine|alright|all right|good|better)\b|\bcancel\b|\bnever ?mind\b"
        r"|\ball good\b|\bno thanks\b")
 # "Stop" means "stop talking" (the speech stops at once), not "I'm okay"
@@ -28,11 +31,24 @@ _NO_OKAY = r"^(no|nope)\b.*\b(i'?m|i am) (okay|ok|fine|alright|all right|good)\b
 _NO = r"^(no|nope|no no|not now|not yet|later|maybe later|in a minute)\b"
 # A bare "okay" / "done" / "sure": agreement when the station asked something, otherwise a plain acknowledgement
 _AGREE = r"^(ok|okay|alright|all right|sure|fine|done|got it|i did|i have|i've done it|already|of course)$"
-_DESCRIBE = (r"\b(what'?s?|less|lots) (is )?(around|in front|near|here|there)\b|\bwhat (do|can) you see\b|\bdescribe\b"
-             r"|\blook around\b|\bwhat'?s around me\b|\bwhere am i\b")
-_FIND = r"\b(where('?s| is| are| did i put| did i leave)|find|look for|have you seen|did you see|i can'?t find|i lost)\s+(?P<obj>.+)"
-_CHECK_IN = r"\b(how|help|hell|cup|hal) am i\b|\bhow'?s my (heart|pulse)\b|\bmy (heart|pulse|heart rate)\b|\bheart ?rate\b|\bcheck on me\b"
-_RELAX = r"\bbreathe?\b|\bbreathing\b|\brelax\b|\bcalm (me )?down\b|\bi'?m (so )?(stressed|anxious|nervous|worried)\b"
+_DESCRIBE = (r"\b(what'?s?|less|lots)( is| are)? (around|in front|near|nearby|close|here|there)\b"
+             r"|\b(what('?s| is| are)?|which) (the )?(things|objects|items|stuff|else)( are| is)? (around|nearby|near|here|there|close)\b"
+             r"|\b(what'?s?|which)( things| objects| items)?( is| are)? (in|inside) (the|this|my|our) (room|house|home|kitchen|area|space)\b"
+             r"|\bwhat( things| objects| items)? (do|can|are) you (see|seeing|spot|notice|find)\b|\bwhat do i have (around|near|nearby)\b"
+             r"|\bwhat('?s| is) (going on|happening) (around|here|near)\b|\bwhat('?s| is) (on|under) the (table|desk|floor|counter)\b"
+             r"|\b(anything|something|anyone|anybody) (is )?(around|nearby|near|here|there|close)\b"
+             r"|\b(look|have a look|take a look|looking) (around|about)\b|\bdescribe\b|\bwhat'?s around me\b|\bwhere am i\b")
+_FIND = (r"\b(where('?s| is| are| did i put| did i leave| did i place| have i put| have i left| did i keep)"
+         r"|(can you |could you |please )?(find|locate|search for|look for|looking for)( me)?"
+         r"|have you seen|did you see|do you see|can you see|i can'?t find|i cannot find|i can'?t see|i lost|i'?ve lost|i misplaced"
+         r"|i'?ve misplaced|do you know where)\s+(?P<obj>.+)")
+_FIND_WHERE = r"\bwhere (might |could |would |can |did |do )?(?P<obj>(my|the|our|his|her) .+?)( is| are| be| went| could be| might be)?$"
+_CHECK_IN = (r"\b(how|help|hell|cup|hal) am i\b|\bhow('?s| is| are) (my|the) (heart|pulse|heartbeat|heart rate|beat)\b"
+             r"|\bmy (heart|pulse|heart rate|heartbeat)\b|\bheart ?rate\b|\bcheck (on )?(me|my (heart|pulse|health))\b"
+             r"|\bhow do i (feel|look)\b|\bwhat'?s my (pulse|heart|health)\b")
+_RELAX = (r"\bbreathe?\b|\bbreathing\b|\brelax\b|\bcalm (me |myself )?down\b|\bcalm me\b"
+          r"|\bi'?m (so |very |really )?(stressed|anxious|nervous|worried|panicking|overwhelmed|tense|scared)\b"
+          r"|\bi feel (so |very |really )?(stressed|anxious|nervous|worried|panicky|overwhelmed|tense|scared|on edge)\b")
 _THANKS = r"\bthank(s| you)\b"
 _GREETING = r"^(hi|hello|hey|good (morning|afternoon|evening))\b"
 
@@ -101,7 +117,7 @@ def parse(text: str) -> Intent:
         return it("no")
     if re.search(_OK, t):
         return it("im_ok")
-    m = re.search(_FIND, t)
+    m = re.search(_FIND, t) or re.search(_FIND_WHERE, t)
     if m and not re.search(_DESCRIBE, t):
         target = _target(m.group("obj"))
         if target and target not in ("i", "am i", "me", "you"):
