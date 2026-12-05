@@ -33,7 +33,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-07 | Fall detection v0 (pose or bounding-box heuristic) emits a `FallEvent`. Box-shape heuristic in `vision/fall.py`, wired into `vision/oak.py`; unit-tested on synthetic boxes only, thresholds need a real fall on a mat (`python -m vision.oak --debug-fall`) | vision | Claude (overnight) | doing |
 | T-08 | Touchscreen UI v0: status, live heart rate, big "I'm okay" button. Done on the Mac; checking it on the 7" screen goes with T-01 | ui | Emirhan | done |
 | T-09 | Zone detection from RSSI (stretch) | earable | | todo |
-| T-10 | Base station enclosure in Blender (Jetson and 7" screen), print. Current pick: two-part `hardware/enclosure_duo.py` (shell + back cover, no neck); waiting for measured sizes (`hardware/depth_scan.py` can measure parts) | hardware | Emirhan | doing |
+| T-10 | Base station enclosure in Blender (Jetson and 7" screen), print. Current pick: two-part `hardware/enclosure_duo.py` (shell + back cover, no neck); waiting for measured sizes (ruler). `hardware/depth_scan.py` is parked: kept in the repo, not used for now | hardware | Emirhan | doing |
 | T-11 | Create the repo, add the remote, push. Done on GitHub: `emiroarikan/kaira-ignite` (private), Bahadır invited | infra | Emirhan | done |
 | T-12 | Final demo script and rehearsal (no pitch deck needed, submission is a live demo) | docs | | todo |
 | T-16 | Phone relay: pick the phone, put phone and Jetson on one network (hotspot), test `store_sound` / `play_sound` for speech in the earable. Built: `voice/earphone.py`, `AUDIO_OUTPUT=earphone|both` (or `--audio-out`), station speaker as fallback; unit-tested with a fake relay only, RUNBOOK pass A row 14 | earable | Bahadır | doing |
