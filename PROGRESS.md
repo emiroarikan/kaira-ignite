@@ -60,6 +60,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-35 | Stretch: open-vocabulary find on the Jetson GPU (NanoOWL or YOLOE with TensorRT) for things outside COCO (keys, glasses, pill bottle), on demand only | vision | | todo |
 | T-36 | The phone's microphone as the station's microphone (D-019, `voice/phonemic.py`). Done on a fake phone. Left: a real phone with Whisper on the Jetson (RUNBOOK pass B row 15), that Chrome auto-starts after reload, the locked-screen case | voice | Emirhan (Claude) | doing |
 | T-37 | Parked idea, after the demo: exercise coach. The screen shows the live camera view (the spare WowRobo USB camera, D-014) with the outline of a person in a target pose; the person moves until they fill it, and the station counts the hold and encourages them by voice. Open: pose model on the Jetson GPU (or on the OAK) and its load (T-17), how to score "filled" (keypoints or body mask against the outline), gentle poses that are safe for older people | vision / ui | | todo |
+| T-38 | Better speech understanding on branch `emirhan/voice-intent-v2` (not merged): rule fixes ("Help, am I?" is not a call for help, greetings do not open the reply window), an intent router behind safety (`INTENT_BACKEND=rules\|fuzzy\|gemma`, hub/intent_router.py), an STT benchmark (`scripts/bench_stt.py`). Left: measure on the Jetson, decide on a wake-word model and on FunctionGemma | voice / hub | Emirhan (Claude) | doing |
 
 ## Blocked
 

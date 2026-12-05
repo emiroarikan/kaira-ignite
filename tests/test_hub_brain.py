@@ -212,7 +212,7 @@ def test_frequent_sentences_vary_and_greetings_use_the_name():
 
     b = Brain(replace(CFG, person_name="Anna"))
     a = kinds(b.handle(UserUtterance(ts=100, text="Kaira, thank you")), SpeakRequest)[0].text
-    c = kinds(b.handle(UserUtterance(ts=101, text="thank you")), SpeakRequest)[0].text
+    c = kinds(b.handle(UserUtterance(ts=101, text="Kaira, thank you")), SpeakRequest)[0].text
     assert a != c
     assert ", Anna! It's lovely to see you." in kinds(b.handle(PresenceEvent(ts=200, x=0.0)), SpeakRequest)[0].text
 

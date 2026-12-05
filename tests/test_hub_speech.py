@@ -159,3 +159,34 @@ def test_not_yet_still_snoozes_a_reminder():
     b.tick(100)
     out = say(b, 103, "not yet")
     assert "remind you again" in spoken(out) and b.mode == "ok"
+
+
+def test_sentences_that_ask_nothing_do_not_open_the_reply_window():
+    """Room talk after a greeting, "you're welcome" or "sorry" must not be taken for an answer (it got a reply of
+    its own, which opened the window again: the station answered the whole room)."""
+    from hub.brain import Brain, BrainConfig
+    from hub.messages import PresenceEvent, SpeakRequest, UserUtterance
+
+    b = Brain(BrainConfig.demo())
+    said = [m for m in b.handle(PresenceEvent(ts=100, x=0.0)) if isinstance(m, SpeakRequest)]
+    assert said and "lovely to see you" in said[0].text
+    assert b.expecting_reply(101) is False
+    assert b.handle(UserUtterance(ts=102, text="I'm pretty hungry")) == []          # room talk after the greeting
+    b.handle(UserUtterance(ts=110, text="Kaira, thanks"))
+    assert b.expecting_reply(111) is False                                          # "you're welcome" asks nothing
+    b.handle(UserUtterance(ts=120, text="Kaira, blah blah"))                         # "Sorry, I didn't catch that"
+    assert b.expecting_reply(121) is False
+    assert b.handle(UserUtterance(ts=122, text="so anyway")) == []
+    b.handle(UserUtterance(ts=130, text="Kaira"))                                    # "Yes? I'm listening." does ask
+    assert b.expecting_reply(131) is True
+
+
+def test_a_mis_heard_how_am_i_is_not_an_emergency():
+    from hub.brain import Brain, BrainConfig
+    from hub.messages import UserUtterance
+
+    b = Brain(BrainConfig.demo())
+    b.handle(UserUtterance(ts=10, text="Help, am I?"))
+    assert b.mode == "ok"
+    b.handle(UserUtterance(ts=20, text="Help me"))
+    assert b.mode == "fall_alert"
