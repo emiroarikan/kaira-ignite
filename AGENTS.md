@@ -18,12 +18,12 @@ An assistive companion for elderly and visually impaired people (KA:IGNITE hacka
 
 | Path | What lives here | Owner |
 |---|---|---|
-| `hub/` | Orchestrator: event loop, state machine, decision logic | TBD |
-| `earable/` | OpenEarable connection, parsing, signal features (HR, motion, RSSI) | TBD |
+| `hub/` | Orchestrator: event loop, state machine, decision logic | Emirhan |
+| `earable/` | OpenEarable connection, parsing, signal features (HR, motion, RSSI) | Bahadır |
 | `vision/` | Cameras (OAK-D Lite, USB cam), fall detection, scene description | TBD |
-| `voice/` | Text to speech and speech to text, all backends | TBD |
-| `ui/` | Touchscreen interface | TBD |
-| `hardware/` | Enclosure models (Blender, STL), wiring notes | TBD |
+| `voice/` | Text to speech and speech to text, all backends | Emirhan |
+| `ui/` | Touchscreen interface | Emirhan |
+| `hardware/` | Enclosure models (Blender, STL), wiring notes | Emirhan |
 | `docs/` | Interfaces, notes, pitch material | everyone |
 
 You may change your own module freely. In someone else's module, keep changes minimal and say so in the commit message and the `PROGRESS.md` log.
@@ -56,13 +56,14 @@ You may change your own module freely. In someone else's module, keep changes mi
 
 ## 6. How to run
 
-The hub skeleton doesn't exist yet. This is the target:
+This runs today on a Mac with no hardware and no keys:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # then fill in what you have
 python -m hub --mock          # runs with no hardware, no keys
+python -m hub --mock --replay # heart rate from a real earable recording
 ```
 
 ## 7. Git workflow

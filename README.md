@@ -17,7 +17,7 @@ An assistive companion for elderly and visually impaired people. The person wear
 Three possible behaviours. We may build only one or two of them:
 
 1. **Calming:** detect stress from the earphone sensors (heart rate, skin temperature, motion) and respond with a calming voice message.
-2. **Guidance:** estimate where the person is relative to the base station (BLE signal strength, optionally head direction from the IMU) and give spoken directions back to the station.
+2. **Guidance:** estimate whether the person is near the base station or has left its zone (BLE signal strength) and call them back by voice. Zone-level only, no turn-by-turn directions (D-004).
 3. **Safety and awareness:** detect falls with a camera and describe what the camera sees when the person asks.
 
 ## Planned architecture
@@ -26,6 +26,9 @@ Three possible behaviours. We may build only one or two of them:
  OpenEarable (worn)
    PPG, IMU, skin temp, mics
         |  BLE
+        v
+ Android phone (OpenWearables app, WebSocket relay, D-008)
+        |  Wi-Fi, ws://<phone-ip>:8765/ws
         v
  Base station (NVIDIA Jetson Orin Nano, see D-002)
    - reads earphone signals
@@ -41,7 +44,7 @@ Three possible behaviours. We may build only one or two of them:
 
 Open technical questions:
 
-- How do we get live data from the OpenEarable to the hub? Proposed: through the phone app's WebSocket connector (D-008). Direct BLE from the Jetson is a later option.
+- How do we get live data from the OpenEarable to the hub? Through the phone app's WebSocket connector (D-008); it works on a laptop since T-02. Direct BLE from the Jetson is a later option.
 - Can we play audio into the earphone? Probably yes through the phone relay (`store_sound` / `play_sound`, D-009), no LE Audio needed. Fallback: a speaker at the station.
 - BLE signal strength is noisy. We aim for zone-level location (near / far / which room), not exact distance.
 
@@ -89,6 +92,7 @@ Optional, available any time from the desk (large stock): Raspberry Pi Pico 2 W 
 ├── vision/           cameras, fall detection, scene description
 ├── voice/            TTS / STT backends (piper, espeak, mock; kokoro to try)
 ├── ui/               touchscreen interface
+├── tests/            pytest smoke tests; fixtures/ holds a real 25 s earable recording
 └── hardware/         enclosure models and wiring notes
 ```
 
@@ -105,4 +109,12 @@ All rules are in `AGENTS.md`.
 
 ## Getting started
 
-No code yet. The target is `python -m hub --mock`, which runs with no hardware and no keys. See `AGENTS.md` section 6.
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+python -m hub --mock            # whole demo story, no hardware, no keys; open http://127.0.0.1:8080
+python -m hub --mock --replay   # same, heart rate from a real earable recording
+python -m pytest
+```
+
+On the screen, debug keys inject events: 1 ok, 2 stress, 4 fall (camera), 5 call, 7 fall (IMU). The real earable, camera and voice backends are not plugged in yet; see `PROGRESS.md`.
