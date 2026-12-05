@@ -178,6 +178,9 @@ def format_report(rs: list[Report]) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
+    if {"-h", "--help"} & set(args):
+        print(__doc__)
+        return
     files = [Path(a) for a in args] or default_files()
     rs = []
     for p in files:
