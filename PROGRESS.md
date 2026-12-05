@@ -7,12 +7,16 @@
 
 In one sentence: the person wearing the earphone gets stressed or falls, the station notices, and it speaks to them calmly through the speaker.
 
-### Demo script (draft, about 2 minutes)
+### Demo script (draft, about 2.5 minutes; overnight proposal, rehearse and cut)
 
-1. A teammate wears the OpenEarable and walks up to the station. The companion face looks at them and greets them; the corner shows their live heart rate. They tap "How am I?" and it tells them.
-2. Their heart rate rises (exercise or a simulated trigger). The station says something calming and suggests a breathing exercise.
-3. The teammate "falls" in front of the camera. The station asks "Are you okay?" and shows an alert on screen.
-4. Stretch: the teammate walks out of the station's zone and the station calls them back by voice (zone-level only, no turn-by-turn directions; see D-004).
+1. **Hello (warmth).** The station sleeps (droopy eyes, "z"). A teammate wearing the OpenEarable walks up: it wakes, its eyes follow them, "Good morning! It's lovely to see you." The corner shows their live heart rate.
+2. **How am I? (everyday use).** They tap it: "Your heart is nice and steady, at 72 beats a minute."
+3. **Help for low vision.** "What's around?": it names the nearest things with direction and distance and draws a little map. Then "Find my… → Phone": "Your phone is on your left, near the table", and it guides them step by step from where they stand until "You're right next to it now. Well done!"
+4. **Stress.** Their pulse rises (stairs or squats before the beat, or key `2` with the fake earable): it notices, speaks calmly and breathes with them; the face breathes too.
+5. **Fall (safety).** They lie down on a mat in front of the camera (or key `4` / `7`): "Oh! Are you alright?", the countdown; they tap **I'm okay**, or it moves on to the (simulated) call.
+6. Optional, if time: key `0` for a medication reminder ("It's nine o'clock. Time for your morning tablets.").
+
+Backup if a part fails: `scripts/run_station.sh --mock` runs every beat with fake parts (`docs/RUNBOOK.md`).
 
 ## Task board
 
