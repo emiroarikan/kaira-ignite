@@ -1,7 +1,7 @@
 # Progress
 
 **Status:** `python -m hub --mock` runs the whole demo story on a Mac (also with a real earable recording, `--replay`). The earable relay works on a laptop. Not yet on the Jetson; real earable reader, voice and camera are not plugged in.
-**Last updated:** 2026-12-05 13:10
+**Last updated:** 2026-12-05 13:30
 
 ## Demo goal
 
@@ -36,7 +36,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-10 | Base station enclosure in Blender (Jetson and 7" screen), print. Current pick: two-part `hardware/enclosure_duo.py` (shell + back cover, no neck); waiting for measured sizes (ruler). `hardware/depth_scan.py` is parked: kept in the repo, not used for now | hardware | Emirhan | doing |
 | T-11 | Create the repo, add the remote, push. Done on GitHub: `emiroarikan/kaira-ignite` (private), Bahadır invited | infra | Emirhan | done |
 | T-12 | Final demo script and rehearsal (no pitch deck needed, submission is a live demo) | docs | | todo |
-| T-16 | Phone relay: pick the phone, put phone and Jetson on one network (hotspot), test `store_sound` / `play_sound` for speech in the earable. Built: `voice/earphone.py`, `AUDIO_OUTPUT=earphone|both` (or `--audio-out`), station speaker as fallback; unit-tested with a fake relay only, RUNBOOK pass A row 14 | earable | Bahadır | doing |
+| T-16 | Phone relay: pick the phone, put phone and Jetson on one network (hotspot), test `store_sound` / `play_sound` for speech in the earable. Built: `voice/earphone.py`, `AUDIO_OUTPUT=earphone|both` (or `--audio-out`), station speaker as fallback; tested against a fake relay with the real client. The app plays it on the phone's media output, so the phone must route media to the earphone (hardware-scope section 3). Still to do: RUNBOOK pass A row 14 on the device | earable | Bahadır | doing |
 | T-17 | Load test: OAK-D pose detection, Piper and the status screen together for 10 minutes; note RAM and CPU (`tegrastats`) | hub | | todo |
 | T-18 | Emergency "Call" button: demo version with a simulated call screen and an alert to a teammate's phone (see hardware-scope section 9). Built: `hub/notify.py` posts to an n8n webhook (D-016, proposed), all-clear on cancel, screen shows 'Anna has been notified'; setup in docs/alerts-and-cloud-voice.md. Needs the n8n workflow and a Telegram bot to test for real | ui | Claude | doing |
 | T-13 | Ask the organisers whether the submission must be on GitLab. Answered: live demo only, no GitLab, no pitch deck | infra | Emirhan | done |
@@ -50,6 +50,8 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-21 | Earable stream stability: the relay stream stopped after 27.6 s in one of two recordings (`docs/earable-device.md` section 6). Find the cause (phone app in background, screen lock, BLE range), get a clean 5-minute recording at rest, plus short recordings while walking, nodding and with the earphone out of the ear. Check our HR against a reference (watch or counted pulse) | earable | | todo |
 | T-25 | Optional, after the station demo works: small handheld or necklace companion screen (D-012, proposed). First decide the compute (no Pi 5 in hand) and whether navigation arrows are possible (conflicts with D-004) | ui | | todo |
 | T-26 | Companion-first UI & warm presence (D-013, D-014): replace the vitals-dashboard centerpiece in `ui/static/index.html` with an expressive animated companion face, move HR + connection status to a subtle corner pill, add friendly interactive buttons (check-in / relax / describe hook), warm up spoken/UI copy in `hub/brain.py` and `ui/server.py`, and optionally accept arrival greeting / OAK-D person gaze `x` via `docs/INTERFACES.md`. Done on the Mac (mock person: key 8); still to check on the 7" screen with T-01, real presence comes with T-06. Overnight: speaking mouth, sleepy face, describe map, find arrow, Find overlay, reminders | ui / hub | Emirhan (Claude) | done |
+
+| T-27 | Verify what room mapping is available and what camera and earable data can contribute on the Jetson | docs | Codex | doing |
 
 ## Blocked
 
@@ -121,3 +123,6 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
 - **2026-12-05 13:10 (Claude, for Emirhan):** T-10. New `hardware/depth_scan.py`: point the OAK-D Lite down at a part on a table and it fits the table plane, shows W x D x H live, and on space saves a watertight height-field `model.stl`, `cloud.ply` and `dims.json` to `hardware/scans/` (gitignored). New `hardware/enclosure_duo.py` (`enclosure-duo.md`): two printed parts, no neck. The shell has the face, the camera slot and a flat floor, leans back 10° and prints face down with no supports; the back cover is held by 4 M3 screws into inserts. About 316 cm³.
   Tested: `--mock` scans of synthetic boxes measure within 1 mm; 5 new pytest (213 of 213 pass); both enclosure parts are watertight with no overlaps in Blender. Not tested: the scan on the real OAK-D (no camera plugged in; the depth intrinsics are the right mono camera's, which is an approximation) and any print. All enclosure sizes are still vendor numbers.
   Next: measure the screen, Jetson and OAK (ruler for the screen window), put the numbers in `enclosure_duo.py`, rebuild, print the cover as a test.
+- **2026-12-05 13:30 (Claude, for Bahadır):** Review of the speech path before the earphone test. Read the phone app's source: `play_sound` plays on the **phone's** media output (the app's own player), not on the earable by itself, so the phone must route media audio to the earphone over Bluetooth; docs corrected (hardware-scope section 3, RUNBOOK row 14). Fixed: we sent no codec, so the app would have saved our WAV as `.bin`; now `pcm16wav` with rate and channels. An interrupted sentence is now stopped on the phone too (a short silence, sent before the urgent sentence); a sound the app forgot is uploaded again.
+  ElevenLabs: HTTPS failed on this Mac (python.org Python has no CA certificates): `certifi` added (requirements.txt) for ElevenLabs and the n8n alert. The connection is now kept open between sentences: on the venue Wi-Fi TCP+TLS took 1.2 to 2.9 s per call (4 to 10 s per sentence), now 0.2 to 0.5 s after the first. `python -m voice` reads `.env` and creates `models/`. Doctor shows the speech output.
+  Tested: 221 pytest; the real `open_wearables` client against a fake relay that copies the app's codec rules (store once, play, interrupt = silence first, files played as real .wav); hub `--mock` with the real ElevenLabs voice through every flow, no cloud failure. Next: RUNBOOK row 14 with the earphone.

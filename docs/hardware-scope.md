@@ -59,7 +59,7 @@ Checked on 2026-12-04 in the `OpenEarable` GitHub organisation (firmware `open-e
 - The phone app is a Flutter project with Android and iOS targets, so either phone type should work (VERIFY that a ready-made build is installable for our phone).
 - `open-earable-python` also parses recordings (`.oe` files) into pandas DataFrames. Useful for offline signal work.
 
-**Audio into the ear without LE Audio:** the WebSocket API has `store_sound` (send audio bytes, base64) and `play_sound`. The earable plays the stored sound. So the hub could synthesize speech with Piper and have the earable play it, using the phone relay. Size limits and latency are unknown (VERIFY). Real-time LE Audio streaming from a phone is a separate path and not needed.
+**Audio through the phone relay:** the WebSocket API has `store_sound` (audio bytes, base64) and `play_sound`. Checked in the app source (2026-12-05, `open_wearable/lib/models/connectors/websocket_audio_playback_service.dart`): the **phone app** keeps the sound in memory and plays it with its own media player, on the phone's current audio output; the earable does not play it by itself. So it is heard in the ear only if the phone sends its media audio to the earphone over Bluetooth (LE Audio), otherwise on the phone speaker. Codec names are flutter_sound style: WAV is `pcm16wav` (`wav` is rejected; without a codec the app saves a `.bin` file). A new `play_sound` stops the current one; there is no stop call. Our implementation: `voice/earphone.py`, `AUDIO_OUTPUT=earphone|both`.
 
 ## 4. Feature feasibility
 
@@ -74,7 +74,7 @@ Checked on 2026-12-04 in the `OpenEarable` GitHub organisation (firmware `open-e
 | Voice question from the person | Mic or earable mic, speech to text | Medium | Mic hardware (risk 3). Earable mic could replace it |
 | Zone-level location (near / far) | BLE signal strength | Medium for near/far. Low for rooms | Signal strength is noisy and body-dependent |
 | Spoken directions | Location plus head direction | Low | Needs good location first. Probably out of scope |
-| Audio into the earphone | Phone relay `store_sound` / `play_sound` (section 3, D-009). LE Audio is a separate path | Medium, untested (T-16) | Size limits and latency unknown. Keep the station speaker as the default |
+| Audio into the earphone | Phone relay `store_sound` / `play_sound` (section 3, D-009): the phone app plays it on the phone's media output, so the phone must route media audio to the earphone (LE Audio) | Medium, built, untested on the device (T-16) | Whether the phone routes media to the earphone; latency on venue Wi-Fi. Keep the station speaker as the default |
 
 ## 5. Risks and conflicts to solve early
 
