@@ -13,7 +13,7 @@ from earable.pipeline import EarableProcessor
 from earable.replay import FixturePlayer
 
 from .bus import Bus
-from .messages import FallEvent, PresenceEvent, SceneSnapshot, SeenObject, UiAction, UiState
+from .messages import FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SeenObject, UiAction, UiState
 
 log = logging.getLogger(__name__)
 
@@ -26,6 +26,7 @@ class MockEarable:
         self.bus, self.base, self.period_s = bus, base, period_s
         self.stressed = False
         self.mode = "ok"
+        self.yaw = 0.0  # fake head direction (keys [ and ] turn it), so the facing logic can be shown without an earphone
         self._ui = bus.subscribe(UiState)
 
     def spike(self) -> None:
@@ -53,6 +54,7 @@ class MockEarable:
         while True:
             self._follow_screen()
             hr += (self._target() - hr) * 0.25
+            self.bus.publish(HeadOrientation(ts=time.time(), yaw_deg=self.yaw))
             self.bus.publish(EarableFeatures(ts=time.time(), hr_bpm=round(hr + random.uniform(-0.8, 0.8), 1),
                                              quality=0.95, motion_level=0.03))
             await asyncio.sleep(self.period_s)
@@ -79,6 +81,7 @@ class ReplayEarable(MockEarable):
             # time, so fixed steps fell ~15 ms behind per tick and the hub saw stale data after ~11 min.
             stream_t = self._push(proc, player.next_chunks(max(0.0, time.time() - stream_t), speed), stream_t)
             self.bus.publish(proc.compute())
+            self.bus.publish(HeadOrientation(ts=time.time(), yaw_deg=self.yaw))
             det = watcher.check(proc)  # T-15: the same IMU fall detector as the live reader
             if det is not None:
                 self.bus.publish(FallEvent(ts=time.time(), confidence=det.confidence, source="imu"))
@@ -184,5 +187,8 @@ class MockInjector:
             self.presence.toggle()
         elif name == "move_object" and self.scene:
             self.scene.move_objects()
+        elif name in ("turn_left", "turn_right") and hasattr(self.earable, "yaw"):
+            self.earable.yaw += 90.0 if name == "turn_left" else -90.0
+            log.info("fake head turned %s (yaw %.0f deg)", name.split("_")[1], self.earable.yaw)
         elif name == "reminder" and self.reminders:
             self.reminders.trigger_next()

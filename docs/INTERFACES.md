@@ -70,6 +70,17 @@ class ZoneEvent:
     zone: str             # e.g. "near_station", "far", "kitchen"
     confidence: float
 
+# earable -> hub: which way the head is turned (earable/heading.py), about 5 times a second. Yaw from the gyroscope
+# about gravity (independent of how the earphone sits), slowly corrected by the magnetometer when the field is clean.
+# Relative only: the hub aligns it to the room when the person taps the screen (they face the station then), using
+# where the camera on the station sees them. Mock: keys [ and ] turn the fake head 90 degrees left/right.
+@dataclass
+class HeadOrientation:
+    ts: float
+    yaw_deg: float        # unwrapped; + = turned to the LEFT (counter-clockwise seen from above)
+    still: bool = True    # not turning right now
+    mag_ok: bool = False  # compass correction active
+
 # vision -> hub: a person is in view (T-26, D-013). Sent a few times per second while someone is seen,
 # nothing while nobody is. No events for a while means the person left; the next one is an arrival
 # (the companion greets them). Mock: debug key 8 in `python -m hub --mock`
@@ -148,7 +159,9 @@ class UiState:
                                         # x in screen coordinates like gaze_x (already mirrored). id is stable per
                                         # thing; visible False = remembered (out of sight); moved = moved in the last 6 s.
                                         # The map is the station's top view (the camera is on the station). The person
-                                        # it talks to comes first with "you": True, label "you", at their position.
+                                        # it talks to comes first with "you": True, label "you", at their position,
+                                        # "facing_deg" (screen degrees, 0 = up/away from the station, clockwise) and
+                                        # "aligned" (True when that direction comes from the earphone, not assumed).
     pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s", "right_m", "forward_m",
                                         # "guiding"} where it was last seen, screen coordinates; None: never seen.
                                         # right_m / forward_m: where it is from where the PERSON stands (metres,

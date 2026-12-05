@@ -182,6 +182,7 @@
   .chip.remembered { opacity:.55; border-style:dashed; }
   .chip.you { background:var(--accent); border-color:#fff; color:#102; }
   .chip.you svg { stroke:#102; }
+  .chip.you svg.facing { fill:#102; stroke:none; transition:transform .4s; }
   .chip.leaving { opacity:0; }
   .chip.moved::after { content:""; position:absolute; inset:-7px; border-radius:999px; border:3px solid var(--accent);
                        animation:moved 1.3s ease-out infinite; pointer-events:none; }
@@ -549,7 +550,9 @@ function drawMap(scene) {
     const seen = o.visible === false && o.age_s != null ? ago(o.age_s) : "";
     const sub = [d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} m`, seen].filter(Boolean).join(" · ");
     // "you": the person the station talks to, located by the camera on the station (not a camera on the person)
-    const html = o.you ? `${icon("person")}<div><b>You</b></div>`
+    const arrow = o.you && o.facing_deg != null
+      ? `<svg class="facing" viewBox="0 0 24 24" style="transform:rotate(${o.facing_deg}deg)"><path d="M12 3l6 9h-4v9h-4v-9H6z"/></svg>` : "";
+    const html = o.you ? `${arrow || icon("person")}<div><b>You</b></div>`
                        : `${icon(o.label)}<div><b>${nice(o.label)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
     el.classList.toggle("you", !!o.you);
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
@@ -809,7 +812,7 @@ addEventListener("keydown", e => {
 addEventListener("keydown", e => {
   // under the hub: 7 fake fall from the motion sensor, 8 a person walks in or out, 9 moves the cup and phone, 0 fires the next reminder
   const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding", "7":"fall_imu", "8":"presence",
-              "9":"move_object", "0":"reminder" }[e.key];
+              "9":"move_object", "0":"reminder", "[":"turn_left", "]":"turn_right" }[e.key];
   if (m && window.debugOn) send({ type: "debug", mode: m });
 });
 if (params.get("overlay")) openOverlay();   // for screenshots

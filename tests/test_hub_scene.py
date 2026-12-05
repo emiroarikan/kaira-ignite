@@ -314,3 +314,35 @@ def test_directions_follow_the_person_around_the_room():
         return spoken(b.handle(UiAction(ts=103, action="describe")))
     assert "cup on your right" in describe_from(0.6)    # you stand on the camera's right: the cup is to your right
     assert "cup on your left" in describe_from(-0.6)
+
+
+def test_turning_the_head_changes_the_directions():
+    """Camera on the station locates the person; the earphone says how far they turned since they last tapped the
+    screen (to tap it you face it). Asking by voice does not need them to face the station."""
+    from hub.messages import HeadOrientation, UserUtterance
+
+    def ask(b, t, yaw):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.6, 2.0), obj("person", 0.0, 2.0)]))
+        b.handle(HeadOrientation(ts=t, yaw_deg=yaw))
+        out = b.handle(UserUtterance(ts=t + 0.2, text="Kaira, what's around me?"))
+        b.handle(UserUtterance(ts=t + 0.4, text="thank you"))
+        return spoken(out)
+
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.6, 2.0), obj("person", 0.0, 2.0)]))
+    b.handle(HeadOrientation(ts=102.5, yaw_deg=0.0))
+    b.handle(UiAction(ts=103, action="check_in"))            # a tap: they face the station now -> aligned
+    assert "cup on your left" in ask(b, 104, 0.0)             # still facing the station
+    assert "cup behind you" in ask(b, 106, -90.0)             # turned 90 degrees to the right
+    assert "cup ahead of you" in ask(b, 108, 90.0)            # turned 90 degrees to the left
+
+
+def test_without_an_aligned_earphone_they_are_assumed_to_face_the_station():
+    from hub.messages import HeadOrientation
+
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.6, 2.0), obj("person", 0.0, 2.0)]))
+    b.handle(HeadOrientation(ts=102.5, yaw_deg=-90.0))       # turned, but never aligned to the room
+    assert "cup on your left" in spoken(b.handle(UiAction(ts=102.8, action="describe")))

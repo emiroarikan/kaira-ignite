@@ -24,8 +24,8 @@ from . import guide
 from .reminders import Reminder, ReminderSchedule
 from .world import Track, WorldConfig, WorldModel
 from . import intent
-from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SpeakRequest, StressEvent,
-                       UiAction, UiState, UserUtterance)
+from .messages import (CallRequest, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SpeakRequest,
+                       StressEvent, UiAction, UiState, UserUtterance)
 
 log = logging.getLogger(__name__)
 
@@ -130,6 +130,7 @@ def _dist(d: Optional[float]) -> float:
 
 @dataclass
 class BrainConfig:
+    heading_anchor_s: float = 600.0  # an earphone heading aligned to the room is trusted this long (gyro drift)
     listen_window_s: float = 12.0    # after the station spoke, a reply needs no wake word for this long
     baseline_s: float = 60.0         # time spent learning the resting heart rate
     baseline_min_samples: int = 20
@@ -207,6 +208,8 @@ class Brain:
         self.world = WorldModel(WorldConfig(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
         self._moved_said = 0.0
         self._listen_until = 0.0  # replies without the wake word are accepted until then
+        self._head: Optional[tuple[float, float]] = None            # (ts, yaw_deg) from the earphone
+        self._anchor: Optional[tuple[float, float, float]] = None   # (facing angle rad, yaw_deg, ts) when aligned
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
@@ -230,6 +233,9 @@ class Brain:
             return self._remember(msg)
         if isinstance(msg, UserUtterance):
             return self._heard(msg)
+        if isinstance(msg, HeadOrientation):
+            self._head = (msg.ts, msg.yaw_deg)
+            return []
         return []
 
     def tick(self, now: float) -> list:
@@ -344,7 +350,7 @@ class Brain:
     # ---- speech: what the person said (hub/intent.py) ----
     def _heard(self, u: UserUtterance) -> list:
         """Act on speech only when it is for us: wake word, a reply right after we spoke, or an emergency."""
-        now, i = u.ts, intent.parse(u.text)
+        now, i = u.ts, intent.parse(u.text)  # speech does not align the heading: people talk without facing us
         alert = self.mode in ("fall_alert", "calling")
         if not (i.addressed or i.emergency or alert or now <= self._listen_until):
             return []
@@ -353,23 +359,23 @@ class Brain:
         if k == "help":
             return [] if alert else self._ask_for_help(now)
         if k == "call" or (k == "yes" and self.mode == "fall_alert"):
-            return self._action(UiAction(ts=now, action="call"))
+            return self._act(UiAction(ts=now, action="call"))
         if k in ("no", "im_ok"):
             if self.mode != "ok":
-                return self._action(UiAction(ts=now, action="im_ok"))
+                return self._act(UiAction(ts=now, action="im_ok"))
             return self._say(now, "Good. I'm glad to hear it.", "happy") if k == "im_ok" else []
         if alert:
             return []  # during an alert only help, yes, no and "I'm okay" count
         if k == "thanks":
             if self.mode in ("describe", "find"):
-                return self._action(UiAction(ts=now, action="im_ok"))
+                return self._act(UiAction(ts=now, action="im_ok"))
             return self._say(now, "You're welcome.", "happy")
         if k in ("describe", "find", "check_in", "relax"):
             if self.mode in ("describe", "find"):  # a new question replaces the open answer
                 self._enter_quietly("ok", now)
             if self.mode != "ok":
                 return self._say(now, "Let's finish this first. Tap I'm okay when you're ready.", "listening")
-            return self._action(UiAction(ts=now, action=k, target=i.target))
+            return self._act(UiAction(ts=now, action=k, target=i.target))
         if k == "wake":
             return self._say(now, "Yes? I'm listening.", "listening")
         if k == "greeting":
@@ -401,6 +407,11 @@ class Brain:
 
     # ---- screen ----
     def _action(self, a: UiAction) -> list:
+        self._align_heading(a.ts)  # a tap on the screen: the person faces the station right now
+        return self._act(a)
+
+    def _act(self, a: UiAction) -> list:
+        """What a button (or the same request by voice, which does not align the heading) does."""
         now = a.ts
         if a.action == "im_ok" and self.mode != "ok":
             fell = self.mode in ("fall_alert", "calling")
@@ -466,15 +477,21 @@ class Brain:
 
     def _map(self, now: float) -> list[dict]:
         me = self._me(now)
-        return self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
+        items = self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
+        if items and items[0].get("you") and me is not None and me.pos() is not None:
+            # which way they face, for the arrow on "You": screen degrees, 0 = up (away from the station), clockwise;
+            # mirrored like x because the map is drawn as you see it when you face the station
+            items[0]["facing_deg"] = round(-math.degrees(self.facing(now, *me.pos())))
+            items[0]["aligned"] = self._anchor is not None and now - self._anchor[2] <= self.cfg.heading_anchor_s
+        return items
 
     def _from_person(self, me: Optional[Track], t: Track) -> Optional[tuple[float, float]]:
-        """(right_m, forward_m) of a thing as the PERSON sees it, assuming they face the station (the camera is on
-        the station, not on the person). None when either position is unknown."""
+        """(right_m, forward_m) of a thing as the PERSON sees it (the camera is on the station, not on the person):
+        from where they stand, facing the way the earphone says (or the station). None if a position is unknown."""
         if me is None or me.pos() is None or t.pos() is None:
             return None
-        (pl, pd), (ol, od) = me.pos(), t.pos()
-        return -(ol - pl), pd - od  # their right is the camera's left; forward = towards the station
+        now = self.world.last_ts or me.ts
+        return self._relative(now, *me.pos(), *t.pos())
 
     def _where_words(self, t: Track, me: Optional[Track] = None) -> str:
         rel = self._from_person(me, t)
@@ -555,13 +572,42 @@ class Brain:
                    "right_m": None, "forward_m": None, "guiding": False}
         return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
 
+    # ---- where the person faces: the camera locates them, the earphone says how far they turned ----
+    def _align_heading(self, now: float) -> None:
+        """The person faces the station right now (tapped it, spoke to it): remember which earphone yaw that is."""
+        h, me = self._head, self._me(now)
+        if h is None or now - h[0] > 2.0:
+            return
+        if me is not None and me.pos() is not None:   # "you" on the map (room model)
+            pl, pd = me.pos()
+        elif self._person and self._person[2] is not None and now - self._person[0] <= 2.0:
+            pl, pd = self._person_pos()
+        else:
+            return
+        self._anchor = (math.atan2(-pl, -pd), h[1], now)
+        log.info("head direction aligned to the room (yaw %.0f deg)", h[1])
+
+    def facing(self, now: float, pl: float, pd: float) -> float:
+        """Facing angle in the camera's top view (0 = away from the station, clockwise). Without an aligned earphone
+        heading: towards the station, which is how people stand when they talk to it."""
+        a, h = self._anchor, self._head
+        if a and h and now - a[2] <= self.cfg.heading_anchor_s and now - h[0] <= 2.0:
+            return a[0] - math.radians(h[1] - a[1])  # yaw + = turned left = counter-clockwise from above
+        return math.atan2(-pl, -pd)
+
+    def _relative(self, now: float, pl: float, pd: float, ol: float, od: float) -> tuple[float, float]:
+        """(right_m, forward_m) of a point as the person sees it, from where they stand and the way they face."""
+        phi = self.facing(now, pl, pd)
+        vx, vy = ol - pl, od - pd
+        return vx * math.cos(phi) - vy * math.sin(phi), vx * math.sin(phi) + vy * math.cos(phi)
+
     # ---- guided find: tell the person where to go from where THEY stand ----
     def _person_relative(self, now: float, mem: Track) -> Optional[tuple[float, float]]:
         """(right_m, forward_m) from the person to the remembered object; None without a fresh person with depth."""
         p = self._person
-        if p is None or p[2] is None or mem.distance_m is None or now - p[0] > self.cfg.guide_person_fresh_s:
+        if p is None or p[2] is None or mem.pos() is None or now - p[0] > self.cfg.guide_person_fresh_s:
             return None
-        return guide.relative_to_person(p[1], p[2], mem.x, mem.distance_m, self.cfg.hfov_deg)
+        return self._relative(now, *self._person_pos(), *mem.pos())
 
     def _person_pos(self) -> tuple[float, float]:
         _, x, d = self._person  # type: ignore[misc]
@@ -585,7 +631,9 @@ class Brain:
                 if self._pointer_ui:
                     self._pointer_ui = {**self._pointer_ui, "right_m": None, "forward_m": None, "guiding": False}
             return []
-        right, forward = guide.relative_to_person(p[1], p[2], g["mem"].x, g["mem"].distance_m, c.hfov_deg)
+        if g["mem"].pos() is None:
+            return []
+        right, forward = self._relative(now, *self._person_pos(), *g["mem"].pos())
         total = guide.total_m(right, forward)
         if self._pointer_ui:
             self._pointer_ui = {**self._pointer_ui, "right_m": round(right, 2), "forward_m": round(forward, 2),

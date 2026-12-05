@@ -57,6 +57,14 @@ class PresenceEvent:
 
 
 @dataclass
+class HeadOrientation:
+    ts: float
+    yaw_deg: float          # relative head yaw from the earphone IMU, unwrapped; + = turned LEFT (earable/heading.py)
+    still: bool = True      # the head is not turning right now
+    mag_ok: bool = False    # the compass correction is active (field looks undisturbed)
+
+
+@dataclass
 class UserUtterance:
     ts: float
     text: str  # what the station's microphone heard, already transcribed (voice/listen.py)
