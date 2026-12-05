@@ -1,0 +1,236 @@
+"""A small digital twin of the room: every thing the camera has seen, where it is now, and what moved.
+
+Pure logic, no I/O; time comes from the snapshots. The brain feeds it every SceneSnapshot and reads it to
+describe the room, find things, and draw the live map.
+
+- Positions are metric in the camera frame: `lat` (sideways, + = image right) and `dep` (distance), from image
+  x and stereo depth (hub/guide.py). Without depth only the image x is known (dep None).
+- Each thing is a Track with a stable id. A detection joins the nearest track of the same label within
+  `gate_m`; positions are smoothed, so detector jitter does not move things.
+- A new track counts only after `confirm_hits` sightings (one-frame flickers are not things).
+- A thing that is not seen any more is kept with its last position (visible False): the room keeps its
+  furniture while someone stands in front of it, and "find" can still say where the phone was.
+- Moved: a confirmed thing whose smoothed position stays more than `move_m` from where it used to be for
+  `move_hold_s`; or a thing that disappeared and a new one of the same kind shows up elsewhere (it was carried).
+- People are tracked too (so the brain can leave out the one asking) but forgotten after `person_keep_s`.
+"""
+from __future__ import annotations
+
+import itertools
+import math
+from dataclasses import dataclass, field
+from typing import Optional
+
+from . import guide
+from .messages import SceneSnapshot
+
+FURNITURE = ("dining table", "chair", "couch", "bed", "tv")
+
+
+@dataclass
+class Track:
+    id: int
+    label: str
+    x: float                      # last image x (-1..1, camera coordinates)
+    distance_m: Optional[float]   # smoothed depth
+    lat: Optional[float]          # smoothed sideways position (m)
+    first_ts: float
+    ts: float                     # last seen
+    hits: int = 1
+    near: Optional[str] = None    # a piece of furniture next to it
+    moved_ts: Optional[float] = None
+    _anchor: Optional[tuple[float, float]] = field(default=None, repr=False)  # where it "lives"
+    _away_since: Optional[float] = field(default=None, repr=False)
+
+    def pos(self) -> Optional[tuple[float, float]]:
+        return None if self.distance_m is None or self.lat is None else (self.lat, self.distance_m)
+
+
+@dataclass
+class WorldEvent:
+    kind: str     # "moved" | "appeared"
+    track: Track
+
+
+@dataclass
+class WorldConfig:
+    hfov_deg: float = guide.HFOV_DEG
+    min_conf: float = 0.5
+    gate_m: float = 0.6           # a detection joins a track of the same label this close
+    gate_x: float = 0.15          # ... or this close in image x, when there is no depth
+    smooth: float = 0.6           # weight of the old position (0 = raw)
+    confirm_hits: int = 2
+    move_m: float = 0.4
+    move_hold_s: float = 2.0
+    visible_s: float = 3.0        # not seen for this long: shown as remembered, not as in view
+    carried_after_s: float = 0.0  # not seen in this frame (or for this long) and the same kind appears elsewhere: carried
+    person_keep_s: float = 3.0
+    flicker_keep_s: float = 600.0  # seen once: kept for "find" (held up briefly) but never drawn on the map
+    forget_s: float = 6 * 3600.0
+    near_dx_m: float = 0.5        # "near the table": within this sideways and near_dd_m in depth
+    near_dd_m: float = 0.6
+
+
+class WorldModel:
+    def __init__(self, cfg: Optional[WorldConfig] = None) -> None:
+        self.cfg = cfg or WorldConfig()
+        self.tracks: list[Track] = []
+        self._ids = itertools.count(1)
+        self.last_ts: Optional[float] = None
+
+    # ---- input ----
+    def update(self, snap: SceneSnapshot) -> list[WorldEvent]:
+        c, now = self.cfg, snap.ts
+        self.last_ts = now
+        events: list[WorldEvent] = []
+        dets = [o for o in snap.objects if o.confidence >= c.min_conf]
+        matched: set[int] = set()
+        for label in {o.label for o in dets}:
+            pairs = []
+            mine = [o for o in dets if o.label == label]
+            tracks = [t for t in self.tracks if t.label == label]
+            for i, o in enumerate(mine):
+                for t in tracks:
+                    d = self._gap(t, o)
+                    if d is not None:
+                        pairs.append((d, i, t))
+            used_d, used_t = set(), set()
+            for d, i, t in sorted(pairs, key=lambda p: p[0]):
+                if i in used_d or t.id in used_t:
+                    continue
+                used_d.add(i)
+                used_t.add(t.id)
+                events += self._see(t, mine[i], now)
+                matched.add(t.id)
+            for i, o in enumerate(mine):
+                if i in used_d:
+                    continue
+                carried = self._carried(label, now, matched)
+                if carried is not None:  # the same thing, picked up and put down elsewhere
+                    self._place(carried, o, now, jump=True)
+                    carried.moved_ts = now
+                    matched.add(carried.id)
+                    events.append(WorldEvent("moved", carried))
+                    continue
+                t = Track(next(self._ids), label, o.x, o.distance_m, self._lat(o), now, now)
+                t._anchor = t.pos()
+                self.tracks.append(t)
+                matched.add(t.id)
+        self._forget(now)
+        furniture = [t for t in self.tracks if t.label in FURNITURE and t.pos()]
+        for t in self.tracks:
+            if t.id in matched and t.label not in FURNITURE:
+                t.near = self._near(t, furniture)
+        for t in self.tracks:  # newly confirmed things
+            if t.id in matched and t.hits == c.confirm_hits and t.label != "person":
+                events.append(WorldEvent("appeared", t))
+        return events
+
+    # ---- queries ----
+    def things(self, now: float, include_people: bool = False) -> list[Track]:
+        """Confirmed things plus whatever is in the latest snapshot, nearest first (unknown distance last)."""
+        out = [t for t in self.tracks if (t.hits >= self.cfg.confirm_hits or t.ts == self.last_ts)
+               and (include_people or t.label != "person")]  # in view right now counts at once
+        return sorted(out, key=lambda t: (t.distance_m is None, t.distance_m or 0.0))
+
+    def visible(self, t: Track, now: float) -> bool:
+        return now - t.ts <= self.cfg.visible_s
+
+    def best(self, label: str) -> Optional[Track]:
+        """Where is my <label>: the most recently seen confirmed one, nearest if seen at the same time."""
+        cands = [t for t in self.tracks if t.label == label and t.hits >= self.cfg.confirm_hits]
+        if not cands:
+            cands = [t for t in self.tracks if t.label == label]
+        if not cands:
+            return None
+        return min(cands, key=lambda t: (-round(t.ts, 1), t.distance_m if t.distance_m is not None else math.inf))
+
+    def map_items(self, now: float, skip_id: Optional[int] = None, limit: int = 8, moved_s: float = 6.0) -> list[dict]:
+        """For the screen's map, in VIEWER coordinates (x mirrored: the camera faces the person)."""
+        items = []
+        for t in self.things(now, include_people=True):
+            if t.id == skip_id or (t.label == "person" and not self.visible(t, now)):
+                continue
+            items.append({"id": t.id, "label": t.label, "x": round(-self.image_x(t), 2),
+                          "distance_m": None if t.distance_m is None else round(t.distance_m, 2),
+                          "visible": self.visible(t, now), "age_s": round(now - t.ts, 1),
+                          "moved": t.moved_ts is not None and now - t.moved_ts <= moved_s})
+        visible_first = sorted(items, key=lambda i: not i["visible"])
+        return visible_first[:limit]
+
+    def image_x(self, t: Track) -> float:
+        """Image x of the smoothed position (falls back to the last raw x without depth)."""
+        if t.lat is None or not t.distance_m:
+            return t.x
+        return max(-1.0, min(1.0, t.lat / (t.distance_m * math.tan(math.radians(self.cfg.hfov_deg) / 2))))
+
+    # ---- helpers ----
+    def _lat(self, o) -> Optional[float]:
+        return None if o.distance_m is None else guide.lateral_m(o.x, o.distance_m, self.cfg.hfov_deg)
+
+    def _gap(self, t: Track, o) -> Optional[float]:
+        """How far a detection is from a track, if it may be the same thing (None: too far)."""
+        p, lat = t.pos(), self._lat(o)
+        if p is not None and lat is not None:
+            d = math.hypot(p[0] - lat, p[1] - o.distance_m)
+            return d if d <= self.cfg.gate_m else None
+        dx = abs(t.x - o.x)
+        return dx if dx <= self.cfg.gate_x else None
+
+    def _see(self, t: Track, o, now: float) -> list[WorldEvent]:
+        self._place(t, o, now)
+        t.hits += 1
+        c, p = self.cfg, t.pos()
+        if p is None or t._anchor is None:
+            t._anchor = p
+            return []
+        if math.hypot(p[0] - t._anchor[0], p[1] - t._anchor[1]) > c.move_m:
+            t._away_since = t._away_since if t._away_since is not None else now
+            if now - t._away_since >= c.move_hold_s:  # it stays in the new place: it moved
+                t._anchor, t._away_since, t.moved_ts = p, None, now
+                if t.hits > c.confirm_hits and t.label != "person":
+                    return [WorldEvent("moved", t)]
+        else:
+            t._away_since = None
+        return []
+
+    def _place(self, t: Track, o, now: float, jump: bool = False) -> None:
+        a = 0.0 if jump else self.cfg.smooth
+        lat = self._lat(o)
+        if o.distance_m is not None and t.distance_m is not None and lat is not None and t.lat is not None:
+            t.distance_m = a * t.distance_m + (1 - a) * o.distance_m
+            t.lat = a * t.lat + (1 - a) * lat
+        else:
+            t.distance_m, t.lat = o.distance_m, lat
+        t.x, t.ts = o.x, now
+        if jump:
+            t._anchor, t._away_since = t.pos(), None
+
+    def _carried(self, label: str, now: float, matched: set[int]) -> Optional[Track]:
+        """A confirmed thing of this kind that has been out of sight for a while: probably the one we see now."""
+        if label == "person":
+            return None
+        gone = [t for t in self.tracks if t.label == label and t.id not in matched
+                and t.hits >= self.cfg.confirm_hits and now - t.ts >= self.cfg.carried_after_s]
+        return max(gone, key=lambda t: t.ts) if len(gone) == 1 else None
+
+    def _near(self, t: Track, furniture: list[Track]) -> Optional[str]:
+        p = t.pos()
+        if p is None:
+            return None
+        best, best_d = None, math.inf
+        for f in furniture:
+            fp = f.pos()
+            if f is t or fp is None:
+                continue
+            dx, dd = abs(fp[0] - p[0]), abs(fp[1] - p[1])
+            if dx <= self.cfg.near_dx_m and dd <= self.cfg.near_dd_m and dx + dd < best_d:
+                best, best_d = f.label, dx + dd
+        return best
+
+    def _forget(self, now: float) -> None:
+        c = self.cfg
+        self.tracks = [t for t in self.tracks
+                       if not (t.label == "person" and now - t.ts > c.person_keep_s)
+                       and not (t.hits < c.confirm_hits and now - t.ts > c.flicker_keep_s)  # a flicker
+                       and now - t.ts <= c.forget_s]

@@ -138,8 +138,12 @@ class UiState:
     gaze_x: Optional[float] = None      # where the face looks, -1 .. 1, left to right as you look at the screen.
                                         # The hub mirrors PresenceEvent.x (the camera faces the person), so the
                                         # eyes follow them. None: nobody in view, the eyes wander
-    scene: Optional[list[dict]] = None  # "describe": [{"label": str, "x": float, "distance_m": float | None}],
-                                        # x in screen coordinates like gaze_x (already mirrored), for a room map
+    scene: Optional[list[dict]] = None  # "describe": the live room map from the hub's digital twin (hub/world.py),
+                                        # refreshed every second while the screen is open:
+                                        # [{"id": int, "label": str, "x": float, "distance_m": float | None,
+                                        #   "visible": bool, "age_s": float, "moved": bool}]
+                                        # x in screen coordinates like gaze_x (already mirrored). id is stable per
+                                        # thing; visible False = remembered (out of sight); moved = moved in the last 6 s
     pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s", "right_m", "forward_m",
                                         # "guiding"} where it was last seen, screen coordinates; None: never seen.
                                         # right_m / forward_m: where it is from where the PERSON stands (metres,

@@ -22,7 +22,8 @@ from earable.messages import EarableFeatures
 
 from . import guide
 from .reminders import Reminder, ReminderSchedule
-from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SeenObject, SpeakRequest, StressEvent,
+from .world import Track, WorldConfig, WorldModel
+from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SpeakRequest, StressEvent,
                        UiAction, UiState)
 
 log = logging.getLogger(__name__)
@@ -58,7 +59,6 @@ ALIASES = {"phone": "cell phone", "mobile": "cell phone", "mobile phone": "cell 
            "smartphone": "cell phone", "television": "tv", "telly": "tv", "table": "dining table",
            "plant": "potted plant", "sofa": "couch", "mug": "cup", "glass": "wine glass",
            "controller": "remote", "remote control": "remote", "tv remote": "remote"}
-FURNITURE = ("dining table", "chair", "couch", "bed", "tv")
 # What the detector (YOLO, COCO classes) can recognise at all. Anything else (keys, glasses, tablets) it can
 # never see, so "find" must not promise to remember it.
 COCO = {"person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
@@ -128,14 +128,6 @@ def _dist(d: Optional[float]) -> float:
 
 
 @dataclass
-class _Memory:
-    ts: float
-    x: float                      # camera coordinates; mirrored when shown or said
-    distance_m: Optional[float]
-    near: Optional[str] = None    # a piece of furniture next to it in the same snapshot
-
-
-@dataclass
 class BrainConfig:
     baseline_s: float = 60.0         # time spent learning the resting heart rate
     baseline_min_samples: int = 20
@@ -161,7 +153,9 @@ class BrainConfig:
     expression_s: float = 6.0        # how long a short-lived expression (happy, listening) stays
     reminder_s: float = 20.0         # a spoken reminder stays on the screen this long (mode ok)
     reminder_away_s: float = 300.0   # the camera has seen nobody for this long: hold reminders until someone is back
-    describe_s: float = 12.0         # how long the "what I see" screen stays
+    describe_s: float = 30.0         # how long the live "what I see" map stays (it updates while open)
+    remember_s: float = 900.0        # describe also mentions things out of sight, seen within this time
+    moved_say_every_s: float = 4.0   # "The cup has moved." at most this often while the map is open
     find_s: float = 12.0             # ... and the "where is it" screen
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
     scene_min_conf: float = 0.5
@@ -208,7 +202,8 @@ class Brain:
         self._expr: Optional[str] = None
         self._expr_until = 0.0
         self._scene: Optional[SceneSnapshot] = None
-        self._memory: dict[str, _Memory] = {}
+        self.world = WorldModel(WorldConfig(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
+        self._moved_said = 0.0
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
@@ -229,7 +224,7 @@ class Brain:
         if isinstance(msg, PresenceEvent):
             return self._presence(msg)
         if isinstance(msg, SceneSnapshot):
-            self._remember(msg)
+            return self._remember(msg)
         return []
 
     def tick(self, now: float) -> list:
@@ -251,6 +246,8 @@ class Brain:
         elif self.mode in ("describe", "find"):
             if self.mode == "find" and self._guide is not None:
                 out += self._guide_tick(now)
+            if self.mode == "describe":  # the map follows the room even between camera snapshots
+                self._scene_ui = self._map(now)
             if self.mode in ("describe", "find") and now - self._mode_since >= (
                     c.describe_s if self.mode == "describe" else c.guide_max_s if self._guide else c.find_s):
                 self._enter_quietly("ok", now)
@@ -394,52 +391,59 @@ class Brain:
         return []
 
     # ---- vision: what do I see, where is it (T-19) ----
-    def _remember(self, snap: SceneSnapshot) -> None:
-        """Keep the latest snapshot and, per label, where it was last seen (people are not remembered)."""
+    def _remember(self, snap: SceneSnapshot) -> list:
+        """Update the digital twin of the room. While the map is open it follows every change live."""
         self._scene = snap
-        seen = [o for o in snap.objects if o.confidence >= self.cfg.scene_min_conf]
-        furniture = [o for o in seen if o.label in FURNITURE]
-        for o in seen:
-            if o.label == "person":
-                continue
-            old = self._memory.get(o.label)
-            if old is not None and old.ts == snap.ts and _dist(old.distance_m) <= _dist(o.distance_m):
-                continue  # several of one kind in one frame: remember the nearest
-            self._memory[o.label] = _Memory(snap.ts, o.x, o.distance_m, self._near(o, furniture))
+        events = self.world.update(snap)
+        if self.mode != "describe":
+            return []
+        now = snap.ts
+        self._scene_ui = self._map(now)
+        out: list = []
+        moved = [e.track for e in events if e.kind == "moved"]
+        if moved and now - self._moved_said >= self.cfg.moved_say_every_s:
+            self._moved_said = now
+            names = sorted({friendly(t.label) for t in moved})
+            what = names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+            out.append(SpeakRequest(ts=now, text=f"The {what} {'has' if len(names) == 1 else 'have'} moved."))
+        return out + [self._ui(now)]
 
-    def _near(self, o: SeenObject, furniture: list[SeenObject]) -> Optional[str]:
-        best, best_dx = None, 0.0
-        for f in furniture:
-            if f.label == o.label or o.distance_m is None or f.distance_m is None:
-                continue
-            dx = abs(f.x - o.x)
-            if dx <= self.cfg.near_dx and abs(f.distance_m - o.distance_m) <= self.cfg.near_dd \
-                    and (best is None or dx < best_dx):
-                best, best_dx = f.label, dx
-        return best
+    def _me(self, now: float) -> Optional[Track]:
+        """The nearest person in view: almost always the one asking, so never described to themselves."""
+        people = [t for t in self.world.things(now, include_people=True)
+                  if t.label == "person" and self.world.visible(t, now)]
+        return people[0] if people else None
+
+    def _map(self, now: float) -> list[dict]:
+        me = self._me(now)
+        return self.world.map_items(now, skip_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
+
+    def _where_words(self, t: Track) -> str:
+        part = f"{_with_article(friendly(t.label))} {direction_words(-self.world.image_x(t))}"
+        dist = distance_words(t.distance_m)
+        if dist:
+            part += f" {dist}" if dist.startswith("within") else f" {dist} away"
+        return part
 
     def _describe(self, now: float) -> list:
         snap = self._scene
         if snap is None or now - snap.ts > self.cfg.scene_fresh_s:
             return self._say(now, "I'm sorry, my eyes aren't ready yet. Ask me again a little later.", "listening")
-        seen = [o for o in snap.objects if o.confidence >= self.cfg.scene_min_conf]
-        seen.sort(key=lambda o: _dist(o.distance_m))
-        # The nearest person is almost always the one asking: don't describe them to themselves.
-        me = next((o for o in seen if o.label == "person"), None)
-        seen = [o for o in seen if o is not me][:self.cfg.scene_max_objects]
-        scene = [{"label": o.label, "x": round(-o.x, 2), "distance_m": o.distance_m} for o in seen]
-        if not seen:
-            text = "I can't see anything I recognise right now."
-        else:
-            parts = []
-            for o in seen[:self.cfg.scene_say_max]:
-                part = f"{_with_article(friendly(o.label))} {direction_words(-o.x)}"
-                dist = distance_words(o.distance_m)
-                if dist:
-                    part += f" {dist}" if dist.startswith("within") else f" {dist} away"
-                parts.append(part)
+        me = self._me(now)
+        things = [t for t in self.world.things(now, include_people=True) if t is not me]
+        in_view = [t for t in things if t.ts == snap.ts]
+        remembered = [t for t in things if t.ts != snap.ts and t.label != "person" and now - t.ts <= self.cfg.remember_s]
+        if in_view:
+            parts = [self._where_words(t) for t in in_view[:self.cfg.scene_say_max]]
             text = "I can see " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]) + "."
-        return self._enter("describe", now, text, expr="listening", answer=text, scene=scene)
+        else:
+            text = "I can't see anything I recognise right now."
+        if remembered:  # the twin remembers what is hidden or out of view
+            r = sorted(remembered, key=lambda t: -t.ts)[:2]
+            words = [f"{_with_article(friendly(t.label))}" + (f" near the {friendly(t.near)}" if t.near else "")
+                     for t in r]
+            text += " Out of sight, I remember " + " and ".join(words) + "."
+        return self._enter("describe", now, text, expr="listening", answer=text, scene=self._map(now))
 
     def _find(self, now: float, target: Optional[str]) -> list:
         label = (target or "").strip().lower()
@@ -449,7 +453,7 @@ class Brain:
         if label == "person":
             return self._say(now, "I can't look for people yet, but I can tell you what I see.", "listening")
         name = friendly(label)
-        mem = self._memory.get(label)
+        mem = self.world.best(label)
         if mem is None and label not in COCO:
             text = f"I'm sorry, I can't recognise your {name} yet. I can look for things like a phone, a cup or a remote."
             return self._say(now, text, "listening")
@@ -457,7 +461,7 @@ class Brain:
             text = (f"I haven't seen your {name} yet. If you hold it up in front of me, "
                     "I'll remember where it is.")
             return self._enter("find", now, text, expr="listening", answer=text, pointer=None)
-        vx, age = -mem.x, max(0.0, now - mem.ts)
+        vx, age = -self.world.image_x(mem), max(0.0, now - mem.ts)
         rel = self._person_relative(now, mem)
         if rel is not None:
             right, forward = rel
@@ -486,7 +490,7 @@ class Brain:
         return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
 
     # ---- guided find: tell the person where to go from where THEY stand ----
-    def _person_relative(self, now: float, mem: _Memory) -> Optional[tuple[float, float]]:
+    def _person_relative(self, now: float, mem: Track) -> Optional[tuple[float, float]]:
         """(right_m, forward_m) from the person to the remembered object; None without a fresh person with depth."""
         p = self._person
         if p is None or p[2] is None or mem.distance_m is None or now - p[0] > self.cfg.guide_person_fresh_s:

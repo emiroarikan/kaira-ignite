@@ -1,0 +1,101 @@
+import random
+
+from hub.messages import SceneSnapshot, SeenObject
+from hub.world import WorldModel
+
+
+def o(label, x, d, conf=0.9):
+    return SeenObject(label=label, confidence=conf, x=x, distance_m=d)
+
+
+def feed(w, t0, t1, objs, jitter=0.0, seed=1):
+    rnd, events = random.Random(seed), []
+    for t in range(t0, t1 + 1):
+        snap = [o(s.label, s.x + rnd.uniform(-jitter, jitter), s.distance_m + rnd.uniform(-jitter, jitter))
+                if s.distance_m is not None else s for s in objs]
+        events += w.update(SceneSnapshot(ts=float(t), objects=snap))
+    return events
+
+
+def test_stable_ids_under_jitter_and_no_false_moves():
+    w = WorldModel()
+    ev = feed(w, 0, 60, [o("cup", 0.2, 1.2), o("chair", -0.4, 2.5), o("tv", 0.1, 3.2)], jitter=0.03)
+    assert sorted(t.label for t in w.things(60)) == ["chair", "cup", "tv"]
+    assert len(w.tracks) == 3                                   # one track per thing, ids kept
+    assert [e.kind for e in ev].count("appeared") == 3
+    assert not [e for e in ev if e.kind == "moved"]
+
+
+def test_one_frame_flicker_is_not_a_thing():
+    w = WorldModel()
+    feed(w, 0, 5, [o("cup", 0.2, 1.2)])
+    w.update(SceneSnapshot(ts=6.0, objects=[o("cup", 0.2, 1.2), o("dog", 0.9, 2.0)]))
+    feed(w, 7, 20, [o("cup", 0.2, 1.2)])
+    assert [t.label for t in w.things(20)] == ["cup"]
+
+
+def test_out_of_sight_is_remembered_not_shown_as_in_view():
+    w = WorldModel()
+    feed(w, 0, 5, [o("cup", 0.2, 1.2), o("cell phone", -0.5, 1.8)])
+    feed(w, 6, 30, [o("cup", 0.2, 1.2)])                       # the phone is hidden now
+    phone = w.best("cell phone")
+    assert phone is not None and not w.visible(phone, 30) and w.visible(w.best("cup"), 30)
+    items = {i["label"]: i for i in w.map_items(30)}
+    assert items["cell phone"]["visible"] is False and items["cell phone"]["age_s"] == 25.0
+
+
+def test_a_thing_slid_along_the_table_is_followed_and_reported_moved():
+    w = WorldModel()
+    feed(w, 0, 10, [o("cup", 0.0, 1.5)])
+    cup_id = w.best("cup").id
+    ev = feed(w, 11, 20, [o("cup", 0.5, 1.5)])                 # about 0.5 m to the side, and it stays there
+    assert w.best("cup").id == cup_id                          # the same cup, not a new one
+    assert [e.kind for e in ev] == ["moved"]
+    assert abs(w.image_x(w.best("cup")) - 0.5) < 0.05
+
+
+def test_carried_somewhere_else_is_the_same_thing_moved():
+    w = WorldModel()
+    feed(w, 0, 10, [o("remote", -0.6, 1.0)])
+    rid = w.best("remote").id
+    feed(w, 11, 20, [])                                        # picked up, out of sight
+    ev = feed(w, 21, 24, [o("remote", 0.7, 2.8)])              # put down on the other side
+    assert [t.id for t in w.tracks if t.label == "remote"] == [rid]
+    assert [e.kind for e in ev] == ["moved"]
+    assert any(i["moved"] for i in w.map_items(24))
+
+
+def test_people_are_forgotten_quickly_and_not_found():
+    w = WorldModel()
+    feed(w, 0, 5, [o("person", 0.0, 1.5), o("cup", 0.2, 1.0)])
+    feed(w, 6, 15, [o("cup", 0.2, 1.0)])
+    assert w.best("person") is None and [t.label for t in w.things(15)] == ["cup"]
+
+
+def test_near_furniture_and_map_items_in_viewer_coordinates():
+    w = WorldModel()
+    feed(w, 0, 5, [o("dining table", 0.3, 2.0), o("cell phone", 0.35, 1.9)])
+    phone = w.best("cell phone")
+    assert phone.near == "dining table"
+    item = next(i for i in w.map_items(5) if i["label"] == "cell phone")
+    assert item["x"] < 0 and item["visible"] and item["id"] == phone.id   # image right = viewer left
+
+
+def test_without_depth_things_are_still_tracked_by_image_x():
+    w = WorldModel()
+    feed(w, 0, 5, [SeenObject("cup", 0.9, 0.3, None)])
+    feed(w, 6, 8, [SeenObject("cup", 0.9, 0.32, None)])
+    assert len(w.tracks) == 1 and w.best("cup").distance_m is None
+
+
+def test_a_quick_jump_is_the_same_thing_not_a_second_one():
+    w = WorldModel()
+    feed(w, 0, 5, [o("cup", -0.5, 1.0), o("chair", 0.4, 2.5)])
+    ev = feed(w, 6, 8, [o("cup", 0.6, 2.6), o("chair", 0.4, 2.5)])   # moved across the room between two frames
+    assert len([t for t in w.tracks if t.label == "cup"]) == 1 and [e.kind for e in ev] == ["moved"]
+
+
+def test_two_cups_side_by_side_stay_two_cups():
+    w = WorldModel()
+    ev = feed(w, 0, 10, [o("cup", -0.2, 1.0), o("cup", 0.3, 1.0)], jitter=0.02)
+    assert len([t for t in w.tracks if t.label == "cup"]) == 2 and not [e for e in ev if e.kind == "moved"]

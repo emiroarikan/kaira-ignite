@@ -67,7 +67,7 @@ def test_describe_speaks_in_viewer_coordinates_nearest_first_and_times_out():
                     "on your right about three metres away.")
     assert ui.message == text
     assert b.tick(105)[-1].mode == "describe"
-    ui = b.tick(113)[-1]  # describe_s = 12
+    ui = b.tick(131)[-1]  # describe_s = 30 (the live map stays a while)
     assert (ui.mode, ui.scene, ui.message) == ("ok", None, "I'm right here with you")
 
 
@@ -274,3 +274,30 @@ def test_thanks_on_a_describe_screen_does_not_block_a_stress_alert():
     b.handle(UiAction(ts=101, action="describe"))
     b.handle(UiAction(ts=102, action="im_ok"))
     assert b._cooldown_until <= 102
+
+
+def test_live_map_follows_the_room_and_says_when_something_moved():
+    b = Brain(CFG)
+    for t in range(100, 104):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.5), obj("chair", -0.5, 2.5)]))
+    b.handle(UiAction(ts=104, action="describe"))
+    cup_id = next(i["id"] for i in b.tick(104)[-1].scene if i["label"] == "cup")
+    out = []
+    for t in range(105, 110):  # the cup is slid half a metre to the side and stays there
+        out += b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.5, 1.5), obj("chair", -0.5, 2.5)]))
+    assert "The cup has moved." in [m.text for m in kinds(out, SpeakRequest)]
+    cup = next(i for i in last_ui(out).scene if i["label"] == "cup")
+    assert cup["id"] == cup_id and cup["moved"] and cup["x"] < -0.4   # same cup, followed live (viewer x)
+
+
+def test_describe_mentions_what_is_out_of_sight():
+    b = Brain(CFG)
+    for t in range(100, 104):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.5), obj("dining table", -0.3, 2.0),
+                                               obj("cell phone", -0.32, 1.9)]))
+    for t in range(104, 110):  # someone stands in front of the table: phone and table hidden
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.5)]))
+    text = spoken(b.handle(UiAction(ts=110, action="describe")))
+    assert text.startswith("I can see a cup") and "Out of sight, I remember" in text and "phone near the table" in text
+    scene = last_ui(b.tick(110)).scene
+    assert {i["label"]: i["visible"] for i in scene} == {"cup": True, "cell phone": False, "dining table": False}
