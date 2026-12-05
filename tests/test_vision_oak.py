@@ -14,3 +14,14 @@ def test_follows_the_biggest_person_and_ignores_the_rest():
     assert oak._pick([det(0, 0.3, 0.0, 0.2)], 0) is None  # not sure enough
     far, near = det(0, 0.8, 0.8, 0.9, 0.4, 0.6), det(0, 0.7, 0.0, 0.4)
     assert abs(oak._pick([far, near], 0) - (-0.6)) < 1e-9  # the near one, left half of the image
+
+
+def test_no_camera_does_not_switch_off_the_depth_pipeline(monkeypatch):
+    import depthai as dai
+    import pytest
+
+    monkeypatch.setattr(dai.Device, "getAllAvailableDevices", staticmethod(lambda: []))
+    oak = OakPresence(lambda ev: None)
+    with pytest.raises(RuntimeError, match="no OAK camera"):
+        oak._detect(lambda ev: None)
+    assert oak.spatial  # a camera plugged in later still gets stereo depth
