@@ -90,6 +90,10 @@
            transition:transform .075s ease-out, opacity .08s; }
   #mopen::after { content:""; position:absolute; left:18%; right:18%; bottom:-30%; height:65%; border-radius:50%; background:#ff8fa3; }
   #face.talking #mopen { opacity:1; }
+  /* a worried face talks with a small arched mouth (no smile shape, no tongue), growing upwards from the lower lip */
+  #face[data-expr="concerned"] #mopen { top:18.2em; left:17.5em; width:5em; height:3.4em; transform-origin:50% 100%;
+          border-radius:50% 50% 50% 50% / 80% 80% 20% 20%; }
+  #face[data-expr="concerned"] #mopen::after { display:none; }
   #face.talking #mouth { opacity:0; }
   .z { position:absolute; left:7.8em; top:.35em; font-size:4.2em; font-weight:800; color:var(--accent); opacity:0; display:none; }
   #face.sleepy .z { display:block; animation:zfloat 3.8s ease-in infinite; }
@@ -127,6 +131,7 @@
   #message { font-size:50px; font-weight:700; line-height:1.12; max-width:900px; transition:opacity .18s; }
   #message.swap { opacity:0; }
   #sub { font-size:28px; opacity:.9; min-height:1.2em; }
+  body[data-mode="calling"] #sub { font-size:22px; opacity:.75; }
   #ring { display:none; position:relative; width:96px; height:96px; flex:none; }
   #ring svg { transform:rotate(-90deg); }
   #ring circle { fill:none; stroke-width:10; }
@@ -142,6 +147,8 @@
              opacity:0; transform:translate(-50%,-50%); transition:opacity .6s; pointer-events:none; }
   #caption.show { opacity:1; transition-duration:.2s; }
   #caption.urgent { font-weight:800; color:#fff; }
+  /* the countdown ring sits left of the message: let the caption grow to the right of it, never under it */
+  body[data-mode="fall_alert"] #caption { left:0; transform:translate(0,-50%); max-width:640px; text-align:left; }
   #msgbox.captioning #message { opacity:0; }
   body[data-mode="describe"] #caption, body[data-mode="find"] #caption { display:none; }
 
@@ -152,7 +159,7 @@
   body[data-mode="describe"] #left, body[data-mode="find"] #left { width:320px; flex:none; justify-content:flex-start; padding-top:2px; }
   body[data-mode="describe"] #face, body[data-mode="find"] #face { font-size:clamp(3px, 1.05vh, 8px); }
   body[data-mode="describe"] #halo, body[data-mode="find"] #halo { display:none; }
-  body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:31px; max-width:320px; overflow:hidden; }
+  body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:31px; max-width:320px; overflow:hidden; line-height:1.12; }
   body[data-mode="describe"] #right, body[data-mode="find"] #right { display:block; }
   #map, #finder { position:absolute; inset:0; display:none; }
   body[data-mode="describe"] #map { display:block; }
@@ -177,6 +184,7 @@
   @keyframes breathe { 50% { opacity:.55; } }
   #findtext { font-size:34px; font-weight:800; line-height:1.15; max-width:560px; }
   #findtext small { display:block; font-size:24px; font-weight:600; opacity:.85; margin-top:4px; }
+  #findtext small.hint { font-size:19px; font-weight:600; opacity:.7; }
 
   /* buttons: companion actions when all is well, a big "I'm okay" otherwise; "Call for help" always (hold 2 s) */
   .row { display:flex; gap:12px; flex:none; }
@@ -215,6 +223,7 @@
     #call { width:150px; font-size:21px; } #call small { font-size:14px; }
     #ok { font-size:34px; } #again { font-size:22px; }
     #message { font-size:42px; }
+    body[data-mode="calling"] #message { font-size:40px; } body[data-mode="calling"] #sub { font-size:19px; }
     .tile { font-size:28px; } .tile svg { width:44px; height:44px; } #panel h2 { font-size:30px; }
     body[data-mode="describe"] #left, body[data-mode="find"] #left { width:250px; }
     body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:25px; max-width:250px; }
@@ -361,14 +370,17 @@ function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj))
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ---------- face ---------- */
-function setExpression(expr, allowHop) {
-  if (!MOUTH[expr]) expr = "neutral";
-  if (face.dataset.expr === expr) return;
-  const before = face.dataset.expr;
-  face.dataset.expr = expr;
+function setMouth(expr) {
   const p = $("mouth-path");
   p.setAttribute("d", MOUTH[expr]);
   p.style.d = `path("${MOUTH[expr]}")`; // Chromium animates the mouth shape; other browsers just switch it
+}
+function setExpression(expr, allowHop) {
+  if (!MOUTH[expr]) expr = "neutral";
+  if (face.dataset.expr === expr) { setMouth(expr); return; }   // re-assert the shape, so nothing can leave a stale one
+  const before = face.dataset.expr;
+  face.dataset.expr = expr;
+  setMouth(expr);
   if (expr === "happy" && before !== "happy" && allowHop) play("hop", 800);
 }
 function applyExpr() { setExpression(Date.now() < giggleUntil ? "happy" : hubExpr, Date.now() >= giggleUntil); }
@@ -418,11 +430,32 @@ addEventListener("keydown", touchActivity, true);
 /* ---------- state from the hub ---------- */
 function setMessage(text) {
   const m = $("message");
-  if (m.textContent === text) return;
-  if (reduced || !m.textContent || m.textContent === "…") { m.textContent = text; return; }
+  if (m.textContent === text) { fitMessage(); return; }
+  if (reduced || !m.textContent || m.textContent === "…") { m.textContent = text; fitMessage(); return; }
   m.classList.add("swap");
-  setTimeout(() => { m.textContent = text; m.classList.remove("swap"); }, 180);
+  setTimeout(() => { m.textContent = text; m.classList.remove("swap"); fitMessage(); }, 180);
 }
+
+// describe / find: the spoken sentence can be long (the map already shows the items), and the left column is narrow.
+// Shrink the font (down to 22 px) until it fits above the buttons, and as a last resort cut it with "…".
+function fitMessage() {
+  const m = $("message");
+  m.style.fontSize = m.style.maxHeight = m.style.webkitLineClamp = m.style.display = "";
+  if (mode !== "describe" && mode !== "find") return;
+  const left = $("left"), fh = Math.min(8, Math.max(3, innerHeight * .0105)) * 24;   // the small face (24em high), already at its end size
+  const avail = Math.floor(left.clientHeight - fh - $("sub").offsetHeight - 14);
+  if (avail < 40) return;
+  const start = parseFloat(getComputedStyle(m).fontSize) || 31;
+  m.style.maxHeight = avail + "px";
+  let fs = start;
+  for (; fs > 22; fs--) { m.style.fontSize = fs + "px"; if (m.scrollHeight <= avail) break; }
+  m.style.fontSize = Math.max(22, fs) + "px";
+  if (m.scrollHeight > avail) {
+    const lines = Math.max(1, Math.floor(avail / (Math.max(22, fs) * 1.12)));
+    m.style.display = "-webkit-box"; m.style.webkitBoxOrient = "vertical"; m.style.webkitLineClamp = lines;
+  }
+}
+addEventListener("resize", fitMessage);
 
 function render(s) {
   const prevMode = mode, prevGaze = gazeFromHub;
@@ -439,7 +472,7 @@ function render(s) {
   if (gazeFromHub != null) look(gazeFromHub * 1.6, -0.1);
   $("ok").textContent = OK_LABEL[s.mode] || "I'm okay";
   $("again").textContent = s.mode === "describe" ? "Look again" : "Find something else";
-  if (s.mode === "calling") $("sub").textContent = "Your contact is being notified";
+  if (s.mode === "calling") $("sub").textContent = "Demo: a real call would start here";
   else if (s.mode !== "breathing") $("sub").textContent = "";
   if (s.countdown_s != null) {
     if (s.countdown_s > fallTotal || prevMode !== "fall_alert") fallTotal = s.countdown_s;
@@ -456,7 +489,10 @@ function render(s) {
 
 /* ---------- describe: top-down map ---------- */
 const SVGNS = "http://www.w3.org/2000/svg";
+let mapScene = [];
+addEventListener("resize", () => { if (mode === "describe") drawMap(mapScene); });
 function drawMap(scene) {
+  mapScene = scene;
   const map = $("map"), W = map.clientWidth, H = map.clientHeight;
   const svg = $("map-svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
   const chips = $("chips"); chips.innerHTML = "";
@@ -473,33 +509,50 @@ function drawMap(scene) {
   html += `<circle cx="${cx}" cy="${cy}" r="26" fill="var(--face)"/><circle cx="${cx - 9}" cy="${cy - 3}" r="3.6" fill="#141a30"/><circle cx="${cx + 9}" cy="${cy - 3}" r="3.6" fill="#141a30"/>`
         + `<path d="M${cx - 8} ${cy + 7} q8 6 16 0" stroke="#141a30" stroke-width="3" fill="none" stroke-linecap="round"/>`;
   svg.innerHTML = html;
+  const band = R / 4, rMin = 52;   // one distance ring apart; a chip never sits inside the station
   const items = scene.slice(0, 8).map((o, i) => {
-    const d = o.distance_m, rr = d == null ? 2 / 3 : Math.max(.3, Math.min(1, d / 4));
-    const a = Math.max(-1, Math.min(1, o.x || 0)) * SPAN, [x, y] = pt(R * rr, a);
+    const d = o.distance_m, r0 = Math.max(rMin + 6, R * (d == null ? 2 / 3 : Math.max(0, Math.min(1, d / 4))));
     const el = document.createElement("div"); el.className = "chip"; el.style.animationDelay = `${i * 70}ms`;
     el.innerHTML = `${icon(o.label)}<div><b>${nice(o.label)}</b>${d == null ? "" : `<small>${d < 10 ? d.toFixed(1) : Math.round(d)} m</small>`}</div>`;
     chips.appendChild(el);
-    return { el, x, y, w: el.offsetWidth, h: el.offsetHeight };
+    return { el, r0, a0: Math.max(-1, Math.min(1, o.x || 0)) * SPAN, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, ok: false };
   });
-  // push overlapping chips apart (and away from the station), keep them inside the map
-  const pad = 8;
-  for (let it = 0; it < 150; it++) {
-    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
-      const a = items[i], b = items[j];
-      const ox = (a.w + b.w) / 2 + pad - Math.abs(a.x - b.x), oy = (a.h + b.h) / 2 + pad - Math.abs(a.y - b.y);
-      if (ox > 0 && oy > 0) {
-        if (oy < ox) { const s = (a.y <= b.y ? -1 : 1) * oy / 2; a.y += s; b.y -= s; }
-        else { const s = (a.x <= b.x ? -1 : 1) * ox / 2; a.x += s; b.x -= s; }
+  // Place the nearest first. Every chip keeps its true angle and radius if it can; otherwise the closest free spot is
+  // taken: first along the ring (sideways), then a little in or out (at most half a ring band). If they do not all
+  // fit, all chips shrink a step and we try again.
+  const pad = 6;
+  const free = (c, sc, x, y, placed) => {
+    const hw = c.w * sc / 2, hh = c.h * sc / 2;
+    if (x - hw < 2 || x + hw > W - 2 || y - hh < 2 || y + hh > H - 2) return false;
+    if (Math.abs(x - cx) < hw + 28 && Math.abs(y - cy) < hh + 28) return false;   // the station
+    return placed.every(q => Math.abs(x - q.x) >= hw + q.w * sc / 2 + pad || Math.abs(y - q.y) >= hh + q.h * sc / 2 + pad);
+  };
+  const place = (sc, reach) => {
+    const placed = [];
+    for (const c of items.slice().sort((p, q) => p.r0 - q.r0)) {
+      let best = null;
+      for (let dr = -band * reach; dr <= band * reach + 1e-6; dr += band / 8) {
+        const r = Math.max(rMin, c.r0 + dr);
+        for (let t = -W; t <= W; t += 6) {
+          const ang = c.a0 + t / r;
+          if (Math.abs(ang) > SPAN + .12) continue;   // stay in front of the station, not beside it
+          const [x, y] = pt(r, ang);
+          const cost = t * t + (dr * 1.6) ** 2;
+          if ((!best || cost < best.cost) && free(c, sc, x, y, placed)) best = { x, y, cost };
+        }
       }
+      if (!best) return null;
+      c.x = best.x; c.y = best.y; placed.push(c);
     }
-    for (const a of items) {
-      const sx = (a.w / 2 + 34) - Math.abs(a.x - cx), sy = (a.h / 2 + 34) - Math.abs(a.y - cy);   // the station
-      if (sx > 0 && sy > 0) a.y -= sy;
-      a.x = Math.max(a.w / 2 + 2, Math.min(W - a.w / 2 - 2, a.x));
-      a.y = Math.max(a.h / 2 + 2, Math.min(H - a.h / 2 - 2, a.y));
-    }
+    return true;
+  };
+  let sc = 1;
+  while (!place(sc, .5) && sc > .55) sc = Math.max(.55, sc - .1);
+  if (!place(sc, .5) && !place(sc, 1)) for (const c of items) { c.x = Math.max(c.w / 2, Math.min(W - c.w / 2, cx)); c.y = Math.max(c.h / 2, Math.min(H - c.h / 2, cy - c.r0)); }
+  for (const c of items) {
+    const t = `translate(${(c.x - c.w / 2).toFixed(0)}px, ${(c.y - c.h / 2).toFixed(0)}px)${sc < 1 ? ` scale(${sc.toFixed(2)})` : ""}`;
+    c.el.style.setProperty("--pos", t); c.el.style.transform = t;
   }
-  for (const a of items) { const t = `translate(${(a.x - a.w / 2).toFixed(0)}px, ${(a.y - a.h / 2).toFixed(0)}px)`; a.el.style.setProperty("--pos", t); a.el.style.transform = t; }
 }
 
 /* ---------- find: arrow and text ---------- */
@@ -527,6 +580,7 @@ function drawFinder(p) {
   if (dist != null) parts.push(`about ${dist < 10 ? dist.toFixed(1).replace(/\.0$/, "") : Math.round(dist)} m${rel ? " from you" : ""}`);
   if (p.age_s != null) parts.push(ago(p.age_s));
   t.textContent = parts.join(" · ");
+  if (p.guiding) { const h = document.createElement("small"); h.className = "hint"; h.textContent = "Up means towards the screen"; t.appendChild(h); }
 }
 
 /* ---------- "Find my..." overlay ---------- */
@@ -556,7 +610,7 @@ function talk(ms) {
   clearTimeout(talkTimer);
   let opened = false, syll = 0;
   (function step() {
-    if (Date.now() >= talkEnd) { mo.style.transform = "scale(1,0)"; face.classList.remove("talking"); return; }
+    if (Date.now() >= talkEnd) { mo.style.transform = "scale(1,0)"; face.classList.remove("talking"); setMouth(face.dataset.expr); return; }
     opened = !opened; let wait;
     if (opened) { mo.style.transform = `scale(${(.7 + Math.random() * .35).toFixed(2)},${(.3 + Math.random() * .7).toFixed(2)})`; wait = 70 + Math.random() * 120; syll++; }
     else { mo.style.transform = `scale(${(.8 + Math.random() * .2).toFixed(2)},${(.04 + Math.random() * .1).toFixed(2)})`; wait = 40 + Math.random() * 80; }
@@ -679,10 +733,10 @@ tickClock(); setInterval(tickClock, 1000);
 // Stale data is worse than no data: show "--" if nothing arrived for 5 s.
 setInterval(() => { if (last && Date.now() - last > 5000) { setHr(null); setConn(false); } }, 1000);
 
-// Mock runs only: keys 1-8 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu, presence), 9 describe, 0 find.
-// Standalone `python -m ui --mock` shows the mode; under the hub they inject events.
+// Mock runs only: keys 1-8 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu, presence), 9 move_object, 0 reminder.
+// Standalone `python -m ui --mock` only switches the mode (1-6); under the hub the keys inject events.
 addEventListener("keydown", e => {
-  // under the hub: 8 a person walks in or out, 9 moves the cup and phone, 0 fires the next reminder
+  // under the hub: 7 fake fall from the motion sensor, 8 a person walks in or out, 9 moves the cup and phone, 0 fires the next reminder
   const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding", "7":"fall_imu", "8":"presence",
               "9":"move_object", "0":"reminder" }[e.key];
   if (m && window.debugOn) send({ type: "debug", mode: m });
