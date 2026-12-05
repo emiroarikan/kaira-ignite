@@ -55,33 +55,36 @@ FACE_IMAGE = os.path.join(HERE, "enclosure", "buddy", "screen_face.png")  # only
 WALL = 2.4
 FIT = 0.4                         # gap around bought parts and between the two printed parts
 
-# Waveshare 7" in its case (vendor ~191 x 115 x 17). VERIFY.
-SCREEN_W, SCREEN_H, SCREEN_D = 192.0, 116.0, 17.5
-WINDOW_W, WINDOW_H, WINDOW_R = 160.0, 92.0, 6.0   # opening in the face (active area ~154 x 86)
+# Waveshare 7" in its case, measured 2026-12-05 (19 x 11.5 x 1.5 cm). Its inputs are on its left side.
+SCREEN_W, SCREEN_H, SCREEN_D = 190.0, 115.0, 15.0
+WINDOW_W, WINDOW_H, WINDOW_R = 160.0, 92.0, 6.0   # opening in the face (active area ~154 x 86), NOT measured
 WINDOW_DX, WINDOW_DZ = 0.0, 0.0                   # if the active area is off-centre in the case
 
-# Jetson Orin Nano dev kit (vendor 100 x 79; height with fan and feet is a guess). VERIFY.
-JET_W, JET_D, JET_H = 100.0, 79.0, 30.0
-CABLE_GAP = 10.0                  # between the screen's back and the Jetson's front, for the screen's plugs
+# Jetson Orin Nano dev kit, measured 9 x 10 x 3.5 cm. It stands to the right behind the screen with its
+# port edge (JET_Y long) facing left, into the cable bay, where the screen's inputs are too.
+JET_X, JET_Y, JET_H = 90.0, 100.0, 35.0
+CABLE_GAP = 6.0                   # between the screen's back and the Jetson's front
 
-# OAK-D Lite (vendor 91 x 28 x 17.5: width, height, depth). VERIFY.
-OAK_W, OAK_H, OAK_D = 91.0, 28.0, 17.5
+# OAK-D Lite, measured 9 x 2.6 x 1.7 cm (width, height, depth)
+OAK_W, OAK_H, OAK_D = 90.0, 26.0, 17.0
 
-SIDE_GAP = 3.0                    # inside, left and right of the screen
+LEFT_GAP = 45.0                   # left of the screen: its HDMI and USB plugs and the bend of their cables
+RIGHT_GAP = 3.0                   # right of the screen
 CHIN = 28.0                       # inside floor to the screen's bottom edge (air holes go here)
 TILT = 10.0                       # the whole station leans back this much
 R_FRONT = 26.0                    # corner radius seen from the front
 EDGE = 7.0                        # rounding of the face's rim
 
 # ---------------------------------------------------------------- derived
-IN_W = SCREEN_W + 2 * SIDE_GAP
+IN_W = SCREEN_W + LEFT_GAP + RIGHT_GAP
+SX = -IN_W / 2 + LEFT_GAP + SCREEN_W / 2         # the screen's centre in x (right of the box's centre)
 SCREEN_Z0 = WALL + CHIN                         # screen bottom, body frame
 OAK_Z0 = SCREEN_Z0 + SCREEN_H + FIT + WALL      # floor of the camera slot
 BODY_W = IN_W + 2 * WALL
 BODY_H = OAK_Z0 + OAK_H + FIT + WALL
 T = math.radians(TILT)
 # deep enough that the Jetson fits behind the screen in the leaning box (see the check in the report)
-DEPTH = math.ceil((JET_D + CABLE_GAP + 3 + JET_H * math.tan(T)) * math.cos(T) + 2 * WALL + SCREEN_D + 2)
+DEPTH = math.ceil((JET_Y + CABLE_GAP + 3 + JET_H * math.tan(T)) * math.cos(T) + 2 * WALL + SCREEN_D + 2)
 
 # Body frame: x right, y back from the face (0 = face), z up from the box's bottom edge.
 # World: the body leans back about its front bottom edge, then everything below the desk is cut off.
@@ -128,17 +131,17 @@ def build():
     # camera slot block above the screen (grows from the face, so it prints without supports)
     blk_w = OAK_W + 2 * FIT + 2 * w
     blk_d, blk_h = OAK_D + FIT + w - w / 2, OAK_H + FIT + 1.5 * w  # starts inside the face and top walls
-    add.box((blk_w, blk_d, blk_h), (0, w / 2 + blk_d / 2, OAK_Z0 - w + blk_h / 2), matrix=B)
+    add.box((blk_w, blk_d, blk_h), (SX, w / 2 + blk_d / 2, OAK_Z0 - w + blk_h / 2), matrix=B)
     # two ribs the screen's bottom edge rests on
     for sx in (-1, 1):
-        add.box((w, SCREEN_D + w / 2, SCREEN_Z0 - EDGE), (sx * (SCREEN_W / 2 - 15), (SCREEN_D + w / 2) / 2 + w / 2,
+        add.box((w, SCREEN_D + w / 2, SCREEN_Z0 - EDGE), (SX + sx * (SCREEN_W / 2 - 15), (SCREEN_D + w / 2) / 2 + w / 2,
                 (SCREEN_Z0 + EDGE) / 2), matrix=B)  # from EDGE up, so they stay inside the rounded rim
     # four bosses for the cover screws, on the side walls at the back; a cone under each so it prints
     boss_len = 14.0
     # bottom pair on the straight side walls, top pair in the rounded corners; all 1 mm into the wall
     ri = R_FRONT - w
     arc = (ri - 3.5) / math.sqrt(2)
-    bosses = [(sx * (IN_W / 2 - 3.5), w + 34) for sx in (-1, 1)]
+    bosses = [(sx * (IN_W / 2 - 3.5), w + JET_H + 12) for sx in (-1, 1)]  # above the Jetson
     bosses += [(sx * (IN_W / 2 - ri + arc), BODY_H - w - ri + arc) for sx in (-1, 1)]
     for bx, bz in bosses:
         add.cyl(4.5, boss_len, (bx, D - w - FIT - boss_len / 2, bz), rot=(90, 0, 0), seg=32, matrix=B)
@@ -151,32 +154,40 @@ def build():
     boolean(shell, cones.obj("boss_cones"), "UNION")
     boolean(shell, floor_src, "UNION")
 
-    # Jetson: on the floor against the back, between two rails
+    # Jetson: on the floor in the back right corner; its ports face left, into the cable bay.
+    # Short rails on both sides at its front and back ends; the ports in between stay free.
     jet_y1 = world_y(D - w - FIT, w) - 2.0          # back edge, just in front of the cover
-    jet_y0 = jet_y1 - JET_D
+    jet_y0 = jet_y1 - JET_Y
+    jet_x1 = IN_W / 2 - 10.0  # clear of the rounded bottom corner
+    jet_x0 = jet_x1 - JET_X
     rails = Multi()
-    for sx in (-1, 1):
-        rails.box((w, JET_D * 0.8, 6), (sx * (JET_W / 2 + FIT + w / 2), (jet_y0 + jet_y1) / 2, w + 2.5))
+    for yc in (jet_y0 + 6, jet_y1 - 6):
+        for xr in (jet_x0 - FIT - w / 2, jet_x1 + FIT + w / 2):
+            rails.box((w, 12, 5), (xr, yc, w + 2))
     boolean(shell, rails.obj("rails"), "UNION")
 
     cut = Multi()
     # screen window and the camera slot (open to the front)
-    cut.slab(**body_slab(WINDOW_W, WINDOW_H, -5, w + 0.5, WINDOW_R,
-                         SCREEN_Z0 + (SCREEN_H - WINDOW_H) / 2 + WINDOW_DZ))
-    cut.box((OAK_W + 2 * FIT, OAK_D + FIT + 5, OAK_H + FIT), (0, (OAK_D + FIT - 5) / 2, OAK_Z0 + (OAK_H + FIT) / 2), matrix=B)
+    win = body_slab(WINDOW_W, WINDOW_H, -5, w + 0.5, WINDOW_R, SCREEN_Z0 + (SCREEN_H - WINDOW_H) / 2 + WINDOW_DZ)
+    win["matrix"] = Matrix.Translation(B.to_3x3() @ Vector((SX + WINDOW_DX, 0, 0))) @ win["matrix"]
+    cut.slab(**win)
+    cut.box((OAK_W + 2 * FIT, OAK_D + FIT + 5, OAK_H + FIT), (SX, (OAK_D + FIT - 5) / 2, OAK_Z0 + (OAK_H + FIT) / 2), matrix=B)
     boolean(shell, cut.obj("slot_cut"))
     cut = Multi()  # cutters that overlap each other go in separate passes (the exact solver needs that)
-    cut.cyl(3.4, 3 * w, (0, OAK_D / 2, OAK_Z0 - w / 2), seg=24, matrix=B)          # 1/4" tripod screw
+    cut.cyl(3.4, 3 * w, (SX, OAK_D / 2, OAK_Z0 - w / 2), seg=24, matrix=B)          # 1/4" tripod screw
     boolean(shell, cut.obj("tripod_cut"))
     cut = Multi()
-    cut.box((60, 3 * w, 14), (0, OAK_D + FIT + w, OAK_Z0 + 12), matrix=B)          # cable out of the slot
+    cut.box((60, 3 * w, 14), (SX, OAK_D + FIT + w, OAK_Z0 + 11), matrix=B)          # cable out of the slot
     # air: a smile of holes in the chin, low side slots (intake), top slots behind the camera (exhaust)
     for i in range(-7, 8):
         t = i / 7
-        cut.cyl(2.2, 3 * w, (t * 70, w / 2, SCREEN_Z0 * 0.55 - 7 * (1 - t * t) + 4), rot=(90, 0, 0), seg=16, matrix=B)
+        cut.cyl(2.2, 3 * w, (SX + t * 70, w / 2, SCREEN_Z0 * 0.55 - 7 * (1 - t * t) + 4), rot=(90, 0, 0), seg=16, matrix=B)
+    # a column of holes in the face's left strip, in front of the cable bay (air in, and it balances the face)
+    for k in range(6):
+        cut.cyl(2.2, 3 * w, (-IN_W / 2 + LEFT_GAP / 2, w / 2, SCREEN_Z0 + 22 + k * 14), rot=(90, 0, 0), seg=16, matrix=B)
     for sx in (-1, 1):  # the side walls stay vertical when the body leans, so these are placed in world space
         for k in range(3):
-            cut.box((3 * w, JET_D * 0.6, 4), (sx * (BODY_W / 2 - w / 2), (jet_y0 + jet_y1) / 2, w + 9 + 8 * k))
+            cut.box((3 * w, JET_Y * 0.6, 4), (sx * (BODY_W / 2 - w / 2), (jet_y0 + jet_y1) / 2, w + 9 + 8 * k))
     for i in range(-6, 7):
         cut.box((4, D - OAK_D - 24, 3 * w), (i * 11, (OAK_D + D) / 2 + 2, BODY_H - w / 2), matrix=B)
     # heat insert holes in the bosses
@@ -193,7 +204,7 @@ def build():
     post_y0 = w + SCREEN_D + FIT
     posts = Multi()
     for sx in (-1, 1):  # posts that press the screen's upper half against the face
-        posts.cyl(4.0, D - w + 1 - post_y0, (sx * 70, (post_y0 + D - w + 1) / 2, SCREEN_Z0 + SCREEN_H - 20),
+        posts.cyl(4.0, D - w + 1 - post_y0, (SX + sx * 70, (post_y0 + D - w + 1) / 2, SCREEN_Z0 + SCREEN_H - 20),
                   rot=(90, 0, 0), seg=24, matrix=B)
     boolean(cover, posts.obj("posts"), "UNION")
     cc = Multi()
@@ -201,24 +212,25 @@ def build():
         cc.cyl(1.7, 10, (bx, D - w / 2, bz), rot=(90, 0, 0), seg=16, matrix=B)
     for i in range(-5, 6):  # vents in the upper half
         cc.box((4, 3 * w, 44), (i * 12, D - w / 2, BODY_H * 0.66), matrix=B)
-    # port notch: open at the bottom, the Jetson's ports and the cables pass here
-    cc.box((JET_W + 10, D * 3, JET_H + 10 + 100), (0, D, w + JET_H + 10 - (JET_H + 10 + 100) / 2))
+    # cable notch at the bottom left, behind the cable bay: 19 V power (and a keyboard while developing)
+    cc.box((50, D * 3, 22 + 100), (-IN_W / 2 + 8 + 25, D, w + 22 - 61))
     cc.box((BODY_W + 50, D * 3, 100), (0, D, w + FIT - 50))  # clear of the floor
     boolean(cover, cc.obj("cover_cut"))
 
     # ======== bought parts (not printed): fit check and renders
     refs = {}
     r = Multi()
-    r.box((JET_W, JET_D, JET_H), (0, (jet_y0 + jet_y1) / 2, w + JET_H / 2 + 0.05))
+    r.box((JET_X, JET_Y, JET_H), ((jet_x0 + jet_x1) / 2, (jet_y0 + jet_y1) / 2, w + JET_H / 2 + 0.05))
     refs["ref_jetson"] = r.obj("ref_jetson")
     r = Multi()
-    r.box((SCREEN_W, SCREEN_D, SCREEN_H), (0, w + 0.05 + SCREEN_D / 2, SCREEN_Z0 + 0.05 + SCREEN_H / 2), matrix=B)
+    r.box((SCREEN_W, SCREEN_D, SCREEN_H), (SX, w + 0.05 + SCREEN_D / 2, SCREEN_Z0 + 0.05 + SCREEN_H / 2), matrix=B)
     refs["ref_screen"] = r.obj("ref_screen")
     r = Multi()
-    r.box((OAK_W, OAK_D, OAK_H), (0, OAK_D / 2 + 0.05, OAK_Z0 + 0.05 + OAK_H / 2), matrix=B)
+    r.box((OAK_W, OAK_D, OAK_H), (SX, OAK_D / 2 + 0.05, OAK_Z0 + 0.05 + OAK_H / 2), matrix=B)
     refs["ref_oak_d_lite"] = r.obj("ref_oak_d_lite")
-    jet_front_needed = world_y(w + SCREEN_D, w + JET_H) + CABLE_GAP
-    return {"shell": shell, "cover": cover}, refs, {"jetson_front_gap_mm": round(jet_y0 - jet_front_needed + CABLE_GAP, 1)}
+    extra = {"jetson_gap_to_screen_mm": round(jet_y0 - world_y(w + SCREEN_D, w + JET_H), 1),
+             "cable_bay_mm": {"left_of_screen": LEFT_GAP, "left_of_jetson": round(jet_x0 + IN_W / 2, 1)}}
+    return {"shell": shell, "cover": cover}, refs, extra
 
 
 def check(parts, refs, extra):
@@ -277,7 +289,7 @@ def renders(parts, refs):
     for poly in me.polygons:
         for li in poly.loop_indices:
             p = inv @ me.vertices[me.loops[li].vertex_index].co
-            lay[li].uv = ((p.x + WINDOW_W / 2) / WINDOW_W, (p.z - z_mid + WINDOW_H / 2) / WINDOW_H)
+            lay[li].uv = ((p.x - SX - WINDOW_DX + WINDOW_W / 2) / WINDOW_W, (p.z - z_mid + WINDOW_H / 2) / WINDOW_H)
     me.materials.append(material("face", (0.1, 0.13, 0.25), rough=0.2, emit_image=FACE_IMAGE))
     refs["ref_oak_d_lite"].data.materials.append(material("dark", (0.08, 0.08, 0.1), rough=0.3))
     refs["ref_jetson"].hide_render = True
