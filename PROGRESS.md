@@ -1,7 +1,7 @@
 # Progress
 
 **Status:** The station runs live on the Jetson: 7" touchscreen in kiosk mode, ElevenLabs voice (Piper as fallback) through the Hama on the screen's jack, the phone's microphone (D-019), OAK-D Lite detection with stereo depth, a room map, and the earphone's heart rate through the phone relay (`scripts/run_station.sh --phone ws://<phone-ip>:8765/ws`). `python -m hub --mock` still runs on a Mac with no hardware or keys. Next: RUNBOOK pass B on the Jetson, prebake the voice (T-29), print the enclosure (T-10).
-**Last updated:** 2026-12-05 19:43
+**Last updated:** 2026-12-05 19:50
 
 ## Demo goal
 
@@ -105,3 +105,6 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
 - **2026-12-05 19:36 (Emirhan, noted by Claude):** Parked a new idea as T-37 (exercise coach: fill a pose outline on the camera view). Not started; after the demo.
 - **2026-12-05 19:43 (Claude (Sonnet worker), repo check for Emirhan):** Docs pass. PROGRESS: board rows cut to what exists and what is left, log before 12:00 moved to `docs/archive/progress-log.md`, log times set to commit times (19:07 to 19:27, 18:18). DECISIONS: D-003 and D-009 text moved to `docs/archive/decisions-superseded.md` (stubs left), answered open questions marked. README, RUNBOOK, setup-schematic, hardware-scope and the earable notes checked against the code and cut.
   Removed the dropped mvp and buddy enclosures and their generated files (last commit that had them: fba1d0a). `enclosure_buddy.py` and `enclosure/buddy/screen_face.png` stay because `enclosure_duo.py` imports them. Docs only, 298 pytest pass. Not checked: anything on hardware.
+- **2026-12-05 19:50 (Claude, repo check for Emirhan, branch `emirhan/lean-check`, not on `main` yet):** Five Sonnet workers checked hub, earable/vision, voice/scripts, the page and the docs (Antigravity started the page and ran out of quota). Fixed: a spoken "no" or "no, help me" cancelled a fall alert or a call (now only "I'm okay", "cancel", "stop" or a tap do); a reminder cut off by a fall or stress was lost (now comes back later); "stop" on the stress screen still started the breathing; one error in the earphone's per-second tick stopped the heart rate for good; `setup_jetson.sh` reported a mock wav as "piper ok"; half-written ElevenLabs cache files; zombie `arecord` processes; `vision.oak --help` started the camera. Each code fix has a test that fails on the old code.
+  Leaner: unused state, helpers and messages (`hr_history`, `events`, `EarableSample`, `ZoneEvent`), dead page CSS/DOM from the old faces, `.env.example` matches what the code reads. 316 pytest pass on Python 3.14 and 3.10; `--mock` and `--mock --replay` run; every page state driven in headless Chrome with no JS errors. Nothing tried on hardware.
+  Open for the humans: "stop" and "cancel" end a fall alert by voice (by design); the page animates more than transform and opacity (D-017); D-004 vs the metric map; D-008, D-010 and D-015 look ready to accept. `bahadir/hub-localization` merges into this branch with one trivial `PROGRESS.md` conflict.
