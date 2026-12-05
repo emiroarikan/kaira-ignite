@@ -66,6 +66,11 @@ class HeadOrientation:
 
 
 @dataclass
+class EarableButton:
+    ts: float               # the earphone's button was pressed (one event per press; earable/phone_ws.py)
+
+
+@dataclass
 class UserUtterance:
     ts: float
     text: str  # what the station's microphone heard, already transcribed (voice/listen.py)

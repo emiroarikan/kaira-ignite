@@ -141,3 +141,59 @@ async def test_client_is_shared_only_while_streaming():
     await asyncio.sleep(4.0)
     task.cancel()
     assert any(c is not None for c in seen) and any(c is None for c in seen[5:])  # None during the dropout
+
+
+def test_button_events_in_the_forms_the_relay_may_use():
+    from earable.phone_ws import button_pressed
+
+    for data in ("pressed", "ButtonEvent.pressed", 1, True, {"event": "pressed"}, {"buttonState": 1}):
+        assert button_pressed(data) is True, data
+    for data in ("released", "ButtonEvent.released", 0, False, {"state": 0}):
+        assert button_pressed(data) is False, data
+    assert button_pressed("held?") is None and button_pressed({"x": 1}) is None
+
+
+class ButtonSub(FakeSub):
+    """The button stream: the current state first, then a press, a bounce and a second press; then it ends."""
+
+    SCRIPT = ((0.0, "released"), (0.8, "pressed"), (0.1, "released"), (0.05, "pressed"), (0.6, "released"),
+              (0.1, "pressed"))
+
+    def __init__(self):
+        super().__init__([])
+
+    async def _gen(self):
+        for delay, data in self.SCRIPT:
+            await asyncio.sleep(delay)
+            yield SimpleNamespace(data=data)
+
+
+class ButtonRelay(FakeRelay):
+    def __call__(self, url):
+        self.sessions += 1
+        client = FakeClient(self, self.sessions)
+        plain = client.wearable
+
+        def wearable(device_id):
+            w = plain(device_id)
+
+            async def button_events():
+                return ButtonSub()
+
+            w.streams.button_events = button_events
+            return w
+
+        client.wearable = wearable
+        return client
+
+
+async def test_button_presses_reach_the_hub_and_heart_rate_keeps_going():
+    relay, feats, presses = ButtonRelay(), [], []
+    src = PhoneEarable("ws://fake", feats.append, period_s=0.05, stall_s=5, stale_s=0.2, retry_s=0.05,
+                       client_factory=relay, publish_button=presses.append)
+    task = asyncio.create_task(src.run())
+    await asyncio.sleep(2.5)
+    task.cancel()
+    assert len(presses) == 2                       # the state read and the bounce are not presses
+    assert relay.sessions == 1                     # the button stream ending did not end the session
+    assert any(f.hr_bpm for f in feats)

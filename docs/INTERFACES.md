@@ -81,6 +81,13 @@ class HeadOrientation:
     still: bool = True    # not turning right now
     mag_ok: bool = False  # compass correction active
 
+# earable -> hub: the earphone's button was pressed (through the phone relay's `button_events`). The hub: "I'm okay"
+# during a fall alert (not during a call), closes an open answer or breathing, "done" to a reminder, otherwise
+# "Yes? I'm listening." (a reply needs no wake word then). Mock: debug key b.
+@dataclass
+class EarableButton:
+    ts: float
+
 # vision -> hub: a person is in view (T-26, D-013). Sent a few times per second while someone is seen,
 # nothing while nobody is. No events for a while means the person left; the next one is an arrival
 # (the companion greets them). Mock: debug key 8 in `python -m hub --mock`
