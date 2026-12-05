@@ -177,6 +177,13 @@
   .chip b { font-size:25px; line-height:1; display:block; }
   .chip small { font-size:17px; opacity:.85; display:block; line-height:1.05; margin-top:1px; }
   @keyframes pop { from { opacity:0; transform:var(--pos) scale(.5); } }
+  /* live map (digital twin): chips keep their id, glide to new places, remembered ones are dimmed, moved ones pulse */
+  .chip.live { transition:transform .9s cubic-bezier(.3,.7,.3,1), opacity .5s; }
+  .chip.remembered { opacity:.55; border-style:dashed; }
+  .chip.leaving { opacity:0; }
+  .chip.moved::after { content:""; position:absolute; inset:-7px; border-radius:999px; border:3px solid var(--accent);
+                       animation:moved 1.3s ease-out infinite; pointer-events:none; }
+  @keyframes moved { from { opacity:.9; transform:scale(.92); } to { opacity:0; transform:scale(1.22); } }
   #map-empty { position:absolute; left:0; right:0; top:34%; text-align:center; font-size:28px; opacity:.8; }
   #disc { width:min(46vh, 280px); aspect-ratio:1; border-radius:50%; background:rgba(255,255,255,.1); border:3px solid rgba(255,255,255,.3);
           display:flex; align-items:center; justify-content:center; }
@@ -493,12 +500,13 @@ function render(s) {
 /* ---------- describe: top-down map ---------- */
 const SVGNS = "http://www.w3.org/2000/svg";
 let mapScene = [];
+const chipEls = new Map();   // live map: one chip per thing id
 addEventListener("resize", () => { if (mode === "describe") drawMap(mapScene); });
 function drawMap(scene) {
   mapScene = scene;
   const map = $("map"), W = map.clientWidth, H = map.clientHeight;
   const svg = $("map-svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
-  const chips = $("chips"); chips.innerHTML = "";
+  const chips = $("chips");
   $("map-empty").textContent = scene.length ? "" : "I don't see anything I know";
   const cx = W / 2, cy = H - 34;
   const R = Math.max(80, Math.min(W / 2 - 62, cy - 40)), SPAN = 66 * Math.PI / 180;
@@ -513,13 +521,31 @@ function drawMap(scene) {
         + `<path d="M${cx - 8} ${cy + 7} q8 6 16 0" stroke="#141a30" stroke-width="3" fill="none" stroke-linecap="round"/>`;
   svg.innerHTML = html;
   const band = R / 4, rMin = 52;   // one distance ring apart; a chip never sits inside the station
+  // Chips are kept by the thing's id between updates, so the map follows the room instead of redrawing it.
+  const keep = new Set();
   const items = scene.slice(0, 8).map((o, i) => {
     const d = o.distance_m, r0 = Math.max(rMin + 6, R * (d == null ? 2 / 3 : Math.max(0, Math.min(1, d / 4))));
-    const el = document.createElement("div"); el.className = "chip"; el.style.animationDelay = `${i * 70}ms`;
-    el.innerHTML = `${icon(o.label)}<div><b>${nice(o.label)}</b>${d == null ? "" : `<small>${d < 10 ? d.toFixed(1) : Math.round(d)} m</small>`}</div>`;
-    chips.appendChild(el);
-    return { el, r0, a0: Math.max(-1, Math.min(1, o.x || 0)) * SPAN, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, ok: false };
+    const key = o.id != null ? `id${o.id}` : `${o.label}-${i}`;
+    keep.add(key);
+    let el = chipEls.get(key);
+    if (!el) {
+      el = document.createElement("div"); el.className = "chip"; el.style.animationDelay = `${i * 70}ms`;
+      chips.appendChild(el); chipEls.set(key, el);
+    } else el.classList.add("live");                       // already on the map: glide, don't pop again
+    const seen = o.visible === false && o.age_s != null ? ago(o.age_s) : "";
+    const sub = [d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} m`, seen].filter(Boolean).join(" · ");
+    const html = `${icon(o.label)}<div><b>${nice(o.label)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    el.classList.toggle("remembered", o.visible === false);
+    el.classList.toggle("moved", !!o.moved);
+    el.classList.remove("leaving");
+    return { el, r0, a0: Math.max(-1, Math.min(1, o.x || 0)) * SPAN, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, ok: false,
+             px: el._cx, py: el._cy, psc: el._sc };
   });
+  for (const [key, el] of chipEls) {                         // gone from the map: fade out, then remove
+    if (keep.has(key)) continue;
+    chipEls.delete(key); el.classList.add("live", "leaving"); setTimeout(() => el.remove(), 600);
+  }
   // Place the nearest first. Every chip keeps its true angle and radius if it can; otherwise the closest free spot is
   // taken: first along the ring (sideways), then a little in or out (at most half a ring band). If they do not all
   // fit, all chips shrink a step and we try again.
@@ -531,8 +557,16 @@ function drawMap(scene) {
     return placed.every(q => Math.abs(x - q.x) >= hw + q.w * sc / 2 + pad || Math.abs(y - q.y) >= hh + q.h * sc / 2 + pad);
   };
   const place = (sc, reach) => {
-    const placed = [];
+    const placed = [], rest = [];
+    // First every chip that did not move keeps its spot (sticky while still close to the truth), then the new and
+    // the moved ones find a place around them: the map follows changes without reshuffling everything else.
     for (const c of items.slice().sort((p, q) => p.r0 - q.r0)) {
+      const [tx, ty] = pt(c.r0, c.a0);
+      if (c.px != null && c.psc === sc && Math.hypot(c.px - tx, c.py - ty) < 48 && free(c, sc, c.px, c.py, placed)) {
+        c.x = c.px; c.y = c.py; placed.push(c);
+      } else rest.push(c);
+    }
+    for (const c of rest) {
       let best = null;
       for (let dr = -band * reach; dr <= band * reach + 1e-6; dr += band / 8) {
         const r = Math.max(rMin, c.r0 + dr);
@@ -555,6 +589,7 @@ function drawMap(scene) {
   for (const c of items) {
     const t = `translate(${(c.x - c.w / 2).toFixed(0)}px, ${(c.y - c.h / 2).toFixed(0)}px)${sc < 1 ? ` scale(${sc.toFixed(2)})` : ""}`;
     c.el.style.setProperty("--pos", t); c.el.style.transform = t;
+    c.el._cx = c.x; c.el._cy = c.y; c.el._sc = sc;
   }
 }
 
