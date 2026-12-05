@@ -151,6 +151,9 @@
   body[data-mode="fall_alert"] #caption { left:0; transform:translate(0,-50%); max-width:640px; text-align:left; }
   #msgbox.captioning #message { opacity:0; }
   body[data-mode="describe"] #caption, body[data-mode="find"] #caption { display:none; }
+  /* no caption in these modes, so the message (the spoken answer) must stay visible even while speaking:
+     the speak event reaches the page before the new state, and would otherwise hide it for the whole sentence */
+  body[data-mode="describe"] #msgbox.captioning #message, body[data-mode="find"] #msgbox.captioning #message { opacity:1; }
 
   /* ---- describe and find: the face shrinks to the upper left, the right side shows the map or the arrow ---- */
   #right { display:none; flex:1; min-width:0; height:100%; position:relative; animation:fadein .6s ease-out; }
