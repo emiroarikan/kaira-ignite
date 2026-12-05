@@ -259,6 +259,7 @@ class ArecordMic(MicSource):
                 if self._proc is not None:
                     with contextlib.suppress(Exception):
                         self._proc.kill()
+                        self._proc.wait()  # no zombie per retry
             if not self._stop.is_set():
                 log.error("arecord stopped; retrying in 3 s (device unplugged?)")
                 self._stop.wait(3)
