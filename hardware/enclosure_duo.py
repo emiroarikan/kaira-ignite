@@ -180,6 +180,14 @@ def build():
     for yc in (jet_y0 + 6, jet_y1 - 6):
         for xr in (jet_x0 - FIT - w / 2, jet_x1 + FIT + w / 2):
             rails.box((w, 12, 5), (xr, yc, w + 2))
+            # a ramp under each rail's front end: the shell prints face down, so the front end is the rail's
+            # bottom; without the ramp it would start in mid-air (a 5 mm flat overhang)
+            y0, z0, t = yc - 5.0, w - 0.5, (w - 0.2) / 2
+            prof = [(y0, z0), (y0, w + 4.5), (y0 - 11.0, z0)]
+            vs = [rails.bm.verts.new((xr + dx, y, z)) for dx in (-t, t) for y, z in prof]
+            for f in ((0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)):
+                rails.bm.faces.new([vs[i] for i in f])
+    bmesh.ops.recalc_face_normals(rails.bm, faces=rails.bm.faces)
     boolean(shell, rails.obj("rails"), "UNION")
 
     cut = Multi()
