@@ -13,7 +13,7 @@ from ui.server import MESSAGES, UiServer
 
 async def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mock", action="store_true", help="fake heart rate; keys 1-6 switch mode")
+    parser.add_argument("--mock", action="store_true", help="fake heart rate; keys 1-6 switch mode (7 only does something under the hub)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8080)
     args = parser.parse_args()

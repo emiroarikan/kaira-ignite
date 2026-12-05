@@ -30,7 +30,7 @@ class UiServer:
                  on_debug: Optional[DebugHandler] = None) -> None:
         self.on_action = on_action
         self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
-        self.debug = debug  # lets the page switch modes with keys 1-4 (mock runs only)
+        self.debug = debug  # debug keys 1-7 (mock runs only, see index.html)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": "All good", "hr_bpm": None, "countdown_s": None}
         self.hr_history: deque[float] = deque(maxlen=90)   # for the sparkline
         self.events: deque[dict] = deque(maxlen=5)         # one entry per mode change
