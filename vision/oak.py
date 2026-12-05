@@ -266,6 +266,9 @@ if __name__ == "__main__":
 
     import sys
 
+    if {"-h", "--help"} & set(sys.argv[1:]):
+        print(__doc__)
+        sys.exit(0)
     try:
         asyncio.run(OakPresence(show, debug_fall="--debug-fall" in sys.argv).run())
     except KeyboardInterrupt:
