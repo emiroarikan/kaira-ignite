@@ -1,0 +1,99 @@
+# Runbook: connect everything and test it
+
+Two passes. **Pass A** runs the whole station on the Mac (fast to debug). **Pass B** moves it onto the Jetson alone, which is what we demo. Both use the same code and the same two commands:
+
+```bash
+python -m hub.doctor --deep --phone ws://<phone-ip>:8765/ws   # what is ready, what is not, how to fix it
+scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start the hub, open the screen
+```
+
+`run_station.sh` runs the hub in **live** mode: only real parts, nothing faked. A missing part is simply absent; the log says which (`earable: none`, `camera: none`). `--mock` instead fakes what is missing.
+
+---
+
+## What talks to what
+
+| Part | Connects to | How |
+|---|---|---|
+| OpenEarable | phone (OpenWearables app) | Bluetooth; app → Settings → Connectors → Network Connector on |
+| phone | Mac / Jetson | Wi-Fi WebSocket `ws://<phone-ip>:8765/ws`; **same network** (phone hotspot is the safe choice) |
+| OAK-D Lite | Mac / Jetson | USB-C data cable, **USB 3 port, short original cable** (it linked at USB 2 on the long one) |
+| speaker | Mac / Jetson | Mac: built-in or any; Jetson: USB audio adapter or the screen's HDMI audio (`aplay -l`) |
+| 7" screen | Jetson | DisplayPort → HDMI cable, plus USB for touch |
+
+## Pass A: everything on the Mac
+
+1. **Network:** Mac and phone on the phone's hotspot. In the app, turn on the Network Connector and note the IP it shows.
+2. **Earphone:** pair it in the app, check you see live data in the app.
+3. **Camera:** plug the OAK into the Mac (USB 3).
+4. **Check:**
+   ```bash
+   cd "KAIRA IGNITE" && source .venv/bin/activate && git pull
+   pip install -r requirements.txt
+   python -m hub.doctor --deep --phone ws://<phone-ip>:8765/ws
+   ```
+   Every line should be `ok`. `OAK boot ... USB SUPER` is best; `HIGH` (USB 2) works but is slower.
+5. **Start:** `scripts/run_station.sh --phone ws://<phone-ip>:8765/ws --camera-window`
+   The voice is macOS `say` (Piper is for the Jetson). Two windows open: the face (1024x600) and the camera view with person boxes.
+6. **Test, in this order** (each line: what you do → what must happen):
+
+| # | Do | Expect |
+|---|---|---|
+| 1 | Wear the earphone, sit still 10 s | Heart rate in the top-right pill; after ~8 s the baseline is learned (log: `baseline heart rate`) |
+| 2 | Walk out of the camera view, wait 15 s, walk back in | "Hello! It's lovely to see you." Eyes follow you left and right |
+| 3 | Tap **How am I?** | It says your heart rate ("nice and steady, at 72 beats a minute") |
+| 4 | Tap **What's around?** | It names the nearest things with direction and distance; the map shows them |
+| 5 | Put a cup or phone in view, then tap **Find my… → Cup** | "Your cup is …"; with depth, it guides you from where you stand; the arrow points the same way |
+| 6 | Tap **Breathe** | Breathing screen, face breathes with you; **I feel better** ends it |
+| 7 | Raise your pulse (stairs, 30 squats) | After ~4 s above 120% of baseline: calming words, then the breathing exercise |
+| 8 | Fall in front of the camera (lie down on a mat, stay still 2 s) **or** press key `4` | "Oh! Are you alright?" and a 20 s countdown; **I'm okay** cancels; otherwise it goes to "calling" (simulated) |
+| 9 | Take the earphone out and put it on the table | No fall alarm (an IMU fall needs the earphone in the ear) |
+| 10 | Press `0` | A reminder ("Time for your morning tablets.") |
+
+Keys on the keyboard (mock and live): `1` I'm okay, `2` stress (fake earable only), `4` fall by camera, `5` call, `7` fall by IMU, `8` fake person in/out (mock), `9` move the fake cup and phone (mock), `0` next reminder.
+
+## Pass B: the Jetson alone
+
+One-time setup (internet needed once):
+
+```bash
+ssh <user>@192.168.55.1                    # USB-C link, or the Jetson's Wi-Fi IP
+cd ~/kaira-ignite && git fetch && git checkout emirhan/overnight && git pull
+bash scripts/setup_jetson.sh               # venv, packages, Piper voice, OAK model download; prints the sudo steps
+```
+
+The sudo steps it prints (do them once, **both of you agree first**, AGENTS.md rule 12): the Luxonis udev rule for the OAK (then replug it), and optionally `sudo apt install -y espeak-ng` as the fallback voice. In `.env` set `TTS_BACKEND=piper`, `EARABLE_WS_URL=ws://<phone-ip>:8765/ws`, and `AUDIO_DEVICE` if `aplay -l` shows the speaker is not card 0.
+
+Every time:
+
+1. Jetson, phone on the same hotspot (`nmcli dev wifi connect <hotspot> password <pw>`). OAK in a USB 3 port, speaker in, screen on.
+2. `python -m hub.doctor --deep` (on the Jetson) → all `ok`. `aplay /tmp/kaira_hello.wav` must be audible.
+3. On the Jetson's own desktop (or `ssh` with `DISPLAY=:0`): `scripts/run_station.sh`
+   It opens Chromium in kiosk mode on the 7" screen. To leave kiosk: `Alt+F4`, or `pkill chromium`.
+4. Run the same test table as in Pass A. Also watch `tegrastats` for 10 minutes (T-17): RAM, CPU, temperature.
+
+Autostart at login (optional, for the demo table): create `~/.config/autostart/kaira.desktop`:
+
+```ini
+[Desktop Entry]
+Type=Application
+Name=KAIRA station
+Exec=bash -c "cd ~/kaira-ignite && scripts/run_station.sh >> ~/kaira.log 2>&1"
+```
+
+## When something does not work
+
+| Symptom | Fix |
+|---|---|
+| `OAK camera not found` | Other cable or port; on the Jetson the udev rule; `X_LINK_DEVICE_NOT_FOUND` once after boot is normal, it retries every 5 s |
+| No heart rate | Doctor's `phone relay` line; same network? app in the foreground, screen on (T-21); earphone fit (the pulse needs good skin contact) |
+| Silent | `python -m voice "Hello" -o /tmp/h.wav && aplay /tmp/h.wav` (Mac: `afplay`); set `AUDIO_DEVICE`; voice falls back to the log if Piper fails, see the hub log |
+| Eyes look the wrong way | The hub mirrors the camera (it faces you). If the camera is mounted rotated, flip it in `hub/brain.py` `_presence` |
+| Describe/find say "my eyes aren't ready" | Camera not running or no snapshot for 5 s: check `/camera` |
+| Something crashed | The hub restarts the task by itself and logs `... crashed; restarting`; send the log to the team |
+
+## Before the demo
+
+- `REMINDERS_FILE` with only the reminders you want (or none) so nothing fires mid-pitch; key `0` still triggers one on cue.
+- The OAK model is cached after the first run; run `python -m vision.oak` once on the venue network day before anyway.
+- The call is **simulated** (T-18): the screen says so. Don't claim a real call.
