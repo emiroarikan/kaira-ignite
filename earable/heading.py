@@ -7,8 +7,10 @@
 - Gravity comes from the low-passed accelerometer; the yaw rate is the gyro projected on it, so the mounting does not
   matter (the earphone axes are tilted in the ear and differ between people).
 - Gyro bias is learned while the head is still (it is what makes integrated yaw drift).
-- The magnetometer, made horizontal with the same gravity, pulls the yaw slowly towards the compass heading, but only
-  while the field strength looks normal (indoors, steel and electronics bend it).
+- The magnetometer, made horizontal with the same gravity, can pull the yaw slowly towards the compass heading, but
+  only while the field strength looks normal (indoors, steel and electronics bend it). It is OFF by default
+  (EARABLE_MAG_GAIN=0): the OpenEarable's own speaker magnet gives a field about 50 times Earth's that turns with the
+  head, so the uncalibrated compass hardly moves and would pull every real turn back to zero within seconds.
 - The yaw is relative: it says how far the head turned, not where the station is. The hub anchors it to the room when
   the person clearly faces the station (hub/brain.py).
 
@@ -24,6 +26,7 @@ from typing import Optional, Sequence
 import numpy as np
 
 YAW_SIGN = float(os.environ.get("EARABLE_YAW_SIGN", "1"))  # flip if a right turn reads positive on the real device
+MAG_GAIN = float(os.environ.get("EARABLE_MAG_GAIN", "0"))  # compass pull per sample; 0 until the magnet is calibrated
 
 
 def _unit(v: np.ndarray) -> Optional[np.ndarray]:
@@ -33,7 +36,7 @@ def _unit(v: np.ndarray) -> Optional[np.ndarray]:
 
 class HeadingTracker:
     def __init__(self, gravity_alpha: float = 0.04, bias_alpha: float = 0.02, still_dps: float = 3.0,
-                 mag_gain: float = 0.02, mag_tolerance: float = 0.2, sign: float = YAW_SIGN) -> None:
+                 mag_gain: float = MAG_GAIN, mag_tolerance: float = 0.2, sign: float = YAW_SIGN) -> None:
         self.gravity_alpha, self.bias_alpha, self.still_dps = gravity_alpha, bias_alpha, still_dps
         self.mag_gain, self.mag_tolerance, self.sign = mag_gain, mag_tolerance, sign
         self.yaw_deg = 0.0
@@ -62,7 +65,7 @@ class HeadingTracker:
             self._bias = (1 - self.bias_alpha) * self._bias + self.bias_alpha * w
         rate = float(np.dot(w - self._bias, up))  # deg/s about the vertical
         self.yaw_deg += self.sign * rate * dt
-        if mag is not None:
+        if mag is not None and self.mag_gain > 0:
             self._fuse_mag(np.asarray(mag, float), up, dt)
         return self.yaw_deg
 

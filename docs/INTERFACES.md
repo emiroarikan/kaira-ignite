@@ -71,7 +71,7 @@ class ZoneEvent:
     confidence: float
 
 # earable -> hub: which way the head is turned (earable/heading.py), about 5 times a second. Yaw from the gyroscope
-# about gravity (independent of how the earphone sits), slowly corrected by the magnetometer when the field is clean.
+# about gravity (independent of how the earphone sits), optionally corrected by the magnetometer (off by default, EARABLE_MAG_GAIN).
 # Relative only: the hub aligns it to the room when the person taps the screen (they face the station then), using
 # where the camera on the station sees them. Mock: keys [ and ] turn the fake head 90 degrees left/right.
 @dataclass
