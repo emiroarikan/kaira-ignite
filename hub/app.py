@@ -37,15 +37,16 @@ async def _ui_adapter(bus: Bus, ui: UiServer) -> None:
     q = bus.subscribe(UiState)
     while True:
         s: UiState = await q.get()
-        await ui.push_state(s.mode, s.message, s.hr_bpm, s.countdown_s, s.expression, s.gaze_x)
+        await ui.push_state(s.mode, s.message, s.hr_bpm, s.countdown_s, s.expression, s.gaze_x, s.scene, s.pointer)
 
 
-async def _mock_voice(bus: Bus) -> None:
-    """Stands in for `voice/`: writes what would be spoken to the log."""
+async def _mock_voice(bus: Bus, ui: UiServer) -> None:
+    """Stands in for `voice/`: writes what would be spoken to the log and tells the screen (mouth and caption)."""
     q = bus.subscribe(SpeakRequest)
     while True:
         s: SpeakRequest = await q.get()
         log.info("SPEAK%s: %s", " (urgent)" if s.priority == "urgent" else "", s.text)
+        await ui.push_speech(s.text, s.priority == "urgent")
 
 
 async def _mock_notifier(bus: Bus) -> None:
@@ -74,7 +75,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         earable = MockEarable(bus)
 
     async def on_action(a: dict) -> None:
-        bus.publish(UiAction(ts=a["ts"], action=a["action"]))
+        bus.publish(UiAction(ts=a["ts"], action=a["action"], target=a.get("target")))
 
     presence = MockPresence(bus)  # key 8: a fake person; with --oak the real camera runs next to it
     sources = [earable.run(), presence.run()]
@@ -94,7 +95,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
              "8 person walks in or out)", host, port)
 
     tasks = [asyncio.create_task(c) for c in (
-        _brain_loop(bus, brain), _ticker(bus, brain), _ui_adapter(bus, ui), _mock_voice(bus),
+        _brain_loop(bus, brain), _ticker(bus, brain), _ui_adapter(bus, ui), _mock_voice(bus, ui),
         _mock_notifier(bus), *sources)]
     try:
         await asyncio.gather(*tasks)

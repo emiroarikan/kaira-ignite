@@ -18,9 +18,9 @@ from aiohttp import WSMsgType, web
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
-MODES = ("ok", "stress", "breathing", "fall_alert", "calling", "guiding")
+MODES = ("ok", "stress", "breathing", "fall_alert", "calling", "guiding", "describe", "find")
 FALL_COUNTDOWN_S = 20  # debug/mock only; in the real system the hub owns this timer
-ACTIONS = ("im_ok", "call", "check_in", "relax", "describe")
+ACTIONS = ("im_ok", "call", "check_in", "relax", "describe", "find")
 
 ActionHandler = Callable[[dict], Awaitable[None]]
 DebugHandler = Callable[[str], Awaitable[None]]
@@ -40,7 +40,7 @@ class UiServer:
         self.camera = camera      # /camera shows it (debug view of the person detector)
         self.debug = debug  # debug keys 1-7 (mock runs only, see index.html)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
-                            "countdown_s": None, "expression": None, "gaze_x": None}
+                            "countdown_s": None, "expression": None, "gaze_x": None, "scene": None, "pointer": None}
         self.hr_history: deque[float] = deque(maxlen=90)   # for the sparkline
         self.events: deque[dict] = deque(maxlen=5)         # one entry per mode change
         self._clients: set[web.WebSocketResponse] = set()
@@ -83,6 +83,7 @@ class UiServer:
     async def push_state(
         self, mode: str, message: str, hr_bpm: Optional[float] = None, countdown_s: Optional[int] = None,
         expression: Optional[str] = None, gaze_x: Optional[float] = None,
+        scene: Optional[list] = None, pointer: Optional[dict] = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}")
@@ -91,8 +92,13 @@ class UiServer:
         if hr_bpm is not None:
             self.hr_history.append(hr_bpm)
         self.state = {"ts": time.time(), "mode": mode, "message": message, "hr_bpm": hr_bpm,
-                      "countdown_s": countdown_s, "expression": expression, "gaze_x": gaze_x}
+                      "countdown_s": countdown_s, "expression": expression, "gaze_x": gaze_x,
+                      "scene": scene, "pointer": pointer}
         await self._broadcast()
+
+    async def push_speech(self, text: str, urgent: bool = False) -> None:
+        """Tell the screen what is being spoken: the mouth talks and the sentence shows as a caption."""
+        await self._send(json.dumps({"type": "speak", "text": text, "urgent": urgent}))
 
     def _payload(self) -> str:
         return json.dumps({
@@ -101,7 +107,9 @@ class UiServer:
         })
 
     async def _broadcast(self) -> None:
-        payload = self._payload()
+        await self._send(self._payload())
+
+    async def _send(self, payload: str) -> None:
         for ws in list(self._clients):
             try:
                 await ws.send_str(payload)
@@ -127,6 +135,8 @@ class UiServer:
     async def _handle(self, data: dict) -> None:
         if data.get("type") == "action" and data.get("action") in ACTIONS:
             action = {"ts": time.time(), "action": data["action"]}
+            if data["action"] == "find" and isinstance(data.get("target"), str):
+                action["target"] = data["target"][:40]
             log.info("ui action: %s", action["action"])
             if self.on_action:
                 await self.on_action(action)
@@ -134,7 +144,10 @@ class UiServer:
             await self.on_debug(data["mode"])
         elif data.get("type") == "debug" and self.debug and data.get("mode") in MODES:
             countdown = FALL_COUNTDOWN_S if data["mode"] == "fall_alert" else None
-            await self.push_state(data["mode"], MESSAGES[data["mode"]], self.state.get("hr_bpm"), countdown)
+            mode = data["mode"]
+            await self.push_state(mode, MESSAGES[mode], self.state.get("hr_bpm"), countdown,
+                                  scene=CANNED_SCENE if mode == "describe" else None,
+                                  pointer=CANNED_POINTER if mode == "find" else None)
 
 
 EVENT_LABELS = {
@@ -144,7 +157,17 @@ EVENT_LABELS = {
     "fall_alert": "Fall detected",
     "calling": "Calling for help",
     "guiding": "Guiding back",
+    "describe": "Looking around",
+    "find": "Looking for something",
 }
+
+# Standalone `python -m ui --mock` only (debug keys 9 and 0): fake answers so the new screens can be seen.
+CANNED_SCENE = [
+    {"label": "cell phone", "x": 0.55, "distance_m": 1.2}, {"label": "cup", "x": -0.35, "distance_m": 0.9},
+    {"label": "potted plant", "x": -0.8, "distance_m": 2.4}, {"label": "tv", "x": 0.1, "distance_m": 3.2},
+    {"label": "person", "x": 0.85, "distance_m": 2.0}, {"label": "dining table", "x": -0.1, "distance_m": None},
+]
+CANNED_POINTER = {"label": "cell phone", "x": 0.6, "distance_m": 1.5, "age_s": 120}
 
 # Standalone `python -m ui --mock` only; under the hub the words come from hub/brain.py.
 MESSAGES = {
@@ -154,4 +177,6 @@ MESSAGES = {
     "calling": "I'm getting someone to help you",
     "fall_alert": "Are you alright?",
     "guiding": "Come back to me, I'm over here",
+    "describe": "I can see a phone, a cup and a plant",
+    "find": "Your phone is on your right",
 }

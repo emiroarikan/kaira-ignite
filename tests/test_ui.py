@@ -93,3 +93,24 @@ async def test_companion_actions_and_face_fields(setup):
             await ws.send_str(json.dumps({"type": "action", "action": a}))
         await ws.close()
     assert [a["action"] for a in actions] == ["check_in", "relax", "describe"]
+
+
+async def test_speech_reaches_the_client(setup):
+    server, client, _ = setup
+    async with client.ws_connect("/ws") as ws:
+        await ws.receive()
+        await server.push_speech("Hello there", urgent=True)
+        msg = json.loads((await ws.receive()).data)
+        assert msg == {"type": "speak", "text": "Hello there", "urgent": True}
+        await server.push_state("describe", "I see a cup", scene=[{"label": "cup", "x": 0.2, "distance_m": 1.0}])
+        msg = json.loads((await ws.receive()).data)
+        assert msg["mode"] == "describe" and msg["scene"][0]["label"] == "cup" and msg["pointer"] is None
+
+
+async def test_find_action_carries_the_target(setup):
+    _, client, actions = setup
+    async with client.ws_connect("/ws") as ws:
+        await ws.receive()
+        await ws.send_str(json.dumps({"type": "action", "action": "find", "target": "cup"}))
+        await ws.close()
+    assert actions[0]["action"] == "find" and actions[0]["target"] == "cup"
