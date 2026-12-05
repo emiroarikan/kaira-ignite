@@ -10,7 +10,7 @@
      Performance (Jetson Orin Nano, Chromium): only transform and opacity are animated, no filters, no canvas. */
   @font-face { font-family:"Inter"; font-style:normal; font-weight:200 500; font-display:swap;
                src:url("/static/fonts/Inter-latin-variable.woff2") format("woff2"); }
-  :root { --bg:#000; --fg:#fff; --soft:rgba(255,255,255,.6); --btn:rgba(255,255,255,.78); --line:rgba(255,255,255,.14);
+  :root { --bg:#000; --fg:#fff; --soft:rgba(255,255,255,.6); --btn:rgba(255,255,255,.78); --line:rgba(255,255,255,.28);
           --hot:#ffb04a; }
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
@@ -74,9 +74,9 @@
   .tip::after { content:""; position:absolute; inset:-.9em; border-radius:50%; opacity:0; transition:opacity .4s;
                 background:radial-gradient(closest-side, var(--tipc), rgba(0,0,0,0)); }
   #shell { position:absolute; left:5em; top:2.4em; width:30em; height:20.6em; border-radius:9.5em / 8.8em;
-           background:var(--visor); border:1px solid rgba(255,255,255,.14); box-shadow:inset 0 0 3.4em var(--halo); transition:box-shadow .6s; }
-  #face[data-expr="listening"] #shell { border-color:rgba(255,255,255,.3); box-shadow:inset 0 0 4em var(--halo), 0 0 5em var(--halo); }
-  .ear { position:absolute; top:9.4em; width:1.6em; height:6.4em; border-radius:1em; background:#101018; border:1px solid rgba(255,255,255,.14); }
+           background:var(--visor); border:2px solid rgba(255,255,255,.42); box-shadow:inset 0 0 3.4em var(--halo); transition:box-shadow .6s; }
+  #face[data-expr="listening"] #shell { border-color:rgba(255,255,255,.7); box-shadow:inset 0 0 4em var(--halo), 0 0 5em var(--halo); }
+  .ear { position:absolute; top:9.4em; width:1.6em; height:6.4em; border-radius:1em; background:#101018; border:2px solid rgba(255,255,255,.36); }
   .ear.l { left:3.4em; } .ear.r { left:35em; }
   #visor { position:absolute; left:7.2em; top:4.4em; width:25.6em; height:16.4em; border-radius:7em / 6.4em; overflow:hidden; }
 
@@ -190,14 +190,14 @@
   body[data-mode="describe"] #map { display:block; }
   body[data-mode="find"] #finder { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
   #map-svg { position:absolute; inset:0; width:100%; height:100%; }
-  #map-svg .ring { fill:none; stroke:rgba(255,255,255,.18); stroke-width:1.5; stroke-dasharray:6 8; }
-  #map-svg .rlabel { fill:rgba(255,255,255,.5); font-size:17px; }
-  #map-svg .fan { fill:rgba(255,255,255,.04); }
-  #map-svg .furn { fill:rgba(255,255,255,.06); stroke:rgba(255,255,255,.24); stroke-width:1.5; }
+  #map-svg .ring { fill:none; stroke:rgba(255,255,255,.42); stroke-width:2; stroke-dasharray:6 8; }
+  #map-svg .rlabel { fill:rgba(255,255,255,.72); font-size:17px; }
+  #map-svg .fan { fill:rgba(255,255,255,.07); }
+  #map-svg .furn { fill:rgba(255,255,255,.08); stroke:rgba(255,255,255,.55); stroke-width:2; }
   #map-svg .dot { fill:#fff; stroke:#000; stroke-width:2; }
   #map-svg .old { opacity:.45; }
   #map-svg .dot.tgt { fill:var(--hot); stroke:#fff; stroke-width:3; }
-  #map-svg .lead { stroke:rgba(255,255,255,.45); stroke-width:1.5; }
+  #map-svg .lead { stroke:rgba(255,255,255,.7); stroke-width:2; }
   #map-svg .path { fill:none; stroke:var(--hot); stroke-width:4; stroke-linecap:round; stroke-dasharray:2 11; animation:march .9s linear infinite; }
   @keyframes march { to { stroke-dashoffset:-13; } }
   #map-svg .you circle { fill:none; stroke:#fff; stroke-width:2.4; }
@@ -600,7 +600,7 @@ function drawMap(scene) {
           + `<circle r="15"/><text y="40">You</text></g>`;
   }
   // the station: a tiny version of the robot (dark head, two glowing eyes)
-  html += `<rect x="${cx - 30}" y="${sy - 22}" width="60" height="44" rx="20" fill="#07070c" stroke="rgba(255,255,255,.5)" stroke-width="1.5"/>`
+  html += `<rect x="${cx - 30}" y="${sy - 22}" width="60" height="44" rx="20" fill="#07070c" stroke="rgba(255,255,255,.9)" stroke-width="2.5"/>`
         + `<rect x="${cx - 13}" y="${sy - 10}" width="9" height="16" rx="4.5" fill="#ff7aa8"/><rect x="${cx + 4}" y="${sy - 10}" width="9" height="16" rx="4.5" fill="#ffb04a"/>`;
   svg.innerHTML = html;
 
