@@ -1,6 +1,6 @@
 # Base station enclosure, two-part version (T-10)
 
-The simplest of the three designs: no neck, no separate head. One shell holds everything and one back cover closes it.
+The box we print: no neck, no separate head. One shell holds everything and one back cover closes it. (The earlier console and desk-buddy designs were removed; `enclosure_buddy.py` stays because this script imports its helpers.)
 
 ![front](enclosure/duo/previews/front_3q.jpg)
 ![open](enclosure/duo/previews/back_open.jpg)

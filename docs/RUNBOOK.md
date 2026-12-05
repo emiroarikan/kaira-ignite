@@ -18,7 +18,7 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
 | OpenEarable | phone (OpenWearables app) | Bluetooth; app → Settings → Connectors → Network Connector on |
 | phone | Mac / Jetson | Wi-Fi WebSocket `ws://<phone-ip>:8765/ws`; **same network** (phone hotspot is the safe choice) |
 | OAK-D Lite | Mac / Jetson | USB-C data cable, **USB 3 port, short original cable** (it linked at USB 2 on the long one) |
-| speaker | Mac / Jetson | Mac: built-in or any; Jetson: USB audio adapter or the screen's HDMI audio (`aplay -l`) |
+| speaker | Mac / Jetson | Mac: built-in or any; Jetson: the Hama's 3.5 mm plug in the screen's headphone jack (HDMI audio), `AUDIO_DEVICE=kaira` (`docs/setup-schematic.md`) |
 | 7" screen | Jetson | DisplayPort → HDMI cable, plus USB for touch |
 
 ## Pass A: everything on the Mac
@@ -52,12 +52,12 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
 | 11 | (with `--listen`) Say "Kaira, where is my phone?" | "Listening…" badge, "You said …" bubble, then the answer |
 | 12 | (with `--listen`) Say "Help!" (no wake word needed) | "Shall I call for help?"; say "yes" (calls) or "I'm okay" (cancels) |
 | 13 | Tap any button (you face the station), turn your head 90° right, say "Kaira, what's around me?" | Directions change with your head: what was on your left is now behind you; the arrow on "You" turns (keys `[` `]` fake it) |
-| 14 | (dropped, D-020) Speech in the earphone: the Android phone has no LE Audio, so speech stays on the station speaker. Skip this row |
+| 14 | Dropped (D-020): speech stays on the station speaker | |
 | 15 | Phone microphone: set `MIC_BACKEND=phone` in the Jetson's `.env`, start with `--listen --phone ws://<phone-ip>:8765/ws`, open the `https://<jetson-ip>:8443/` URL from the start log (or `python -m hub.doctor`) in the phone's Chrome. First time only: Advanced, then Proceed, tap Start microphone, allow the microphone. Then add the page to the home screen: from then on it starts by itself when opened. Only the earphone relay's phone may send audio. Say "Kaira, how am I?" | The page says "Connected" and its bar moves; the station shows "Listening…" and answers. Another device on the hotspot gets 403 (log: "refused"). Lock the phone's screen: the station goes deaf (log: "phone microphone disconnected"). Phone and Jetson must be on the same network (the hotspot) |
 
 Speech: start with `--listen`. The station's microphone listens all the time but only acts on "Kaira, …", on a reply right after it spoke, or on an emergency word. The earphone's own microphone cannot stream through the phone app. If the hall is too loud, press `t` and type the sentence instead. First run downloads the Whisper model (`bash scripts/download_whisper.sh` beforehand).
 
-Keys on the keyboard (mock and live): `1` I'm okay, `2` stress (fake earable only), `4` fall by camera, `5` call, `7` fall by IMU, `8` fake person in/out (mock), `9` move the fake cup and phone (mock), `0` next reminder.
+Keys on the keyboard (mock and live): `1` I'm okay, `2` stress (fake earable only), `4` fall by camera, `5` call, `7` fall by IMU, `8` fake person in/out (mock), `9` move the fake cup and phone (mock), `0` next reminder, `[` `]` turn the fake head, `b` earphone button, `t` type a sentence as if spoken.
 
 ## Pass B: the Jetson alone
 
@@ -65,11 +65,11 @@ One-time setup (internet needed once):
 
 ```bash
 ssh <user>@192.168.55.1                    # USB-C link, or the Jetson's Wi-Fi IP
-cd ~/kaira-ignite && git fetch && git checkout emirhan/overnight && git pull
+cd ~/kaira-ignite && git pull
 bash scripts/setup_jetson.sh               # venv, packages, Piper voice, OAK model download; prints the sudo steps
 ```
 
-The sudo steps it prints (do them once, **both of you agree first**, AGENTS.md rule 12): the Luxonis udev rule for the OAK (then replug it), and optionally `sudo apt install -y espeak-ng` as the fallback voice. In `.env` set `TTS_BACKEND=piper`, `EARABLE_WS_URL=ws://<phone-ip>:8765/ws`, and `AUDIO_DEVICE` if `aplay -l` shows the speaker is not card 0.
+The sudo steps it prints (do them once, **both of you agree first**, AGENTS.md rule 12): the Luxonis udev rule for the OAK (then replug it), and optionally `sudo apt install -y espeak-ng` as the fallback voice. In `.env` set `TTS_BACKEND` (`elevenlabs` with `ELEVENLABS_API_KEY`, or `piper`), `EARABLE_WS_URL=ws://<phone-ip>:8765/ws`, and `AUDIO_DEVICE` if `aplay -l` shows the speaker is not card 0 (ours: `kaira`).
 
 Every time:
 
@@ -102,5 +102,6 @@ Exec=bash -c "cd ~/kaira-ignite && scripts/run_station.sh >> ~/kaira.log 2>&1"
 ## Before the demo
 
 - `REMINDERS_FILE` with only the reminders you want (or none) so nothing fires mid-pitch; key `0` still triggers one on cue.
+- Run `python scripts/prebake_voice.py` with internet (T-29), so the fixed sentences play from `models/tts_cache/`.
 - The OAK model is cached after the first run; run `python -m vision.oak` once on the venue network day before anyway.
-- The call is **simulated** (T-18): the screen says so. Don't claim a real call.
+- Without `N8N_WEBHOOK_URL` the call is **simulated** and the screen says so; with it, the family gets a message (`docs/alerts-and-cloud-voice.md`). Either way, no phone call is placed. Don't claim one.
