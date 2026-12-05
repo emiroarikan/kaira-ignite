@@ -1,7 +1,8 @@
 """Serves the touchscreen page and bridges it to the hub.
 
 hub -> ui: call ``push_state()`` with the fields of ``UiState`` (docs/INTERFACES.md).
-ui -> hub: ``on_action`` is called with ``{"ts": float, "action": str}`` (``UiAction``, one of ``ACTIONS``).
+ui -> hub: ``on_action`` is called with ``{"ts": float, "action": str}`` (``UiAction``, one of ``ACTIONS``);
+"find" also carries ``"target"``, the label to look for (at most 40 characters).
 """
 from __future__ import annotations
 
@@ -18,9 +19,10 @@ from aiohttp import WSMsgType, web
 log = logging.getLogger(__name__)
 
 STATIC = Path(__file__).parent / "static"
-MODES = ("ok", "stress", "breathing", "fall_alert", "calling", "guiding")
+MODES = ("ok", "stress", "breathing", "fall_alert", "calling", "guiding", "describe", "find")
 FALL_COUNTDOWN_S = 20  # debug/mock only; in the real system the hub owns this timer
-ACTIONS = ("im_ok", "call", "check_in", "relax", "describe")
+ACTIONS = ("im_ok", "call", "check_in", "relax", "describe", "find")
+MAX_TARGET = 40
 
 ActionHandler = Callable[[dict], Awaitable[None]]
 DebugHandler = Callable[[str], Awaitable[None]]
@@ -40,7 +42,8 @@ class UiServer:
         self.camera = camera      # /camera shows it (debug view of the person detector)
         self.debug = debug  # debug keys 1-7 (mock runs only, see index.html)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
-                            "countdown_s": None, "expression": None, "gaze_x": None}
+                            "countdown_s": None, "expression": None, "gaze_x": None, "scene": None,
+                            "pointer": None}
         self.hr_history: deque[float] = deque(maxlen=90)   # for the sparkline
         self.events: deque[dict] = deque(maxlen=5)         # one entry per mode change
         self._clients: set[web.WebSocketResponse] = set()
@@ -82,7 +85,8 @@ class UiServer:
 
     async def push_state(
         self, mode: str, message: str, hr_bpm: Optional[float] = None, countdown_s: Optional[int] = None,
-        expression: Optional[str] = None, gaze_x: Optional[float] = None,
+        expression: Optional[str] = None, gaze_x: Optional[float] = None, scene: Optional[list] = None,
+        pointer: Optional[dict] = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}")
@@ -91,7 +95,8 @@ class UiServer:
         if hr_bpm is not None:
             self.hr_history.append(hr_bpm)
         self.state = {"ts": time.time(), "mode": mode, "message": message, "hr_bpm": hr_bpm,
-                      "countdown_s": countdown_s, "expression": expression, "gaze_x": gaze_x}
+                      "countdown_s": countdown_s, "expression": expression, "gaze_x": gaze_x,
+                      "scene": scene, "pointer": pointer}
         await self._broadcast()
 
     def _payload(self) -> str:
@@ -127,6 +132,9 @@ class UiServer:
     async def _handle(self, data: dict) -> None:
         if data.get("type") == "action" and data.get("action") in ACTIONS:
             action = {"ts": time.time(), "action": data["action"]}
+            target = data.get("target")
+            if isinstance(target, str) and target.strip():
+                action["target"] = target.strip()[:MAX_TARGET]
             log.info("ui action: %s", action["action"])
             if self.on_action:
                 await self.on_action(action)
@@ -144,6 +152,8 @@ EVENT_LABELS = {
     "fall_alert": "Fall detected",
     "calling": "Calling for help",
     "guiding": "Guiding back",
+    "describe": "Looking around",
+    "find": "Finding something",
 }
 
 # Standalone `python -m ui --mock` only; under the hub the words come from hub/brain.py.
@@ -154,4 +164,6 @@ MESSAGES = {
     "calling": "I'm getting someone to help you",
     "fall_alert": "Are you alright?",
     "guiding": "Come back to me, I'm over here",
+    "describe": "Let me look around",
+    "find": "Let me think where it was",
 }
