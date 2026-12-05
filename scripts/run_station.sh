@@ -64,6 +64,7 @@ if [[ "$BROWSER" == 1 ]]; then
     [[ "$CAMWIN" == 1 ]] && open -na "Google Chrome" --args --new-window "${URL}camera"
   else
     export DISPLAY="${DISPLAY:-:0}"
+    xset s off -dpms 2>/dev/null || true   # keep the screen awake (power saving turned the Jetson's screen off)
     CHROME="$(command -v chromium-browser || command -v chromium || command -v google-chrome || true)"
     if [[ -n "$CHROME" ]]; then
       "$CHROME" --kiosk --noerrdialogs --disable-infobars --incognito --disable-translate \
