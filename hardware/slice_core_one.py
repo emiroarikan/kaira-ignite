@@ -42,7 +42,7 @@ BED_CENTRE = (125.0, 110.0)  # Core One bed is 250 x 220
 PARTS = {"shell": 100.0, "cover": -80.0}
 NOZZLES = {
     "hf": ("Prusa CORE One HF0.4 nozzle", "Generic PLA @COREONE HF0.4",
-           {"shell": "0.25mm SPEED @COREONE HF0.4", "cover": "0.20mm SPEED @COREONE HF0.4"}),
+           {"shell": "0.25mm SPEED @COREONE HF0.4", "cover": "0.25mm SPEED @COREONE HF0.4"}),
     "std": ("Prusa CORE One 0.4 nozzle", "Generic PLA @COREONE",
             {"shell": "0.20mm SPEED @COREONE 0.4", "cover": "0.20mm SPEED @COREONE 0.4"}),
 }

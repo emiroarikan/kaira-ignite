@@ -54,7 +54,7 @@ OUT = os.path.join(HERE, "enclosure", "duo")
 FACE_IMAGE = os.path.join(HERE, "enclosure", "buddy", "screen_face.png")  # only for the renders
 
 # ---------------------------------------------------------------- parameters (mm)
-WALL = 2.4
+WALL = 1.6                        # 4 lines of a 0.4 nozzle; 2.4 took 7 h to print, this 4 h 44 min
 FIT = 0.4                         # gap around bought parts and between the two printed parts
 
 # Waveshare 7" in its case, measured 2026-12-05 (19 x 11.5 x 1.5 cm). Its inputs are on its left side.

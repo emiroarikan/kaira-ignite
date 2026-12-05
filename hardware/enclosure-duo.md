@@ -46,10 +46,10 @@ Speakers are not in the enclosure: the Hama E80 stand next to it. Their 3.5 mm p
 
 | Part | Orientation | 0.4 high-flow nozzle | Plain 0.4 nozzle |
 |---|---|---|---|
-| Shell | face down: the screen and camera openings lie on the sheet; supports on the build plate only (the rounded face rim) | 0.25 mm SPEED: **6 h 51 min**, 353 g | 0.20 mm SPEED: **8 h 55 min**, 331 g |
-| Cover | outer face down, the two posts standing up | 0.20 mm SPEED: **2 h 55 min**, 85 g | 0.20 mm SPEED: 3 h 4 min, 85 g |
+| Shell | face down: the screen and camera openings lie on the sheet; supports on the build plate only (the rounded face rim) | 0.25 mm SPEED: **4 h 44 min**, 258 g | 0.20 mm SPEED: **6 h 18 min**, 256 g |
+| Cover | outer face down, the two posts standing up | 0.25 mm SPEED: **2 h 2 min**, 78 g | 0.20 mm SPEED: 2 h 36 min, 74 g |
 
-These are PrusaSlicer's estimates (normal mode), all under the organisers' 10 h limit. The shell is 239 x 190 mm on the Core One's 250 x 220 bed, so it fits with about 5 mm to spare on each side; there is no brim. Print the shell first, then the cover.
+Walls are 1.6 mm (4 lines of a 0.4 nozzle); at 2.4 mm the shell took 6 h 51 min. These are PrusaSlicer's estimates (normal mode), all under the organisers' 10 h limit. The shell is 237 x 188 mm on the Core One's 250 x 220 bed, so it fits with about 5 mm to spare on each side; there is no brim. Print the shell first, then the cover.
 
 ## Sizes: change them, then rebuild
 
