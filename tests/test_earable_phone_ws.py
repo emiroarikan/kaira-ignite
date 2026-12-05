@@ -130,3 +130,14 @@ async def test_reconnects_even_if_closing_the_dead_socket_hangs():
     task.cancel()
     assert src.sessions == 2 and relay.sessions >= 2  # without the bounded close it stays in session 1
     assert any(f.hr_bpm for f in feats[len(feats) // 2 :])  # and the heart rate is back
+
+
+async def test_client_is_shared_only_while_streaming():
+    """voice/earphone.py plays speech through `src.client`: set while streaming, None after a drop."""
+    relay, seen = FakeRelay(), []
+    src = PhoneEarable("ws://fake", lambda f: seen.append(src.client), period_s=0.05, stall_s=0.4, stale_s=0.2,
+                       retry_s=0.3, client_factory=relay)
+    task = asyncio.create_task(src.run())
+    await asyncio.sleep(4.0)
+    task.cancel()
+    assert any(c is not None for c in seen) and any(c is None for c in seen[5:])  # None during the dropout

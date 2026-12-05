@@ -92,6 +92,7 @@ class PhoneEarable:
         self._last_acc: Optional[float] = None  # monotonic time of the last accelerometer sample
         self.proc = EarableProcessor()
         self.connected = False
+        self.client: Any = None  # the open relay client while streaming; voice/earphone.py plays speech through it
         self.sessions = 0  # sessions that delivered data; > 1 means a reconnect worked
         self._last_ppg: Optional[float] = None  # monotonic time of the last PPG sample
         self._session_ppg = 0.0
@@ -169,6 +170,7 @@ class PhoneEarable:
             await self._stream(client)
         finally:
             self.connected = False
+            self.client = None
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(cm.__aexit__(None, None, None), self.close_s)
 
@@ -192,6 +194,7 @@ class PhoneEarable:
         self._session_ppg = time.monotonic()  # watchdog clock: last PPG sample of this session
         self._ppg_this_session = 0
         self.connected = True
+        self.client = client
         log.info("streaming from %s (%s)", dev.name, ", ".join(chosen))
         tasks = [asyncio.create_task(self._pump(sub, chans)) for sub, chans in subs]
         tasks.append(asyncio.create_task(self._watchdog()))
