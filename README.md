@@ -114,7 +114,10 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 python -m hub --mock            # whole demo story, no hardware, no keys; open http://127.0.0.1:8080
 python -m hub --mock --replay   # same, heart rate from a real earable recording
+python -m hub --mock --phone ws://<phone-ip>:8765/ws   # real OpenEarable through the phone relay (or EARABLE_WS_URL)
+python -m hub --mock --oak      # real OAK-D camera: the eyes follow you, describe and find use it; view at /camera
+python -m hub.doctor            # pre-flight check of every part (add --deep to boot the camera and time the voice)
 python -m pytest
 ```
 
-On the screen, debug keys inject events: 1 ok, 2 stress, 4 fall (camera), 5 call, 7 fall (IMU). The real earable, camera and voice backends are not plugged in yet; see `PROGRESS.md`.
+On the screen, debug keys inject events: 1 ok, 2 stress, 4 fall (camera), 5 call, 7 fall (IMU), 8 a person walks in or out, 9 move the cup and the phone, 0 next reminder. Voice and the emergency call are still mocked (speech only appears in the log and on the screen); see `PROGRESS.md`.

@@ -19,6 +19,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+# Luxonis' own udev rule (needs sudo: agree first, AGENTS.md rule 12); there is no RUNBOOK file in docs/.
+UDEV_FIX = ("echo 'SUBSYSTEM==\"usb\", ATTRS{idVendor}==\"03e7\", MODE=\"0666\"' | sudo tee /etc/udev/rules.d/80-movidius.rules"
+            " && sudo udevadm control --reload-rules && sudo udevadm trigger")
 RESULTS: list[tuple[str, str, str]] = []
 
 
@@ -54,7 +57,7 @@ def check_oak(deep: bool) -> None:
     if not devs:
         hint = "plug it in (USB 3 port and the short original cable)"
         if is_jetson() and not Path("/etc/udev/rules.d/80-movidius.rules").exists():
-            hint += "; the udev rule is missing, see docs/RUNBOOK.md"
+            hint += "; the udev rule is missing, run: " + UDEV_FIX
         report("FAIL", "OAK camera", f"not found: {hint}")
         return
     report("ok", "OAK camera", f"{len(devs)} found ({devs[0].deviceId})")
@@ -64,8 +67,9 @@ def check_oak(deep: bool) -> None:
             with dai.Device() as d:
                 speed = d.getUsbSpeed().name
                 cams = len(d.getConnectedCameras())
+                name = d.getDeviceName() if hasattr(d, "getDeviceName") else "OAK"  # not after the device is closed
             status = "ok" if speed in ("SUPER", "SUPER_PLUS") else "warn"
-            report(status, "OAK boot", f"{d.getDeviceName() if hasattr(d, 'getDeviceName') else 'OAK'}, USB {speed}, "
+            report(status, "OAK boot", f"{name}, USB {speed}, "
                    f"{cams} cameras, {time.time() - t:.1f} s" + ("" if status == "ok" else " (USB 2: use a USB 3 cable/port)"))
         except Exception as e:  # noqa: BLE001
             report("FAIL", "OAK boot", f"{e}. Unplug and replug, then run again")
@@ -171,7 +175,7 @@ def check_jetson() -> None:
     report("ok" if shutil.which("tegrastats") else "warn", "tegrastats", "for RAM/CPU during the load test (T-17)")
     rule = Path("/etc/udev/rules.d/80-movidius.rules")
     report("ok" if rule.exists() else "FAIL", "OAK udev rule",
-           "present" if rule.exists() else "missing: see docs/RUNBOOK.md (needs sudo, agree first: AGENTS.md rule 12)")
+           "present" if rule.exists() else "missing (needs sudo, agree first: AGENTS.md rule 12): " + UDEV_FIX)
 
 
 def main() -> None:

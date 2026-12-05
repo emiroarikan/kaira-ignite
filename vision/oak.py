@@ -105,6 +105,10 @@ class OakPresence:
     def _detect(self, emit: Callable[[object], None]) -> None:
         import depthai as dai
 
+        # dai.Pipeline() itself raises when no camera is attached. Without this check that looked like "the
+        # spatial pipeline cannot be built", and a camera plugged in later would run 2D only (no distances) for good.
+        if not dai.Device.getAllAvailableDevices():
+            raise RuntimeError("no OAK camera found")
         built = False  # True once the graph exists; a start() failure (no device) is not a build failure
         try:
             with dai.Pipeline() as pipeline:
