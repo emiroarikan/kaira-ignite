@@ -225,6 +225,30 @@
   #map-svg .ring { fill:none; stroke:rgba(255,255,255,.22); stroke-width:2; stroke-dasharray:6 8; }
   #map-svg .rlabel { fill:rgba(255,255,255,.55); font-size:17px; }
   #map-svg .fan { fill:rgba(255,255,255,.05); }
+  #map-svg .furn { fill:rgba(255,255,255,.09); stroke:rgba(255,255,255,.3); stroke-width:2; }
+  #map-svg .dot { fill:var(--accent); stroke:#0f1529; stroke-width:2; }
+  #map-svg .old { opacity:.45; }
+  #map-svg .dot.tgt { fill:#FFD166; stroke:#fff; stroke-width:3; }
+  #map-svg .lead { stroke:rgba(255,255,255,.5); stroke-width:2; }
+  #map-svg .path { fill:none; stroke:#FFD166; stroke-width:4; stroke-linecap:round; stroke-dasharray:2 11; animation:march .9s linear infinite; }
+  @keyframes march { to { stroke-dashoffset:-13; } }
+  #map-svg .you circle { fill:var(--accent); stroke:#fff; stroke-width:3; }
+  #map-svg .you .gaze { fill:var(--accent); opacity:.16; }
+  #map-svg .you .nose { fill:#fff; }
+  #map-svg .you text { fill:#fff; font-size:19px; font-weight:800; text-anchor:middle; }
+  #map-svg .you > g { transition:transform .4s; }
+  .chip.target { border-color:#FFD166; box-shadow:0 0 0 3px rgba(255,209,102,.5); background:rgba(255,209,102,.22); }
+  .chip.furniture { background:rgba(15,21,41,.55); border-color:rgba(255,255,255,.22); }
+  #chips .chip { padding:3px 12px 3px 7px; gap:7px; background:rgba(23,40,64,.86); }
+  #chips .chip svg { width:25px; height:25px; } #chips .chip b { font-size:20px; } #chips .chip small { font-size:14px; }
+  #chips .chip.target { background:rgba(80,62,20,.92); }
+  #map-svg .flabel { fill:rgba(255,255,255,.78); font-size:16px; font-weight:700; text-anchor:middle; }
+  /* find with a known spot: the map fills the panel, the arrow and the words become a small card in the corner */
+  body.findmap[data-mode="find"] #map { display:block; }
+  body.findmap[data-mode="find"] #finder { inset:auto; top:4px; left:4px; z-index:2; flex-direction:row; justify-content:flex-start;
+          gap:10px; padding:8px 14px 8px 8px; border-radius:22px; background:rgba(20,14,34,.85); max-width:43%; }
+  body.findmap #disc { width:78px; border-width:2px; }
+  body.findmap #findtext { font-size:19px; text-align:left; } body.findmap #findtext small { font-size:14px; }
   .chip { position:absolute; left:0; top:0; display:flex; align-items:center; gap:10px; padding:5px 15px 5px 10px; border-radius:999px;
           background:rgba(255,255,255,.17); border:2px solid rgba(255,255,255,.35); white-space:nowrap; animation:pop .45s cubic-bezier(.3,1.4,.5,1) backwards; }
   .chip svg { width:33px; height:33px; flex:none; fill:none; stroke:var(--accent); stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
@@ -310,7 +334,7 @@
     .ant { transition:none; }
     #face.sleepy .z { animation:none; opacity:.8; }
     #face.sleepy .z:nth-of-type(2) { transform:translate(1em,-1.6em); } #face.sleepy .z:nth-of-type(3) { transform:translate(2em,-3.2em); }
-    .chip { animation:none; } #right, #overlay.open { animation:none; }
+    .chip, #map-svg .path { animation:none; } #right, #overlay.open { animation:none; }
   }
   /* speech in: an ear badge while someone speaks, and what was understood in a small bubble */
   #ear { position:fixed; left:50%; top:12px; transform:translateX(-50%) scale(.8); opacity:0; display:flex; align-items:center;
@@ -566,115 +590,173 @@ function render(s) {
     $("ring-bar").style.strokeDashoffset = 263.9 * (1 - Math.max(0, s.countdown_s) / fallTotal);
   }
   if (s.mode === "describe") { const k = JSON.stringify(s.scene); if (k !== lastScene || prevMode !== "describe") { lastScene = k; drawMap(s.scene || []); } }
-  if (s.mode === "find") { const k = JSON.stringify(s.pointer); if (k !== lastPointer || prevMode !== "find") { lastPointer = k; drawFinder(s.pointer); } }
+  if (s.mode === "find") {
+    const k = JSON.stringify(s.pointer); if (k !== lastPointer || prevMode !== "find") { lastPointer = k; drawFinder(s.pointer); }
+    // the map too, once the thing has a known spot (a found thing, not "I haven't seen it")
+    const onMap = !!(s.pointer && s.scene && s.scene.some(o => o.target && metres(o)));
+    document.body.classList.toggle("findmap", onMap);
+    const m = JSON.stringify(s.scene); if (onMap && (m !== lastScene || prevMode !== "find")) { lastScene = m; drawMap(s.scene); }
+  }
   if (s.mode !== "describe" && s.mode !== "find") { lastScene = ""; lastPointer = ""; }
   if (s.mode !== "ok") closeOverlay();
   last = Date.now();
   setConn(true);
 }
 
-/* ---------- describe: top-down map ---------- */
+/* ---------- describe and find: the room from above, in metres (the station at the top) ---------- */
+// Drawn as you see it standing in front of the station, facing it: your right is the map's right, the station is ahead
+// of you at the top, further from it is down. A true top view (no mirror image), and "up" means "towards the screen"
+// like the find arrow.
+// Every thing sits at its true spot (a dot); its label chip goes right above it, or as close as there is room, with a
+// thin line back to the dot. Furniture is a soft footprint of its real width. "You" have an arrow the way you face.
 const SVGNS = "http://www.w3.org/2000/svg";
+const HALF_VIEW = 34.5 * Math.PI / 180;   // the OAK-D Lite colour camera sees 69 degrees across
+const FURNITURE = new Set(["dining table", "chair", "couch", "bed", "tv", "bench", "sink", "refrigerator", "oven", "toilet"]);
 let mapScene = [];
-const chipEls = new Map();   // live map: one chip per thing id
-addEventListener("resize", () => { if (mode === "describe") drawMap(mapScene); });
+const chipEls = new Map();   // one chip per thing id, kept between updates so the map follows the room
+addEventListener("resize", () => { if (mode === "describe" || mode === "find") drawMap(mapScene); });
+function metres(o) {   // [sideways m (+ = right), metres from the station] or null without depth
+  if (o.lat_m != null && o.dep_m != null) return [o.lat_m, o.dep_m];
+  if (o.distance_m != null) return [(o.x || 0) * o.distance_m * Math.tan(HALF_VIEW), o.distance_m];
+  return null;
+}
 function drawMap(scene) {
   mapScene = scene;
   const map = $("map"), W = map.clientWidth, H = map.clientHeight;
-  const svg = $("map-svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
+  const svg = $("map-svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
   const chips = $("chips");
   $("map-empty").textContent = scene.length ? "" : "I don't see anything I know";
-  const cx = W / 2, cy = H - 34;
-  const R = Math.max(80, Math.min(W / 2 - 62, cy - 40)), SPAN = 66 * Math.PI / 180;
-  // distance rings every metre up to 4 m, and a soft fan for the camera's view
-  const pt = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
-  let html = `<path class="fan" d="M${cx} ${cy} L${pt(R, -SPAN).join(" ")} A${R} ${R} 0 0 1 ${pt(R, SPAN).join(" ")} Z"/>`;
-  for (let m = 1; m <= 4; m++) {
-    const r = R * m / 4, a = pt(r, -SPAN), b = pt(r, SPAN);
-    html += `<path class="ring" d="M${a.join(" ")} A${r} ${r} 0 0 1 ${b.join(" ")}"/><text class="rlabel" x="${b[0] + 6}" y="${b[1] + 4}">${m} m</text>`;
+  // the find card sits in the top corner: the station goes just below it then
+  const card = document.body.classList.contains("findmap") ? $("finder").getBoundingClientRect() : null;
+  const mr = map.getBoundingClientRect();
+  const cx = W / 2, under = card && card.right - mr.left > cx - 40;   // only if the card reaches the middle
+  const sy = under ? Math.min(H / 3, card.bottom - mr.top + 30) : 30;
+  const where = scene.map(metres), known = where.filter(Boolean);
+  // zoom so everything fits: the farthest thing plus a margin, at least 2.5 m, at most 6.5 m
+  const far = Math.min(6.5, Math.max(2.5, ...known.map(p => p[1] + 0.8)));
+  const wide = Math.max(1.4, ...known.map(p => Math.abs(p[0]) + 0.9));
+  const k = Math.min((H - sy - 22) / far, (W / 2 - 14) / wide);   // pixels per metre
+  const P = (lat, dep) => [cx + lat * k, sy + dep * k];
+  const deep = (H - sy) / k;                                         // metres down to the bottom edge
+  const view = (deep + 1) / Math.cos(HALF_VIEW), [vx, vy] = [view * Math.sin(HALF_VIEW) * k, view * Math.cos(HALF_VIEW) * k];
+  let html = `<path class="fan" d="M${cx} ${sy} L${cx - vx} ${sy + vy} L${cx + vx} ${sy + vy} Z"/>`;
+  for (let m = 1; m <= Math.floor(deep); m++) {   // a ring every metre from the station
+    const r = m * k, a = 52 * Math.PI / 180, ax = r * Math.sin(a), ay = sy + r * Math.cos(a);
+    html += `<path class="ring" d="M${cx - ax} ${ay} A${r} ${r} 0 0 0 ${cx + ax} ${ay}"/>`;
+    if (cx + ax + 44 < W) html += `<text class="rlabel" x="${cx + ax + 5}" y="${ay + 5}">${m} m</text>`;
+    else html += `<text class="rlabel" x="${cx + 6}" y="${sy + r + 18}">${m} m</text>`;
+  }
+  scene.forEach((o, i) => {   // furniture: a footprint of its real width (a nominal half metre deep), named inside
+    if (o.you || !where[i] || !FURNITURE.has(o.label)) return;
+    const w = Math.max(0.35, o.w_m || 0.6) * k, d = Math.max(24, 0.45 * k), [x, y] = P(...where[i]);
+    html += `<g class="${o.visible === false ? "old" : ""}"><rect class="furn" x="${x - w / 2}" y="${y - d / 2}" width="${w}" height="${d}" rx="10"/>`
+          + `<text class="flabel" x="${x}" y="${y + 6}">${nice(o.label)}</text></g>`;
+  });
+  const you = scene.find(o => o.you), youAt = you && metres(you) ? P(...metres(you)) : null;
+  const ti = scene.findIndex(o => o.target);
+  if (youAt && ti >= 0 && where[ti]) {   // find: the way from you to it
+    const [tx, ty] = P(...where[ti]);
+    html += `<path class="path" d="M${youAt[0]} ${youAt[1]} L${tx} ${ty}"/>`;
+  }
+  scene.forEach((o, i) => {   // the true spot of every thing
+    if (o.you || !where[i] || FURNITURE.has(o.label)) return;
+    const [x, y] = P(...where[i]);
+    html += `<circle class="dot${o.target ? " tgt" : ""}${o.visible === false ? " old" : ""}" cx="${x}" cy="${y}" r="${o.target ? 8 : 5}"/>`;
+  });
+  if (youAt) {   // you: a disc, the way you face (from the earphone, or towards the station) and a soft view cone
+    // facing_deg is for a map with the station at the bottom and x mirrored; this one is that turned upside down
+    const f = you.facing_deg != null ? 180 - you.facing_deg : 0;
+    html += `<g class="you${you.aligned ? " aligned" : ""}" transform="translate(${youAt[0].toFixed(1)} ${youAt[1].toFixed(1)})">`
+          + `<g transform="rotate(${f})"><path class="gaze" d="M0 0 L-38 -78 A86 86 0 0 1 38 -78 Z"/><path class="nose" d="M0 -27 L9 -14 L-9 -14 Z"/></g>`
+          + `<circle r="15"/><text y="40">You</text></g>`;
   }
   // the station: a tiny version of the robot (shell, visor, two glowing eyes)
-  html += `<rect x="${cx - 30}" y="${cy - 22}" width="60" height="44" rx="20" fill="#f4ede4"/>`
-        + `<rect x="${cx - 23}" y="${cy - 16}" width="46" height="32" rx="14" fill="#0f1529"/>`
-        + `<rect x="${cx - 13}" y="${cy - 10}" width="9" height="13" rx="4.5" fill="#7DF3D3"/><rect x="${cx + 4}" y="${cy - 10}" width="9" height="13" rx="4.5" fill="#7DF3D3"/>`
-        + `<path d="M${cx - 5} ${cy + 8} q5 4 10 0" stroke="#7DF3D3" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+  html += `<rect x="${cx - 30}" y="${sy - 22}" width="60" height="44" rx="20" fill="#f4ede4"/>`
+        + `<rect x="${cx - 23}" y="${sy - 16}" width="46" height="32" rx="14" fill="#0f1529"/>`
+        + `<rect x="${cx - 13}" y="${sy - 10}" width="9" height="13" rx="4.5" fill="#7DF3D3"/><rect x="${cx + 4}" y="${sy - 10}" width="9" height="13" rx="4.5" fill="#7DF3D3"/>`
+        + `<path d="M${cx - 5} ${sy + 8} q5 4 10 0" stroke="#7DF3D3" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
   svg.innerHTML = html;
-  const band = R / 4, rMin = 52;   // one distance ring apart; a chip never sits inside the station
-  // Chips are kept by the thing's id between updates, so the map follows the room instead of redrawing it.
-  const keep = new Set();
-  const items = scene.slice(0, 8).map((o, i) => {
-    const d = o.distance_m, r0 = Math.max(rMin + 6, R * (d == null ? 2 / 3 : Math.max(0, Math.min(1, d / 4))));
+
+  const keep = new Set(), items = [];
+  scene.forEach((o, i) => {
+    if (o.you || (FURNITURE.has(o.label) && where[i])) return;   // furniture is named on its footprint
     const key = o.id != null ? `id${o.id}` : `${o.label}-${i}`;
     keep.add(key);
     let el = chipEls.get(key);
     if (!el) {
-      el = document.createElement("div"); el.className = "chip"; el.style.animationDelay = `${i * 70}ms`;
+      el = document.createElement("div"); el.className = "chip"; el.style.animationDelay = `${items.length * 60}ms`;
       chips.appendChild(el); chipEls.set(key, el);
     } else el.classList.add("live");                       // already on the map: glide, don't pop again
+    const d = o.distance_m, rel = o.near ? `${o.on ? "on" : "by"} the ${nice(o.near).toLowerCase()}` : "";
     const seen = o.visible === false && o.age_s != null ? ago(o.age_s) : "";
-    const sub = [d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} m`, seen].filter(Boolean).join(" · ");
-    // "you": the person the station talks to, located by the camera on the station (not a camera on the person)
-    const arrow = o.you && o.facing_deg != null
-      ? `<svg class="facing" viewBox="0 0 24 24" style="transform:rotate(${o.facing_deg}deg)"><path d="M12 3l6 9h-4v9h-4v-9H6z"/></svg>` : "";
-    const html = o.you ? `${arrow || icon("person")}<div><b>You</b></div>`
-                       : `${icon(o.label)}<div><b>${nice(o.label)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
-    el.classList.toggle("you", !!o.you);
-    if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+    const sub = [FURNITURE.has(o.label) ? "" : rel || (d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} m`), seen]
+      .filter(Boolean).join(" · ");
+    const inner = `${icon(o.label)}<div><b>${nice(o.label)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+    if (el.dataset.html !== inner) { el.innerHTML = inner; el.dataset.html = inner; }
+    el.classList.remove("leaving", "you");
     el.classList.toggle("remembered", o.visible === false);
     el.classList.toggle("moved", !!o.moved);
-    el.classList.remove("leaving");
-    return { el, r0, a0: Math.max(-1, Math.min(1, o.x || 0)) * SPAN, w: el.offsetWidth, h: el.offsetHeight, x: 0, y: 0, ok: false,
-             px: el._cx, py: el._cy, psc: el._sc };
+    el.classList.toggle("target", !!o.target);
+    el.classList.toggle("furniture", FURNITURE.has(o.label));
+    const [tx, ty] = where[i] ? P(...where[i]) : [cx, sy + (H - sy) * 0.66];
+    items.push({ el, tx, ty, fur: FURNITURE.has(o.label), tgt: !!o.target, w: el.offsetWidth, h: el.offsetHeight,
+                 px: el._cx, py: el._cy, psc: el._sc });
   });
   for (const [key, el] of chipEls) {                         // gone from the map: fade out, then remove
     if (keep.has(key)) continue;
     chipEls.delete(key); el.classList.add("live", "leaving"); setTimeout(() => el.remove(), 600);
   }
-  // Place the nearest first. Every chip keeps its true angle and radius if it can; otherwise the closest free spot is
-  // taken: first along the ring (sideways), then a little in or out (at most half a ring band). If they do not all
-  // fit, all chips shrink a step and we try again.
-  const pad = 6;
+  // Where a chip may go: inside the map, off the station, off "you" and the find card, not over another chip.
+  const block = [[cx, sy, 34, 26]];
+  if (youAt) block.push([youAt[0], youAt[1] + 8, 26, 34]);
+  scene.forEach((o, i) => {   // keep furniture names readable
+    if (!o.you && where[i] && FURNITURE.has(o.label)) { const [x, y] = P(...where[i]); block.push([x, y, nice(o.label).length * 4.6 + 6, 12]); }
+  });
+  if (card) block.push([card.left - mr.left + card.width / 2, card.top - mr.top + card.height / 2, card.width / 2 + 4, card.height / 2 + 4]);
+  const pad = 5;
   const free = (c, sc, x, y, placed) => {
     const hw = c.w * sc / 2, hh = c.h * sc / 2;
     if (x - hw < 2 || x + hw > W - 2 || y - hh < 2 || y + hh > H - 2) return false;
-    if (Math.abs(x - cx) < hw + 28 && Math.abs(y - cy) < hh + 28) return false;   // the station
+    if (block.some(([bx, by, bw, bh]) => Math.abs(x - bx) < hw + bw && Math.abs(y - by) < hh + bh)) return false;
     return placed.every(q => Math.abs(x - q.x) >= hw + q.w * sc / 2 + pad || Math.abs(y - q.y) >= hh + q.h * sc / 2 + pad);
   };
-  const place = (sc, reach) => {
-    const placed = [], rest = [];
-    // First every chip that did not move keeps its spot (sticky while still close to the truth), then the new and
-    // the moved ones find a place around them: the map follows changes without reshuffling everything else.
-    for (const c of items.slice().sort((p, q) => p.r0 - q.r0)) {
-      const [tx, ty] = pt(c.r0, c.a0);
-      if (c.px != null && c.psc === sc && Math.hypot(c.px - tx, c.py - ty) < 48 && free(c, sc, c.px, c.py, placed)) {
-        c.x = c.px; c.y = c.py; placed.push(c);
-      } else rest.push(c);
-    }
-    for (const c of rest) {
+  // furniture labels sit on their footprint, small things just above their dot
+  const home = (c, sc) => c.fur ? [c.tx, c.ty] : [c.tx, c.ty - c.h * sc / 2 - 9];
+  const place = sc => {
+    const placed = [];
+    for (const c of items.slice().sort((p, q) => (q.tgt - p.tgt) || (q.ty - p.ty))) {   // the target, then nearest
+      const [hx, hy] = home(c, sc);
+      if (c.px != null && c.psc === sc && Math.hypot(c.px - hx, c.py - hy) < 26 && free(c, sc, c.px, c.py, placed)) {
+        c.x = c.px; c.y = c.py; placed.push(c); continue;   // sticky: no reshuffle while it is still close
+      }
       let best = null;
-      for (let dr = -band * reach; dr <= band * reach + 1e-6; dr += band / 8) {
-        const r = Math.max(rMin, c.r0 + dr);
-        for (let t = -W; t <= W; t += 6) {
-          const ang = c.a0 + t / r;
-          if (Math.abs(ang) > SPAN + .12) continue;   // stay in front of the station, not beside it
-          const [x, y] = pt(r, ang);
-          const cost = t * t + (dr * 1.6) ** 2;
-          if ((!best || cost < best.cost) && free(c, sc, x, y, placed)) best = { x, y, cost };
+      for (let r = 0; r <= 190 && !best; r += 7) {
+        for (let a = 0; a < 360; a += r ? 15 : 360) {
+          const x = hx + r * Math.sin(a * Math.PI / 180), y = hy - r * Math.cos(a * Math.PI / 180);
+          if (free(c, sc, x, y, placed) && (!best || Math.abs(y - hy) < Math.abs(best[1] - hy))) best = [x, y];
         }
       }
-      if (!best) return null;
-      c.x = best.x; c.y = best.y; placed.push(c);
+      if (!best) return false;
+      [c.x, c.y] = best; placed.push(c);
     }
     return true;
   };
   let sc = 1;
-  while (!place(sc, .5) && sc > .55) sc = Math.max(.55, sc - .1);
-  if (!place(sc, .5) && !place(sc, 1)) for (const c of items) { c.x = Math.max(c.w / 2, Math.min(W - c.w / 2, cx)); c.y = Math.max(c.h / 2, Math.min(H - c.h / 2, cy - c.r0)); }
+  while (!place(sc) && sc > .6) sc = Math.max(.6, +(sc - .1).toFixed(2));
+  if (!place(sc)) for (const c of items) [c.x, c.y] = home(c, sc);
+  let lines = "";
   for (const c of items) {
     const t = `translate(${(c.x - c.w / 2).toFixed(0)}px, ${(c.y - c.h / 2).toFixed(0)}px)${sc < 1 ? ` scale(${sc.toFixed(2)})` : ""}`;
     c.el.style.setProperty("--pos", t); c.el.style.transform = t;
     c.el._cx = c.x; c.el._cy = c.y; c.el._sc = sc;
+    const [hx, hy] = home(c, sc);
+    if (!c.fur && Math.hypot(c.x - hx, c.y - hy) > 14) {   // moved aside: a thin line back to its true spot
+      const ex = Math.max(c.x - c.w * sc / 2, Math.min(c.x + c.w * sc / 2, c.tx));
+      const ey = Math.max(c.y - c.h * sc / 2, Math.min(c.y + c.h * sc / 2, c.ty));
+      lines += `<line class="lead" x1="${c.tx.toFixed(0)}" y1="${c.ty.toFixed(0)}" x2="${ex.toFixed(0)}" y2="${ey.toFixed(0)}"/>`;
+    }
   }
+  if (lines) svg.insertAdjacentHTML("afterbegin", lines);
 }
 
 /* ---------- find: arrow and text ---------- */
