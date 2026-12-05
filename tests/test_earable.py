@@ -73,6 +73,18 @@ def test_real_streaming_is_stable():
     assert all(65.0 < h < 80.0 for h in hrs)  # never reports a wrong HR at rest
 
 
+def test_no_heart_rate_after_the_stream_stops():
+    """The relay can drop (T-21): the last heart rate must not be repeated as if it were live."""
+    tp, ppg = load("ppg")
+    ta, acc = load("acc")
+    proc = EarableProcessor()
+    for c in to_chunks(tp, ppg, PPG_CHANNELS) + to_chunks(ta, acc, ACC_CHANNELS):
+        proc.push(c)
+    assert proc.compute(now=tp[-1]).hr_bpm is not None
+    f = proc.compute(now=tp[-1] + 5.0)
+    assert f.hr_bpm is None and f.quality == 0.0 and f.ts == tp[-1] + 5.0
+
+
 def test_real_rest_has_no_fall():
     ta, acc = load("acc")
     fs = (len(ta) - 1) / (ta[-1] - ta[0])

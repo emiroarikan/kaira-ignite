@@ -37,8 +37,8 @@ def motion_level(acc_xyz: np.ndarray, full_scale: float = 2.0) -> float:
     """0..1 motion from the accelerometer window (n, 3).
 
     Uses the standard deviation of the acceleration magnitude (gravity drops out).
-    `full_scale` is the std that counts as "1.0"; 2.0 is a guess in m/s^2 and must be
-    tuned on real recordings (unit of the earable's accelerometer: VERIFY with T-02).
+    `full_scale` is the std that counts as "1.0"; 2.0 m/s^2 is a guess that must be tuned on
+    real recordings (T-21). The earable's accelerometer gives m/s^2 (confirmed in T-02).
     """
     if acc_xyz.shape[0] < 5:
         return 0.0

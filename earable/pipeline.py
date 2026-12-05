@@ -2,7 +2,11 @@
 
     proc = EarableProcessor()
     proc.push(chunk)                # any channel, any order, as the phone relay delivers them
-    feats = proc.compute()          # call about once per second
+    feats = proc.compute(now)       # call about once per second
+
+Live readers must pass `now` (same clock as the chunk timestamps): if no PPG arrived for `stale_s`,
+`compute(now)` reports no heart rate. Without `now` it keeps reporting the last full window, which is
+only right for offline work and the replay mock.
 
 Runs on the Jetson inside the hub process (and on a laptop for offline work). The phone only relays.
 """
@@ -32,6 +36,7 @@ class EarableProcessor:
         motion_block: float = 0.5,
         min_quality: float = 0.3,
         cancel_motion_min: float = 0.05,
+        stale_s: float = 2.0,
     ) -> None:
         self.fs = fs
         self.window_s = window_s
@@ -40,6 +45,7 @@ class EarableProcessor:
         self.motion_block = motion_block  # above this motion level HR/HRV are not reported
         self.min_quality = min_quality
         self.cancel_motion_min = cancel_motion_min  # below this the IMU is just sensor noise: do not cancel with it
+        self.stale_s = stale_s  # compute(now): no PPG for this long means no heart rate (stream dropout, T-21)
         self._t: dict[str, deque] = {}
         self._v: dict[str, deque] = {}
         self._hr_history: deque[float] = deque(maxlen=5)
@@ -78,6 +84,9 @@ class EarableProcessor:
         ends = [self._t[c][-1] for c in PPG_CHANNELS if self._t.get(c)]
         if not ends:
             return EarableFeatures(ts=now or 0.0)
+        if now is not None and now - max(ends) > self.stale_s:
+            self._hr_history.clear()
+            return EarableFeatures(ts=now)  # the stream stopped: never repeat an old heart rate
         t1 = min(ends) if now is None else min(now, max(ends))
         out = EarableFeatures(ts=t1)
 
@@ -109,6 +118,7 @@ class EarableProcessor:
         motion = out.motion_level or 0.0
         out.quality = float(q * (1.0 - 0.7 * motion))
         if out.quality < self.min_quality or motion > self.motion_block:
+            self._hr_history.clear()  # do not average pre-motion values into the next valid one
             return out  # report quality and motion only, no HR/HRV: the hub must ignore the vitals
 
         beats = F.detect_beats(bp, self.fs)
