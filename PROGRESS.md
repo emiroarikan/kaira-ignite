@@ -1,7 +1,7 @@
 # Progress
 
 **Status:** `python -m hub --mock` runs the whole demo story on a Mac (also with a real earable recording, `--replay`). The earable relay works on a laptop. Not yet on the Jetson; real earable reader, voice and camera are not plugged in.
-**Last updated:** 2026-12-05 01:10
+**Last updated:** 2026-12-05 12:30
 
 ## Demo goal
 
@@ -112,4 +112,6 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
 - **2026-12-05 04:35 (Bahadır, noted by Claude):** Exception to AGENTS.md rule 11, decided by Bahadır: `data/` is no longer gitignored and the earable recordings from T-02/T-21 (about 7 MB, `docs/earable-device.md` sections 6 to 8) are committed so the team has the raw files. Keep new recordings small, or share large ones outside git; the rule still stands for models and videos.
 - **2026-12-05 05:10 (Claude, overnight run for Emirhan, branch `emirhan/overnight`, pushed; `main` untouched):** Merged Bahadır's recordings and OAK viewer. Built with Sonnet sub-agents and merged: describe and "find my…" with object memory and guided directions (T-19), OAK stereo depth and scene snapshots, camera fall heuristic (T-07), IMU falls into the hub (T-15) with table-drop suppression, T-05 replay of the rest recordings (0 false alarms at rest; HR band floor now 54 bpm, see docs/earable-signal-processing.md, **decide with Bahadır**), T-21 dropout analysis, reminders, cuter screen (speaking mouth, sleepy face, map, arrow, Find overlay), desk-buddy enclosure variant (`hardware/enclosure-buddy.md`). Integration: real voice in the hub (`--voice`), `--live` mode, `.env` loading, supervised tasks, `python -m hub.doctor`, `scripts/run_station.sh`, `scripts/setup_jetson.sh`, `docs/RUNBOOK.md`. A fresh-eyes review found the station was silent and other issues; all fixed except T-18 (call still simulated, the screen says so).
   Tested: 117 of 117 pytest; mock hub driven over the WebSocket for every flow with screenshots; voice pipeline with real `say` synthesis but silent playback. Not tested (no hardware tonight): OAK depth, camera fall, Piper on the Jetson speaker, earphone falls, the 7" panel. Next: RUNBOOK pass A on the Mac, then pass B on the Jetson.
-
+- **2026-12-05 12:30 (Claude, repo check for Bahadır):** Full check of `main`: 206 of 206 pytest (2 skipped: no `node`, no `faster_whisper`; the page script parses under macOS `jsc` instead), pyflakes clean, `--mock`, `--mock --replay`, `--live` and `--listen mock` start, every flow driven over the WebSocket and the screen checked in headless Chrome.
+  Fixed: on the describe / find screens the "Look again" and "Find something else" buttons did nothing (`Brain._act` ignored companion actions outside mode `ok`); a new question now replaces the open answer, as by voice. Minimal change in `hub/brain.py`, regression test in `tests/test_hub_speech.py`.
+  Noted, not changed: `python -m vision.oak --help` ignores `--help` and starts the camera retry loop; `--live` still prints the debug-key hint. Next: RUNBOOK pass B on the Jetson.
