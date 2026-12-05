@@ -29,3 +29,10 @@ def test_greetings_with_and_without_the_name_are_prebaked():
         assert brain._greeting(ts) + "! How can I help?" in FIXED
         assert brain.arrival_words(ts, "Anna") in personal("Anna")
     assert personal("") == []
+
+
+def test_fillers_are_prebaked():
+    from voice.speaker import FILLERS
+
+    for f in FILLERS:
+        assert f in FIXED, f

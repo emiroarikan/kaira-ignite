@@ -7,6 +7,8 @@
   which matters on the Jetson (Piper takes ~0.5-1 s per sentence there).
 - Pipelining: a long answer that is not cached yet (describe, find) is cut into sentences; the first one plays
   as soon as it is ready while the next is synthesised. Cached text (the prebaked fixed sentences) plays whole.
+- Filler: when a normal answer is not ready after `filler_after_s` (slow Wi-Fi, Piper on the Jetson), a
+  prebaked "One moment." plays while it is made, so the person knows they were heard.
 - `on_start(text, urgent)` is called when a sentence starts playing, so the screen can move the mouth.
 - `on_end(text)` is called when a sentence has played to the end (not when it was cut off), so the brain can
   start the reply window then.
@@ -33,13 +35,19 @@ log = logging.getLogger(__name__)
 OnStart = Callable[[str, bool], Awaitable[None]]
 OnEnd = Callable[[str], None]
 
+FILLERS = ("One moment.", "Let me see.", "Hmm, let me think.")  # in voice/phrases.py too (prebaked)
+
 
 class Speaker:
     def __init__(self, tts: TTS, player: Player, on_start: Optional[OnStart] = None, cache_size: int = 64,
                  stale_s: float = 20.0, clock: Callable[[], float] = time.time,
-                 on_end: Optional[OnEnd] = None, split_min_chars: int = 60) -> None:
+                 on_end: Optional[OnEnd] = None, split_min_chars: int = 60,
+                 fillers: tuple[str, ...] = FILLERS, filler_after_s: float = 0.7) -> None:
         self.tts, self.player, self.on_start, self.on_end = tts, player, on_start, on_end
         self.split_min_chars = split_min_chars
+        self.fillers, self.filler_after_s = fillers, filler_after_s
+        self._filler_wavs: dict[str, bytes] = {}  # only fillers in the main voice (made in warm_up)
+        self._filler_turn = 0
         self.stale_s, self.clock = stale_s, clock
         self._cache: OrderedDict[str, bytes] = OrderedDict()
         self._playing = False
@@ -62,6 +70,31 @@ class Speaker:
         for t in texts:
             with contextlib.suppress(Exception):
                 await self.synth(t)
+        cached = getattr(self.tts, "cached", None)
+        for f in self.fillers:
+            with contextlib.suppress(Exception):
+                wav = await asyncio.to_thread(self.tts.synth, f)
+                if cached is None or cached(f):  # not the fallback voice: a filler must sound like the answer
+                    self._filler_wavs[f] = wav
+
+    async def _play(self, wav: bytes) -> None:
+        self._playing = True
+        try:
+            await self.player.play(wav)
+        finally:
+            self._playing = False
+            self._quiet_until = time.time() + 0.6  # the room echo dies down
+
+    async def _filler(self) -> None:
+        names = [f for f in self.fillers if f in self._filler_wavs]
+        if not names:
+            return
+        f = names[self._filler_turn % len(names)]
+        self._filler_turn += 1
+        log.info("answer not ready yet: %s", f)
+        if self.on_start:
+            await self.on_start(f, False)
+        await self._play(self._filler_wavs[f])
 
     def _is_cached(self, text: str) -> bool:
         cached = getattr(self.tts, "cached", None)  # CachedFallbackTTS: on disk (prebaked)
@@ -85,6 +118,10 @@ class Speaker:
         nxt: Optional[asyncio.Future] = asyncio.ensure_future(self.synth(parts[0]))
         started = False
         try:
+            if not urgent and self.filler_after_s > 0 and self._filler_wavs:
+                done, _ = await asyncio.wait({nxt}, timeout=self.filler_after_s)
+                if not done:
+                    await self._filler()
             for i in range(len(parts)):
                 try:
                     wav = await nxt
@@ -99,12 +136,7 @@ class Speaker:
                     started = True
                     if self.on_start:
                         await self.on_start(req.text, urgent)  # the whole text: one caption, one mouth
-                self._playing = True
-                try:
-                    await self.player.play(wav)
-                finally:
-                    self._playing = False
-                    self._quiet_until = time.time() + 0.6  # the room echo dies down
+                await self._play(wav)
         finally:
             if nxt is not None and not nxt.done():
                 nxt.cancel()

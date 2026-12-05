@@ -21,6 +21,7 @@ FIXED = [
     "You're welcome.", "Any time.", "It's my pleasure.",
     "Yes? I'm listening.", "I'm here. What can I do for you?", "I'm listening. Go ahead.",
     "What would you like me to find?",
+    "One moment.", "Let me see.", "Hmm, let me think.",  # voice/speaker.py FILLERS: while a new answer is made
     "Sorry, I didn't catch that. You can ask me what's around, or where your phone is.",
     "Let's finish this first. Tap I'm okay when you're ready.",
     "I'm here with you. I can't feel your heartbeat right now. Is the earphone in?",

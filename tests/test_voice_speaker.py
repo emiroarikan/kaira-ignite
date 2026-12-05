@@ -5,7 +5,7 @@ import wave
 
 from hub.messages import SpeakRequest
 from voice.player import Player, wav_seconds
-from voice.speaker import Speaker
+from voice.speaker import FILLERS, Speaker
 
 
 def tone(seconds: float) -> bytes:
@@ -162,3 +162,50 @@ def test_cached_and_short_texts_are_not_split():
         "Prebaked. A fixed sentence that is long enough to be split otherwise."]
     assert sp.parts("Yes? I'm listening.") == ["Yes? I'm listening."]
     assert len(sp.parts("Your phone is on the table, to your right. I saw it a minute ago.")) == 2
+
+
+async def test_a_slow_answer_gets_a_prebaked_filler_first():
+    class SlowForNew(FakeTTS):
+        def synth(self, text):
+            if text not in FILLERS:
+                time.sleep(0.3)  # a new answer over slow Wi-Fi
+            return super().synth(text)
+
+    started = []
+
+    async def on_start(text, urgent):
+        started.append(text)
+
+    sp = Speaker(SlowForNew(), Player("none"), on_start=on_start, filler_after_s=0.1)
+    await sp.warm_up([])
+    q: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(sp.run(q))
+    q.put_nowait(req("Your phone is on the table."))
+    await asyncio.sleep(0.6)
+    q.put_nowait(req("Are you alright?", urgent=True))   # urgent: never a filler
+    await asyncio.sleep(0.6)
+    task.cancel()
+    assert started == ["One moment.", "Your phone is on the table.", "Are you alright?"]
+
+
+async def test_no_filler_in_the_fallback_voice_or_for_a_quick_answer():
+    class FellBack(FakeTTS):
+        def cached(self, text):
+            return False  # the cloud failed: what synth returned is the on-device voice
+
+    sp = Speaker(FellBack(), Player("none"), filler_after_s=0.1)
+    await sp.warm_up([])
+    assert sp._filler_wavs == {}
+    started = []
+
+    async def on_start(text, urgent):
+        started.append(text)
+
+    sp2 = Speaker(FakeTTS(), Player("none"), on_start=on_start, filler_after_s=0.1)
+    await sp2.warm_up([])
+    q: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(sp2.run(q))
+    q.put_nowait(req("quick answer"))
+    await asyncio.sleep(0.3)
+    task.cancel()
+    assert started == ["quick answer"]
