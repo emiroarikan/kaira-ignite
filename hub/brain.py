@@ -386,6 +386,8 @@ class Brain:
             return self._hush(now)
         if k in ("yes", "no", "okay") and self.mode == "ok" and self._asked is not None and now <= self._listen_until:
             return self._answered(now, yes=k != "no")
+        if k == "no" and alert:
+            return []  # "no" to "are you alright?" is not "I'm okay": the countdown carries on
         if k in ("no", "im_ok"):
             if self.mode != "ok":
                 return self._act(UiAction(ts=now, action="im_ok"))

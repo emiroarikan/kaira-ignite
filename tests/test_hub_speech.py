@@ -120,3 +120,42 @@ def test_reply_window_starts_when_the_speech_ends():
     say(b, 130, "stop")
     b.speech_finished(131)                                 # a cut-off sentence must not reopen the window
     assert say(b, 135, "how am I") == []
+
+
+def _alert(b, via):
+    """A fall alert (via="alert") or the call that follows it (via="calling")."""
+    say(b, 100, "Help!")
+    if via == "calling":
+        b.tick(100 + CFG.fall_countdown_s + 1)
+        assert b.mode == "calling"
+    assert b.mode in ("fall_alert", "calling")
+
+
+def test_a_plain_no_or_no_help_me_does_not_cancel_an_alert():
+    for via in ("alert", "calling"):
+        for text in ("no", "No.", "nope", "no I'm not", "No, help me!", "no please help"):
+            b = Brain(CFG)
+            _alert(b, via)
+            m = b.mode
+            say(b, 150, text)
+            assert b.mode == m, (via, text)
+
+
+def test_an_explicit_okay_still_cancels_an_alert():
+    for via in ("alert", "calling"):
+        for text in ("I'm okay", "no I'm fine", "No, I'm okay", "never mind", "I don't need help", "no help needed"):
+            b = Brain(CFG)
+            _alert(b, via)
+            say(b, 150, text)
+            assert b.mode == "ok", (via, text)
+
+
+def test_not_yet_still_snoozes_a_reminder():
+    from hub.reminders import Reminder, ReminderSchedule
+
+    rs = ReminderSchedule([Reminder("Time for your tablets.")])
+    b = Brain(CFG, rs)
+    rs.trigger_next()
+    b.tick(100)
+    out = say(b, 103, "not yet")
+    assert "remind you again" in spoken(out) and b.mode == "ok"
