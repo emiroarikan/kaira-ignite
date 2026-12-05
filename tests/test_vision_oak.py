@@ -33,3 +33,16 @@ def test_the_fall_detector_takes_the_networks_frame_shape():
     assert abs(oak.fall.aspect - 512 / 288) < 1e-9
     oak.note_frame_shape(0, 0)                # nonsense is ignored
     assert abs(oak.fall.aspect - 512 / 288) < 1e-9
+
+
+def test_no_preview_drawing_while_nobody_watches():
+    class Frame:
+        def getSequenceNum(self): return 7
+        def getWidth(self): return 512
+        def getHeight(self): return 288
+        def getCvFrame(self): raise AssertionError("drew a frame nobody watches")
+
+    oak = OakPresence(lambda ev: None, preview=True)
+    oak.wanted = lambda: False
+    oak._draw(D(tryGetAll=lambda: [Frame()]), D(getSequenceNum=lambda: 7, detections=[]), 0)
+    assert oak.latest_jpeg is None and abs(oak.fall.aspect - 512 / 288) < 1e-9   # the shape is still read

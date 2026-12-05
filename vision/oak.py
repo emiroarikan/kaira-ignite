@@ -88,6 +88,7 @@ class OakPresence:
         self.fall = fall or CameraFallDetector()  # T-07: the followed person goes down and stays down
         self.debug_fall = debug_fall
         self.latest_jpeg: bytes | None = None  # preview frame, replaced (never mutated) by the camera thread
+        self.wanted: Callable[[], bool] = lambda: True  # is anyone watching the preview? (no: skip drawing and JPEG)
         self._frames: dict[int, object] = {}
         self.smooth = smooth  # 0: raw position, closer to 1: steadier but slower eyes
         self._x: float | None = None
@@ -223,6 +224,8 @@ class OakPresence:
         if f is None:
             return
         self.note_frame_shape(f.getWidth(), f.getHeight())
+        if not self.wanted():  # nobody has /camera open: save the Jetson's CPU (drawing plus JPEG at 10 fps)
+            return
         img = f.getCvFrame()
         h, w = img.shape[:2]
         best = self._biggest_person(msg.detections, person)

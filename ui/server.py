@@ -42,6 +42,7 @@ class UiServer:
         self.on_say = on_say  # typed text treated as if it was spoken (demo backup for a loud hall)
         self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
         self.camera = camera      # /camera shows it (debug view of the person detector)
+        self.camera_viewers = 0   # open /camera streams; the camera only draws its preview while > 0
         self.debug = debug  # debug keys 1-0 (mock runs only, see index.html)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
                             "countdown_s": None, "expression": None, "gaze_x": None, "scene": None,
@@ -73,6 +74,7 @@ class UiServer:
                                            "Cache-Control": "no-cache"})
         await resp.prepare(request)
         last = None
+        self.camera_viewers += 1
         try:
             while True:
                 jpg = self.camera()
@@ -83,6 +85,8 @@ class UiServer:
                 await asyncio.sleep(0.04)
         except (ConnectionError, asyncio.CancelledError):
             pass
+        finally:
+            self.camera_viewers -= 1
         return resp
 
     async def push_state(

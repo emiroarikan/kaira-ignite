@@ -202,6 +202,8 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
     ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene, reminders), camera=camera,
                   on_say=on_say)
+    if oak:
+        detector.wanted = lambda: ui.camera_viewers > 0  # draw and encode the preview only while someone watches
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
