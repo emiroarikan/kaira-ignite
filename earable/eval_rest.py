@@ -23,6 +23,7 @@ from typing import Iterable, Iterator
 from hub.brain import Brain, BrainConfig
 from hub.messages import StressEvent
 
+from .fall import FallDetection, FallWatcher
 from .messages import EarableFeatures, SignalChunk
 from .pipeline import EarableProcessor
 
@@ -130,6 +131,26 @@ def evaluate(path: Path, cfg: BrainConfig, cfg_name: str, warmup_s: int = 20) ->
     return r
 
 
+def imu_falls(events: Iterable[Event], period_s: float = 1.0) -> tuple[list[FallDetection], float, float]:
+    """Run the IMU fall detector over the accelerometer events, once per `period_s` of receiver time (T-15).
+
+    Returns (detections, peak acceleration / median magnitude over the recording, seconds of accelerometer data)."""
+    acc = [e for e in events if e.prefix == "acc"]
+    if not acc:
+        return [], 0.0, 0.0
+    proc, watcher, found, now, peak = EarableProcessor(), FallWatcher(), [], acc[0].rx + period_s, 0.0
+    for e in acc:
+        while e.rx > now:
+            det = watcher.check(proc)
+            if det is not None:
+                found.append(det)
+            now += period_s
+        for name, v in zip(GROUPS["acc"][1], e.values):
+            proc.push(SignalChunk(e.ts, FS_HZ, f"acc.{name}", [float(v)]))
+    mags = [sum(v * v for v in e.values) ** 0.5 for e in acc]
+    return found, max(mags) / statistics.median(mags), acc[-1].ts - acc[0].ts
+
+
 def default_files() -> list[Path]:
     names = ["eduroam_rest_2min_raw.jsonl", "eduroam_dropout_raw.jsonl", "earable_hr_60s.jsonl", "earable_stream_test.jsonl"]
     return [DATA / n for n in names if (DATA / n).exists()]
@@ -163,6 +184,9 @@ def main(argv: list[str] | None = None) -> None:
         for name, cfg in (("default", BrainConfig()), ("demo", BrainConfig.demo())):
             rs.append(evaluate(p, cfg, name))
     print(format_report(rs))
+    for p in files:
+        found, peak, secs = imu_falls(load_events(p))
+        print(f"{p.name}: IMU fall detections {len(found)} in {secs:.0f} s of accelerometer data, peak {peak:.2f} x median magnitude")
     for r in rs[::2]:
         if r.motions:
             print(f"{r.name}: motion_level median {statistics.median(r.motions):.3f}, max {max(r.motions):.3f}")

@@ -18,6 +18,9 @@ import logging
 import time
 from typing import Any, Callable, Optional
 
+from hub.messages import FallEvent
+
+from .fall import FallWatcher
 from .messages import EarableFeatures, SignalChunk
 from .pipeline import EarableProcessor
 
@@ -62,10 +65,14 @@ class PhoneEarable:
         stale_s: float = 3.0,
         retry_s: float = 2.0,
         client_factory: Callable[[str], Any] = _default_client,
+        publish_fall: Optional[Callable[[FallEvent], None]] = None,
     ) -> None:
         self.url, self.publish = url, publish
         self.period_s, self.stall_s, self.stale_s, self.retry_s = period_s, stall_s, stale_s, retry_s
         self.client_factory = client_factory
+        self.publish_fall = publish_fall  # FallEvent(source="imu") goes here (T-15); None: IMU falls are not reported
+        self.fall = FallWatcher()
+        self._last_acc: Optional[float] = None  # monotonic time of the last accelerometer sample
         self.proc = EarableProcessor()
         self.connected = False
         self.sessions = 0  # sessions that delivered data; > 1 means a reconnect worked
@@ -112,12 +119,23 @@ class PhoneEarable:
             else:
                 f = EarableFeatures(ts=now)  # no data: no heart rate, quality 0
             self.publish(f)
+            self._check_fall(now)
             if n % max(1, round(self.log_every_s / self.period_s)) == 0:  # enough to see why HR is missing
                 log.info("hr=%s quality=%.2f motion=%s ppg_rate=%.0f/s%s",
                          f"{f.hr_bpm:.0f}" if f.hr_bpm else "-", f.quality,
                          f"{f.motion_level:.2f}" if f.motion_level is not None else "-",
                          self._ppg_count / self.log_every_s, "" if fresh else " (no PPG data)")
                 self._ppg_count = 0
+
+    def _check_fall(self, now: float) -> None:
+        """T-15: impact then stillness in the accelerometer. Independent of PPG (the IMU can outlive it, T-02)."""
+        if self.publish_fall is None or self._last_acc is None or time.monotonic() - self._last_acc >= self.stale_s:
+            return
+        det = self.fall.check(self.proc)
+        if det is not None:
+            log.warning("IMU fall: %.1f g impact, then stillness (confidence %.2f)", det.peak_g, det.confidence)
+            # Stamped when it is recognised (about 3 s after the impact), so the hub's countdown starts now.
+            self.publish_fall(FallEvent(ts=now, confidence=det.confidence, source="imu"))
 
     async def _session(self) -> None:
         async with self.client_factory(self.url) as client:
@@ -135,6 +153,7 @@ class PhoneEarable:
                 return
             subs = [(await wearable.streams.sensor_values(sensor_id=sid), chans) for sid, chans in chosen.values()]
             self.proc = EarableProcessor()  # fresh pipeline per session
+            self.fall = FallWatcher()  # the device clock and the data before the gap are of no use
             self._session_ppg = time.monotonic()  # watchdog clock: last PPG sample of this session
             self._ppg_this_session = 0
             self.connected = True
@@ -156,11 +175,14 @@ class PhoneEarable:
 
     async def _pump(self, sub: Any, chans: list[str]) -> None:
         is_ppg = chans[0].startswith("ppg.")
+        is_acc = chans[0].startswith("acc.")
         async for ev in sub:
             data = ev.data
             ts, values = data["timestamp"] / 1e6, data["values"]  # device time in microseconds
             for ch, v in zip(chans, values):
                 self.proc.push(SignalChunk(ts, FS_HZ, ch, [float(v)]))
+            if is_acc:
+                self._last_acc = time.monotonic()
             if is_ppg:
                 now = time.monotonic()
                 if self._ppg_this_session == 0:

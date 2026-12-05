@@ -30,7 +30,7 @@ The firmware sends **no heart rate**. Everything below is computed from raw PPG 
 | HRV | RMSSD of successive intervals over 30 s, jumps over 200 ms dropped, only at rest | App: RMSSD |
 | Respiration | Baseline wander of the raw PPG, decimated to 10 Hz, spectral peak in 0.1 to 0.5 Hz, needs 30 s | New |
 | Quality 0..1 | Spectral concentration mapped to 0..1, times (1 - 0.7 x motion). Capped at 0.2 if beats are irregular | New |
-| Fall (T-15) | Impact over 2.5 g, then 2 s of stillness (`earable/fall.py`) | New |
+| Fall (T-15) | Impact over 2.5 g, then 2 s of stillness (`earable/fall.py`). `FallWatcher` runs it once per second on the last 8 s of raw accelerometer samples and the readers publish `FallEvent(source="imu")` (section 8) | New |
 
 Kalman filtering of HR (the app uses one) is not ported. The weighted history does the smoothing for now.
 
@@ -105,3 +105,19 @@ What it means:
 - **Not covered.** There is no recording with real stress or movement, so the 1.2 ratio and the 10 s hold are not validated on the positive side. The 60 s and 15 s recordings are too short for a default-config baseline. Next recordings (T-21): a walk, stairs, and a minute after exercise.
 
 Reproduce: `python -m earable.eval_rest` (about 2 s for all four files). Regression: `tests/test_earable_eval_rest.py` (a calm fixture and a 50 s slice of the 2 min recording must give no StressEvent).
+
+## 8. IMU fall detection in the live path (T-15)
+
+`FallWatcher` (`earable/fall.py`) takes the last 8 s of raw (not resampled) accelerometer samples from `EarableProcessor.acc_raw()` and runs `detect_impact_then_stillness` on them. `PhoneEarable` (given `publish_fall=bus.publish`, as `hub/app.py` does) and `ReplayEarable` call it once per second and publish `FallEvent(source="imu", confidence=...)`. Details:
+
+- **Delay.** The pattern includes 0.5 s of bounce and 2 s of stillness after the impact, so the event comes 2.5 to 3.5 s after the impact. It is stamped with the hub time at recognition, not with the impact time, so the brain's countdown starts when the event arrives.
+- **Confidence** is 0.6 for an impact at the 2.5 g threshold, rising to 0.9 at 5 g or more (the brain ignores below 0.5). It is a rough size measure, not a probability.
+- **One event per fall.** An impact within 5 s of the previous one is ignored. A gap in the stream (over 0.2 s between samples) cuts the window, so a dropout cannot pass as "stillness". A new session (reconnect) starts a new watcher.
+- **Independent of PPG.** It runs whenever accelerometer samples arrived in the last 3 s, also when PPG has stopped (that happened in T-02).
+- **Rate.** The IMU streams at 50 Hz and a real impact can be shorter than 20 ms, so the sensor may under-read the peak. The demo config could ask for `100.0 stream` (the IMU supports 25, 50, 100 Hz) if a staged fall is missed. Untested.
+
+Numbers on the recorded data (all at rest, `python -m earable.eval_rest`): 0 detections in 330 s of accelerometer data over the four recordings. The highest magnitude was 1.23 x the median (15 s run, while the earphone was being settled), 1.10 in the dropout run (earphone taken out and put back), 1.01 in the 2 min rest run. The threshold is 2.5, so there is a factor of about 2 of margin at rest.
+
+Tests (`tests/test_earable_fall.py`): a synthetic fall (free-fall dip, 4 g impact, bounce, stillness) injected into calm synthetic data and into the real rest fixture is found exactly once, 2.5 to 4 s after the impact; the same impact followed by 2 Hz walking, a dropout, slow sway and calm data give no event; `PhoneEarable` against the fake relay publishes the event and does not on calm data.
+
+Not tested: a real fall or a staged one with the earphone worn, walking, nodding, taking the earphone out and putting it down (an earphone dropped on a table and left still looks like a fall; the camera or the "I'm ok" button must settle that, the brain asks first for 20 s). Nobody has measured what a real fall does to the 50 Hz signal.

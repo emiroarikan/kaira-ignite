@@ -70,6 +70,18 @@ class EarableProcessor:
             return None
         return np.asarray(t), np.asarray(self._v[channel])
 
+    def acc_raw(self, window_s: float) -> tuple[np.ndarray, np.ndarray] | None:
+        """The last `window_s` seconds of raw accelerometer samples: (times (n,), values (n, 3)), or None.
+
+        Not resampled, for the fall detector (T-15). Needs x, y and z with the same sample times, which is how
+        the readers push them (one event gives all three axes)."""
+        s = [self._series(c) for c in ACC_CHANNELS]
+        if any(x is None for x in s) or len({len(x[0]) for x in s}) != 1:
+            return None
+        t = s[0][0]
+        keep = t >= t[-1] - window_s
+        return t[keep], np.column_stack([x[1][keep] for x in s])
+
     def _uniform(self, channel: str, t0: float, t1: float) -> np.ndarray | None:
         s = self._series(channel)
         if s is None:
