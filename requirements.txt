@@ -9,6 +9,8 @@ open-wearables>=0.2.1
 depthai>=3.13
 # opencv-python-headless: draws the person boxes on the /camera debug view (vision/oak.py); abi3 aarch64 wheel
 opencv-python-headless>=4.8
+# certifi: CA certificates for HTTPS (ElevenLabs, n8n); python.org Python on macOS has none. Pure Python
+certifi>=2024.2
 # python-dotenv: reads .env (AGENTS.md tech defaults); pure Python
 python-dotenv>=1.0
 # pytest: smoke tests

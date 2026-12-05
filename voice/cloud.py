@@ -3,7 +3,8 @@
     tts = CachedFallbackTTS(ElevenLabsTTS(), fallback=PiperTTS())
 
 - ElevenLabsTTS calls the ElevenLabs API (ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL) and gets raw
-  16-bit PCM back, wrapped as WAV. Standard library only (urllib), short timeout.
+  16-bit PCM back, wrapped as WAV. Standard library only, short timeout. The HTTPS connection is kept open
+  between sentences: on slow venue Wi-Fi setting it up costs 1-3 s, so only the first sentence pays it.
 - CachedFallbackTTS keeps every ElevenLabs result on disk (models/tts_cache/, gitignored), so a sentence said once
   is available offline next time; `scripts/prebake_voice.py` fills the cache with the fixed sentences before the
   demo. When the API fails or is slow it uses the on-device fallback (Piper, `say`, espeak) for that sentence.
@@ -11,22 +12,38 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import io
 import json
 import logging
 import os
+import ssl
+import threading
 import time
 import urllib.error
-import urllib.request
 import wave
 from pathlib import Path
 from typing import Optional
 
 log = logging.getLogger(__name__)
 
-API = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_{rate}"
+HOST = "api.elevenlabs.io"
+PATH = "/v1/text-to-speech/{voice}?output_format=pcm_{rate}"
+API = "https://" + HOST + PATH
 DEFAULT_VOICE = "21m00Tcm4TlvDq8ikWAM"   # "Rachel", a calm premade voice; set ELEVENLABS_VOICE_ID for another
 DEFAULT_MODEL = "eleven_flash_v2_5"      # the low-latency model
+
+
+def tls_context() -> ssl.SSLContext:
+    """HTTPS that also works with python.org Python on macOS, which trusts no certificates until its
+    'Install Certificates' step has run (CERTIFICATE_VERIFY_FAILED): use certifi's bundle when it is there."""
+    try:
+        import certifi
+    except ImportError:
+        return ssl.create_default_context()
+    return ssl.create_default_context(cafile=certifi.where())
+
+
 CACHE_DIR = Path(__file__).resolve().parent.parent / "models" / "tts_cache"
 
 
@@ -49,15 +66,41 @@ class ElevenLabsTTS:
         self.voice_id = voice_id or os.environ.get("ELEVENLABS_VOICE_ID") or DEFAULT_VOICE
         self.model = model or os.environ.get("ELEVENLABS_MODEL") or DEFAULT_MODEL
         self.rate, self.timeout_s = rate, timeout_s
+        self._local = threading.local()  # one kept-open connection per thread (warm-up and speaker run in parallel)
+
+    def _connection(self) -> tuple[http.client.HTTPSConnection, bool]:
+        conn = getattr(self._local, "conn", None)
+        if conn is not None:
+            return conn, False
+        conn = http.client.HTTPSConnection(HOST, timeout=self.timeout_s, context=tls_context())
+        self._local.conn = conn
+        return conn, True
+
+    def _drop_connection(self) -> None:
+        conn = getattr(self._local, "conn", None)
+        self._local.conn = None
+        if conn is not None:
+            conn.close()
 
     def synth(self, text: str) -> bytes:
         body = json.dumps({"text": text, "model_id": self.model,
                            "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "style": 0.2}}).encode()
-        req = urllib.request.Request(API.format(voice=self.voice_id, rate=self.rate), data=body, method="POST",
-                                     headers={"xi-api-key": self.api_key, "Content-Type": "application/json",
-                                              "Accept": "audio/pcm"})
-        with urllib.request.urlopen(req, timeout=self.timeout_s) as r:  # noqa: S310 - fixed https URL
-            pcm = r.read()
+        headers = {"xi-api-key": self.api_key, "Content-Type": "application/json", "Accept": "audio/pcm"}
+        path = PATH.format(voice=self.voice_id, rate=self.rate)
+        while True:
+            conn, fresh = self._connection()
+            try:
+                conn.request("POST", path, body=body, headers=headers)
+                r = conn.getresponse()
+                pcm = r.read()
+                break
+            except (http.client.HTTPException, OSError) as e:
+                self._drop_connection()
+                if fresh:  # a new connection failed: the network is down, let the fallback speak
+                    raise RuntimeError(f"ElevenLabs: {type(e).__name__}: {e}") from e
+                # the kept connection had gone stale (server closed it while idle): once more on a new one
+        if r.status >= 400:
+            raise RuntimeError(f"ElevenLabs HTTP {r.status}: {pcm[:200].decode(errors='replace')}")
         if len(pcm) < 200:
             raise RuntimeError(f"ElevenLabs returned {len(pcm)} bytes")
         return pcm_to_wav(pcm, self.rate)

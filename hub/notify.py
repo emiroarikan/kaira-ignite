@@ -97,8 +97,10 @@ class Notifier:
 async def _post_json(url: str, body: dict) -> bool:
     import aiohttp
 
+    from voice.cloud import tls_context  # certifi's CA bundle: python.org Python on a Mac has none
+
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=6)) as s:
-        async with s.post(url, json=body) as r:
+        async with s.post(url, json=body, ssl=tls_context()) as r:
             if r.status >= 400:
                 raise RuntimeError(f"HTTP {r.status}")
             return True
