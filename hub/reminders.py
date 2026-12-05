@@ -28,11 +28,13 @@ class Reminder:
     clock: Optional[tuple[int, int]] = None   # (hour, minute), once a day
     every_s: Optional[float] = None           # or every so many seconds
 
-    def spoken(self) -> str:
-        """'It's nine o'clock. Time for your morning tablets.' Interval reminders have no time prefix."""
+    def spoken(self, now: Optional[float] = None) -> str:
+        """'It's nine o'clock. Time for your morning tablets.' Interval reminders have no time prefix.
+        The time said is the real one when `now` is given (a held or demo-triggered reminder is not on the dot)."""
         if self.clock is None:
             return self.text
-        return f"It's {clock_words(*self.clock)}. {self.text}"
+        h, m = self.clock if now is None else (lambda t: (t.hour, t.minute))(datetime.fromtimestamp(now))
+        return f"It's {clock_words(h, m)}. {self.text}"
 
 
 def clock_words(hour: int, minute: int) -> str:

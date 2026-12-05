@@ -260,7 +260,7 @@ class Brain:
             r = self._reminders_due.pop(0)
             log.info("reminder: %s", r.text)
             self._reminder_text, self._reminder_until = r.text, now + c.reminder_s
-            out += self._say(now, r.spoken(), "happy")
+            out += self._say(now, r.spoken(now), "happy")
         return out + [self._ui(now)]
 
     # ---- earable: stress (T-05) ----
