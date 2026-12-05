@@ -15,7 +15,7 @@ from typing import Optional
 WAKE_WORDS = ("kaira", "kayra", "kaera", "keira", "kira", "kyra", "kiera", "cara", "kara", "kyrah", "kairah")
 
 _NOT_OK = r"\b(i'?m|i am) not (okay|ok|fine|alright|all right|good)\b"
-_NO_HELP = r"\b(don'?t|do not|no) need (any )?help\b|\bno help\b"
+_NO_HELP = r"\b(don'?t|do not|no) need (any )?help\b|\bno help\b(?! me\b)"  # "no, help me!" is a call for help
 _CALL = r"\b(call|phone|ring) (for help|someone|somebody|an ambulance|the ambulance|my \w+|help)\b|\bemergency\b|\bambulance\b"
 _HELP = r"\bhelp\b|\bi('?ve| have)? fall(en)?\b|\bi fell\b|\bi can'?t get up\b|\bi'?m hurt\b|\bit hurts\b|\bi'?m in pain\b"
 _OK = (r"\b(i'?m|i am|i feel) (okay|ok|fine|alright|all right|good|better)\b|\bcancel\b|\bnever ?mind\b"
@@ -24,6 +24,7 @@ _OK = (r"\b(i'?m|i am|i feel) (okay|ok|fine|alright|all right|good|better)\b|\bc
 _STOP = (r"^(please )?(stop|shush|hush|quiet|silence)\b|\b(stop (it|talking|speaking|now|please)|be quiet|quiet please"
          r"|shut up|that'?s enough|enough now|okay stop|ok stop)\b")
 _YES = r"^(yes|yeah|yep|please|yes please|do it|go ahead)\b"
+_NO_OKAY = r"^(no|nope)\b.*\b(i'?m|i am) (okay|ok|fine|alright|all right|good)\b"  # "no, I'm fine": okay wins over "no"
 _NO = r"^(no|nope|no no|not now|not yet|later|maybe later|in a minute)\b"
 # A bare "okay" / "done" / "sure": agreement when the station asked something, otherwise a plain acknowledgement
 _AGREE = r"^(ok|okay|alright|all right|sure|fine|done|got it|i did|i have|i've done it|already|of course)$"
@@ -94,6 +95,8 @@ def parse(text: str) -> Intent:
         return it("stop")
     if re.search(_YES, t):
         return it("yes")
+    if re.search(_NO_OKAY, t):
+        return it("im_ok")
     if re.search(_NO, t):
         return it("no")
     if re.search(_OK, t):

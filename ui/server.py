@@ -10,7 +10,6 @@ import asyncio
 import json
 import logging
 import time
-from collections import deque
 from pathlib import Path
 from typing import Awaitable, Callable, Optional
 
@@ -47,8 +46,6 @@ class UiServer:
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
                             "countdown_s": None, "expression": None, "gaze_x": None, "scene": None,
                             "pointer": None}
-        self.hr_history: deque[float] = deque(maxlen=90)   # for the sparkline
-        self.events: deque[dict] = deque(maxlen=5)         # one entry per mode change
         self._clients: set[web.WebSocketResponse] = set()
         self.app = web.Application()
         self.app.add_routes([
@@ -96,10 +93,6 @@ class UiServer:
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}")
-        if mode != self.state["mode"]:
-            self.events.append({"ts": time.time(), "label": EVENT_LABELS[mode]})
-        if hr_bpm is not None:
-            self.hr_history.append(hr_bpm)
         self.state = {"ts": time.time(), "mode": mode, "message": message, "hr_bpm": hr_bpm,
                       "countdown_s": countdown_s, "expression": expression, "gaze_x": gaze_x,
                       "scene": scene, "pointer": pointer}
@@ -122,10 +115,7 @@ class UiServer:
         await self._send(json.dumps({"type": "listening", "on": on}))
 
     def _payload(self) -> str:
-        return json.dumps({
-            "type": "state", "debug": self.debug, **self.state,
-            "hr_history": list(self.hr_history), "events": list(self.events),
-        })
+        return json.dumps({"type": "state", "debug": self.debug, **self.state})
 
     async def _broadcast(self) -> None:
         await self._send(self._payload())
@@ -173,18 +163,7 @@ class UiServer:
             await self.push_state(mode, MESSAGES[mode], self.state.get("hr_bpm"), countdown)
 
 
-EVENT_LABELS = {
-    "ok": "Doing well",
-    "stress": "Stress",
-    "breathing": "Breathing exercise",
-    "fall_alert": "Fall detected",
-    "calling": "Calling for help",
-    "guiding": "Guiding back",
-    "describe": "Looking around",
-    "find": "Finding something",
-}
-
-# Standalone `python -m ui --mock` only; under the hub the words come from hub/brain.py.
+# The line shown for each mode (hub/brain.py uses it too).
 MESSAGES = {
     "ok": "I'm right here with you",
     "stress": "Let's take a slow breath together",

@@ -49,7 +49,7 @@ async def test_unknown_mode_is_rejected(setup):
         await server.push_state("panic", "x")
 
 
-async def test_call_action_and_event_history(setup):
+async def test_call_action(setup):
     server, client, actions = setup
     async with client.ws_connect("/ws") as ws:
         await ws.receive()
@@ -58,8 +58,7 @@ async def test_call_action_and_event_history(setup):
         assert msg["countdown_s"] == 20
         await server.push_state("calling", "Calling for help", 92)
         msg = json.loads((await ws.receive()).data)
-        assert [e["label"] for e in msg["events"]] == ["Fall detected", "Calling for help"]
-        assert msg["hr_history"] == [90, 92]
+        assert msg["mode"] == "calling"
         await ws.send_str(json.dumps({"type": "action", "action": "call"}))
         await ws.close()
     assert [a["action"] for a in actions] == ["call"]

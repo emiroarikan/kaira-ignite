@@ -62,7 +62,8 @@ class Notifier:
                     return True
             except Exception as e:  # noqa: BLE001 - keep trying, never crash the station over a message
                 log.warning("alert attempt %d failed: %s", attempt + 1, e)
-            await asyncio.sleep(1 + 2 * attempt)
+            if attempt < self.retries - 1:  # no wait after the last try: the screen should say so at once
+                await asyncio.sleep(1 + 2 * attempt)
         log.error("alert could not be sent after %d attempts", self.retries)
         return False
 

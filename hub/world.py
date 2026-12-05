@@ -105,7 +105,7 @@ class WorldModel:
                     if d is not None:
                         pairs.append((d, i, t))
             used_d, used_t = set(), set()
-            for d, i, t in sorted(pairs, key=lambda p: p[0]):
+            for _, i, t in sorted(pairs, key=lambda p: p[0]):
                 if i in used_d or t.id in used_t:
                     continue
                 used_d.add(i)

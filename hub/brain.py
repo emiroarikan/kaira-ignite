@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from typing import Optional
 
 from earable.messages import EarableFeatures
+from ui.server import MESSAGES  # the line on the screen for each mode
 
 from . import guide
 from .reminders import Reminder, ReminderSchedule
@@ -29,17 +30,6 @@ from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, L
                        SceneSnapshot, SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
 
 log = logging.getLogger(__name__)
-
-MESSAGES = {
-    "ok": "I'm right here with you",
-    "stress": "Let's take a slow breath together",
-    "breathing": "Breathe with me",
-    "fall_alert": "Are you alright?",
-    "calling": "I'm getting someone to help you",
-    "guiding": "Come back to me, I'm over here",
-    "describe": "Let me look around",
-    "find": "Let me think where it was",
-}
 
 # The face when nothing special is going on in a mode; a short-lived expression can override it.
 EXPRESSIONS = {
@@ -135,10 +125,6 @@ def age_words(age_s: float) -> str:
     return f"{_number(max(2, round(age_s / 60)))} minutes ago"
 
 
-def _dist(d: Optional[float]) -> float:
-    return math.inf if d is None else d
-
-
 @dataclass
 class BrainConfig:
     heading_anchor_s: float = 600.0  # an earphone heading aligned to the room is trusted this long (gyro drift)
@@ -179,8 +165,6 @@ class BrainConfig:
     llm: bool = False                # a language model rewords describe answers and answers small talk (hub/llm.py)
     scene_max_objects: int = 10      # on the screen's map
     scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
-    near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
-    near_dd: float = 0.6
     hfov_deg: float = guide.HFOV_DEG  # OAK-D Lite colour camera, for the metric position of things
     step_m: float = guide.STEP_M      # "one small step"
     guide_every_s: float = 4.0        # find: how often the person gets a short update while they walk
@@ -287,7 +271,7 @@ class Brain:
                 out += self._guide_tick(now)
             # the map follows the room (and the person) even between camera snapshots
             self._scene_ui = self._map(now)
-            if self.mode in ("describe", "find") and now - self._mode_since >= (
+            if now - self._mode_since >= (
                     c.describe_s if self.mode == "describe" else c.guide_max_s if self._guide else c.find_s):
                 self._enter_quietly("ok", now)
         elif self.mode == "fall_alert" and self._deadline is not None:
@@ -402,12 +386,14 @@ class Brain:
             return self._hush(now)
         if k in ("yes", "no", "okay") and self.mode == "ok" and self._asked is not None and now <= self._listen_until:
             return self._answered(now, yes=k != "no")
+        if k == "no" and alert:
+            return []  # "no" to "are you alright?" is not "I'm okay": the countdown carries on
         if k in ("no", "im_ok"):
             if self.mode != "ok":
                 return self._act(UiAction(ts=now, action="im_ok"))
             return self._say(now, "Good. I'm glad to hear it.", "happy") if k == "im_ok" else []
         if alert:
-            return []  # during an alert only help, yes, no and "I'm okay" count
+            return []  # during an alert only help, yes and "I'm okay" count
         if k == "thanks":
             if self.mode in ("describe", "find"):
                 return self._act(UiAction(ts=now, action="im_ok"))
@@ -493,10 +479,10 @@ class Brain:
         (quietly); during a fall alert or a call it means "I'm okay", as before."""
         if self.mode in ("fall_alert", "calling"):
             return self._act(UiAction(ts=now, action="im_ok"))
-        if self.mode == "breathing":
+        if self.mode in ("stress", "breathing"):
             self._relax_until = None
             self._cooldown_until = now + self.cfg.cooldown_s
-        if self.mode in ("describe", "find", "breathing"):
+        if self.mode in ("describe", "find", "stress", "breathing"):
             self._enter_quietly("ok", now)
         self._listen_until = 0.0  # the conversation is over: back to the wake word
         self._expr_until = 0.0
@@ -877,6 +863,9 @@ class Brain:
     def _enter(self, mode: str, now: float, say: str, urgent: bool = False, expr: Optional[str] = None,
                answer: Optional[str] = None, scene: Optional[list] = None, pointer: Optional[dict] = None) -> list:
         log.info("mode %s -> %s", self.mode, mode)
+        if self._reminder_text is not None and self._asked is not None and self._asked[0] == "reminder":
+            # cut off before the person answered (a fall, stress, a new question): it comes back later
+            self._snoozed.append((now + self.cfg.reminder_snooze_s, replace(self._asked[1], clock=None)))
         self.mode, self._mode_since = mode, now
         self._answer, self._scene_ui, self._pointer_ui = answer, scene, pointer
         self._guide = None
