@@ -84,6 +84,8 @@ ANGLED_ADAPTERS = True
 LEFT_GAP, RIGHT_GAP = (22.0, 22.0) if ANGLED_ADAPTERS else (70.0, 3.0)
 CHIN = 28.0                       # inside floor to the screen's bottom edge (air holes go here)
 TILT = 10.0                       # the whole station leans back this much
+HEX = 14.0                        # hexagon vent holes: across the flats
+HEX_PITCH = 17.0                  # centre to centre (3 mm bars)
 R_FRONT = 26.0                    # corner radius seen from the front
 EDGE = 7.0                        # rounding of the face's rim
 
@@ -108,6 +110,25 @@ B = Matrix.Translation((0, 0, -1.0)) @ Matrix.Rotation(-T, 4, "X")  # 1 mm under
 def world_y(y_b, z):
     """World y where the body plane y = y_b crosses world height z."""
     return y_b / math.cos(T) + z * math.tan(T)
+
+
+def hex_vents(multi, plane, u0, u1, v0, v1, depth, keep=lambda u, v: True):
+    """Honeycomb of hexagonal holes. plane(u, v) gives the body-frame matrix of one hole: its local z is the
+    hole's axis and local x points to a corner. Rows run along v; corners point along u (for a wall that prints
+    standing up, make u the print direction: a pointed top needs no support)."""
+    r = HEX / math.sqrt(3)                      # corner radius of the hexagon
+    du = HEX_PITCH * math.sqrt(3) / 2
+    n = 0
+    for i in range(int((u1 - u0 - 2 * r) // du) + 1):
+        u = u0 + r + i * du
+        off = HEX_PITCH / 2 if i % 2 else 0.0
+        for j in range(int((v1 - v0 - HEX - off) // HEX_PITCH) + 1):
+            v = v0 + HEX / 2 + off + j * HEX_PITCH
+            if keep(u, v):
+                bmesh.ops.create_cone(multi.bm, cap_ends=True, segments=6, radius1=r, radius2=r, depth=depth,
+                                      matrix=B @ plane(u, v))
+                n += 1
+    return n
 
 
 def body_slab(w, h, y0, y1, r, z0, r_front=0.0, r_back=0.0):
@@ -206,9 +227,6 @@ def build():
     # a column of holes in a wide left strip (straight plugs only): air in, and it balances the face
     for k in range(6 if LEFT_GAP - RIGHT_GAP > 15 else 0):
         cut.cyl(2.2, 3 * w, (-IN_W / 2 + LEFT_GAP / 2, w / 2, SCREEN_Z0 + 22 + k * 14), rot=(90, 0, 0), seg=16, matrix=B)
-    for sx in (-1, 1):  # the side walls stay vertical when the body leans, so these are placed in world space
-        for k in range(3):
-            cut.box((3 * w, JET_Y * 0.6, 4), (sx * (BODY_W / 2 - w / 2), (jet_y0 + jet_y1) / 2, w + 9 + 8 * k))
     for i in range(-6, 7):
         cut.box((4, D - OAK_D - 24, 3 * w), (i * 11, (OAK_D + D) / 2 + 2, BODY_H - w / 2), matrix=B)
     # 2.6 mm pilot holes, 12 mm deep: an M3 screw cuts its own thread in PLA (no heat inserts needed)
@@ -217,6 +235,15 @@ def build():
     # everything under the desk
     cut.box((BODY_W + 50, D * 3, 100), (0, D, -50))
     boolean(shell, cut.obj("shell_cut"))
+    # hexagon vents in both side walls: corners point back (+y), which is up when the shell prints face down
+    side_rot = Matrix(((0, 0, 1, 0), (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 0, 1)))  # local z -> x, local x -> y
+    boss_lo = bosses[0][1]
+    hx = Multi()
+    for sx in (-1, 1):
+        hex_vents(hx, lambda u, v, sx=sx: Matrix.Translation((sx * (BODY_W / 2 - w / 2), u, v)) @ side_rot,
+                  EDGE + 8, D - 12, R_FRONT + 4, BODY_H - R_FRONT - 4, 3 * w,
+                  keep=lambda u, v: not (u > D - 36 and abs(v - boss_lo) < 12))  # clear of the cover's bosses
+    boolean(shell, hx.obj("side_hex"))
 
     # ======== cover: plate in the back opening
     cv = Multi()
@@ -231,12 +258,28 @@ def build():
     cc = Multi()
     for bx, bz in bosses:
         cc.cyl(1.7, 10, (bx, D - w / 2, bz), rot=(90, 0, 0), seg=16, matrix=B)
-    for i in range(-5, 6):  # vents in the upper half
-        cc.box((4, 3 * w, 44), (i * 12, D - w / 2, BODY_H * 0.66), matrix=B)
     # cable notch at the bottom left, behind the cable bay: 19 V power (and a keyboard while developing)
     cc.box((50, D * 3, 22 + 100), (-IN_W / 2 + 8 + 25, D, w + 22 - 61))
     cc.box((BODY_W + 50, D * 3, 100), (0, D, w + FIT - 50))  # clear of the floor
     boolean(cover, cc.obj("cover_cut"))
+    # hexagon vents over the cover, clear of its edge, the screw holes, the posts and the cable notch
+    post_pts = [(SX + sx * 70, SCREEN_Z0 + SCREEN_H - 20) for sx in (-1, 1)]
+    hw, hz0, hz1 = IN_W / 2 - FIT - 6, w + FIT + 32, BODY_H - w - FIT - 6
+    rr = R_FRONT - w - FIT + 6                  # stay inside the rounded corners
+
+    def cover_keep(x, z):
+        cx = min(max(x, -hw + rr), hw - rr)
+        cz = min(max(z, hz0 + rr - 26), hz1 - rr)
+        if math.hypot(x - cx, z - cz) > rr - 6:
+            return False
+        if any(math.hypot(x - bx, z - bz) < 10 for bx, bz in bosses + post_pts):
+            return False
+        return not (x < -IN_W / 2 + 64 and z < 58)  # the cable notch
+
+    hc = Multi()
+    hex_vents(hc, lambda u, v: Matrix.Translation((v, D - w / 2, u)) @ Matrix.Rotation(math.radians(90), 4, "X"),
+              hz0, hz1, -hw, hw, 3 * w, keep=lambda u, v: cover_keep(v, u))
+    boolean(cover, hc.obj("cover_hex"))
 
     # ======== bought parts (not printed): fit check and renders
     refs = {}
