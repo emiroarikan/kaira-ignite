@@ -66,6 +66,25 @@ class HeadOrientation:
 
 
 @dataclass
+class LlmRequest:
+    ts: float
+    ref: int                # the reply carries it back; only the newest request is answered
+    kind: str               # "describe" (reword the template answer) | "chat" (speech the rules do not understand)
+    text: str               # describe: the template answer (the facts); chat: what the person said
+    fallback: str           # said instead when the model is off, slow or fails
+    context: str = ""       # chat: time, the person's name, what is in view
+
+
+@dataclass
+class LlmReply:
+    ts: float
+    ref: int
+    kind: str
+    text: str               # the model's words, or the fallback
+    from_model: bool = False
+
+
+@dataclass
 class EarableButton:
     ts: float               # the earphone's button was pressed (one event per press; earable/phone_ws.py)
 

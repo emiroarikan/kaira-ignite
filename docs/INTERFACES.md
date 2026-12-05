@@ -81,6 +81,27 @@ class HeadOrientation:
     still: bool = True    # not turning right now
     mag_ok: bool = False  # compass correction active
 
+# hub -> llm -> hub: the scoped language model (hub/llm.py, D-018, LLM_BACKEND=templates|claude|mock). Only two
+# kinds: "describe" rewords the template answer about the room (the facts stay), "chat" answers speech the rules do not
+# understand. Never help, fall, call, find, reminders or numbers. The reply is the model's words, or `fallback` when the
+# model is off, slower than LLM_TIMEOUT_S (1.5 s) or fails. Only the newest request is said; "stop" or a mode change drops it.
+@dataclass
+class LlmRequest:
+    ts: float
+    ref: int              # comes back in the reply
+    kind: str             # "describe" | "chat"
+    text: str             # describe: the template answer; chat: what the person said
+    fallback: str         # said instead when there is no model answer in time
+    context: str = ""     # chat: time, the person's name, what is in view
+
+@dataclass
+class LlmReply:
+    ts: float
+    ref: int
+    kind: str
+    text: str             # the model's words or the fallback
+    from_model: bool = False
+
 # earable -> hub: the earphone's button was pressed (through the phone relay's `button_events`). The hub: "I'm okay"
 # during a fall alert (not during a call), closes an open answer or breathing, "done" to a reminder, otherwise
 # "Yes? I'm listening." (a reply needs no wake word then). Mock: debug key b.
