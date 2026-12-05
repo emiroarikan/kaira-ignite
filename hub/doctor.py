@@ -154,6 +154,15 @@ def check_audio() -> None:
             report("FAIL", "speaker", detail + ". Plug the USB audio adapter / speaker in")
             return
     report("ok", "speaker", detail + f" (not played; test: python -m voice 'Hello' -o /tmp/h.wav && {players[0]} /tmp/h.wav)")
+    out = os.environ.get("AUDIO_OUTPUT", "speaker").lower()
+    if out in ("earphone", "both"):
+        url = os.environ.get("EARABLE_WS_URL", "")
+        ok = bool(url) and "<" not in url and "PHONE-IP" not in url
+        report("ok" if ok else "warn", "speech output",
+               f"AUDIO_OUTPUT={out}: the phone app plays it; set the phone's media audio to the earphone (Bluetooth), "
+               "else it comes out of the phone" + ("" if ok else ". Needs EARABLE_WS_URL or --phone"))
+    elif out != "speaker":
+        report("FAIL", "speech output", f"AUDIO_OUTPUT={out!r}: use speaker, earphone or both")
 
 
 def check_microphone() -> None:

@@ -1,5 +1,6 @@
 """D-009 / T-16: speech in the earphone through the phone relay, with the station speaker as the fallback."""
 import asyncio
+import contextlib
 import io
 import wave
 
@@ -24,11 +25,12 @@ class FakeRelay:
         if self.fail:
             raise RuntimeError("relay said no")
         self.calls.append(("store", sound_id, len(audio_bytes)))
-        return {"ok": True}
+        self.kw = kw
+        return {"stored": True}
 
     async def play_sound(self, sound_id, **kw):
         self.calls.append(("play", sound_id))
-        return {"ok": True}
+        return {"playing": True}
 
 
 class FakeSpeaker:
@@ -89,3 +91,36 @@ async def test_both_plays_on_the_earphone_and_the_speaker():
     relay.fail = True  # earphone fails in "both": the speaker still plays it once, not twice
     await EarphonePlayer(lambda: FakeRelay(fail=True), fallback=spk, both=True, sleep=no_sleep).play(wav(tone=3))
     assert len(spk.played) == 2
+
+
+async def test_store_tells_the_app_the_wav_format():
+    relay = FakeRelay()
+    await EarphonePlayer(lambda: relay, sleep=no_sleep).play(wav(rate=22050))
+    # without a codec the app saves the bytes as a .bin file (audio_playback_config.dart)
+    assert relay.kw == {"codec": "pcm16wav", "sample_rate": 22050, "num_channels": 1}
+
+
+async def test_a_forgotten_sound_is_uploaded_again():
+    class Forgetful(FakeRelay):
+        async def play_sound(self, sound_id, **kw):
+            if sum(1 for c in self.calls if c[0] == "store") < 2:
+                self.calls.append(("play?", sound_id))
+                raise RuntimeError("Bad state: Unknown sound_id: " + sound_id)
+            return await super().play_sound(sound_id, **kw)
+
+    relay, spk = Forgetful(), FakeSpeaker()
+    await EarphonePlayer(lambda: relay, fallback=spk, sleep=no_sleep).play(wav())
+    assert [c[0] for c in relay.calls] == ["store", "play?", "store", "play"] and spk.played == []
+
+
+async def test_an_interrupted_sentence_is_stopped_on_the_phone_before_the_next_one():
+    relay = FakeRelay()
+    p = EarphonePlayer(lambda: relay)  # real sleep: the sentence lasts 2 s
+    task = asyncio.ensure_future(p.play(wav(2.0)))
+    await asyncio.sleep(0.05)
+    task.cancel()  # an urgent sentence interrupts
+    with contextlib.suppress(asyncio.CancelledError):
+        await task
+    await p.play(wav(0.01, tone=9))  # the urgent sentence
+    ids = [c[1] for c in relay.calls if c[0] == "play"]
+    assert ids[1] == "kaira_silence" and ids[2] not in (ids[0], "kaira_silence")  # stop first, then the new one

@@ -88,6 +88,8 @@ def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "sp
             from voice.earphone import EarphonePlayer
 
             player = EarphonePlayer(lambda: earable.client, fallback=player, both=audio_out == "both")
+            log.info("speech goes to the phone app, which plays it on the phone's media output: route that to the "
+                     "earphone (Bluetooth), otherwise it comes out of the phone (station speaker if the relay fails)")
         else:
             log.warning("speech in the earphone needs the real earphone (--phone); using the station speaker")
     log.info("voice: %s (%s) through %s", backend, type(tts).__name__, player.kind)
