@@ -11,6 +11,7 @@ one table: word accuracy, intents understood, seconds per sentence.
     python scripts/bench_stt.py --wav-dir data/bench       # 01.wav, 02.wav ... in the order of PHRASES (also from --record)
     python scripts/bench_stt.py --models tiny.en,base.en,small.en,distil-small.en
 
+With STT_DEVICE=cuda in the environment the models run on the GPU if CTranslate2 has CUDA (docs/gpu-speech.md).
 Run it ON THE JETSON with --wav-dir to get the numbers that matter (the Mac's CPU is much faster). Models are cached
 in models/whisper/ (gitignored); the first run of each downloads it (internet).
 """

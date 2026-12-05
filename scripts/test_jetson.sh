@@ -6,6 +6,7 @@
 #   scripts/test_jetson.sh --check --phone ws://192.168.43.1:8765/ws   # checks only, starts nothing
 #   scripts/test_jetson.sh --mock                                       # rehearsal with fake parts
 #   scripts/test_jetson.sh --sync-only                                  # only update the code on the Jetson, start nothing
+#   scripts/test_jetson.sh --probe                                      # update the code, report what the Jetson's GPU can do
 #   scripts/test_jetson.sh --phone-mic ...                              # use the phone's microphone (sets MIC_BACKEND=phone)
 #   scripts/test_jetson.sh --no-whisper ...                             # do not set up speech recognition
 #   scripts/test_jetson.sh --host emirhan@10.1.2.3 --check       # skip the search, use this address
@@ -16,13 +17,14 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 USER_J="${JETSON_USER:-emirhan}"; DIR="${JETSON_DIR:-kaira-ignite}"; CACHE="$HOME/.kaira-jetson"
-TARGET=""; ARGS=(); NOWHISPER=0; PHONEMIC=0; SYNCONLY=0
+TARGET=""; ARGS=(); NOWHISPER=0; PHONEMIC=0; SYNCONLY=0; PROBE=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host) TARGET="$2"; shift 2 ;;
     --no-whisper) NOWHISPER=1; shift ;;
     --phone-mic) PHONEMIC=1; shift ;;
     --sync-only) SYNCONLY=1; shift ;;
+    --probe) PROBE=1; SYNCONLY=1; shift ;;
     -h|--help) sed -n 2,11p "$0"; exit 0 ;;
     *) ARGS+=("$1"); shift ;;
   esac
@@ -108,6 +110,11 @@ else
   fi
 fi
 
+if [[ "$PROBE" == 1 ]]; then
+  echo "== 5. Jetson: what can the GPU do?"
+  "${SSH[@]}" -t "$TARGET" "cd ~/$DIR && .venv/bin/python scripts/jetson_gpu_probe.py"
+  exit 0
+fi
 if [[ "$SYNCONLY" == 1 ]]; then
   echo "== done: the Jetson has the code of $(git rev-parse --short HEAD) (restart the station to see UI changes: scripts/test_jetson.sh ...)"
   exit 0
