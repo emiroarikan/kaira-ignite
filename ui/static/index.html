@@ -692,7 +692,7 @@ function drawFinder(p) {
     t.innerHTML = `${lastFindTarget ? nice(lastFindTarget) + " · not" : "Not"} seen yet<small>I'll keep looking</small>`;
     return;
   }
-  // Guided: point from where the person stands (they face the screen: up = towards the station).
+  // Guided: point from where the person stands (up = the way they face: the station, or the earphone's heading).
   // Otherwise: point by the object's side as seen from the station.
   const rel = p.right_m != null && p.forward_m != null;
   const deg = rel ? Math.atan2(p.right_m, p.forward_m) * 180 / Math.PI : Math.max(-1, Math.min(1, p.x || 0)) * 80;
@@ -702,7 +702,7 @@ function drawFinder(p) {
   if (dist != null) parts.push(`about ${dist < 10 ? dist.toFixed(1).replace(/\.0$/, "") : Math.round(dist)} m${rel ? " from you" : ""}`);
   if (p.age_s != null) parts.push(ago(p.age_s));
   t.textContent = parts.join(" · ");
-  if (p.guiding) { const h = document.createElement("small"); h.className = "hint"; h.textContent = "Up means towards the screen"; t.appendChild(h); }
+  if (p.guiding) { const h = document.createElement("small"); h.className = "hint"; h.textContent = p.aligned ? "Up means the way you are facing" : "Up means towards the screen"; t.appendChild(h); }
 }
 
 /* ---------- "Find my..." overlay ---------- */

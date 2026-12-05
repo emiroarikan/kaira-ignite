@@ -550,9 +550,10 @@ class Brain:
         rel = self._person_relative(now, mem)
         if rel is not None:
             right, forward = rel
-            text = self._guided_text(name, right, forward, age)
+            text = self._guided_text(now, name, right, forward, age)
             pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1),
-                       "right_m": round(right, 2), "forward_m": round(forward, 2), "guiding": True}
+                       "right_m": round(right, 2), "forward_m": round(forward, 2), "guiding": True,
+                       "aligned": self.heading_aligned(now)}
             out = self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
             if guide.total_m(right, forward) >= self.cfg.guide_near_m:  # next to it already: nothing to guide
                 self._guide = {"label": label, "name": name, "mem": mem, "say_ts": now, "total": guide.total_m(right, forward),
@@ -589,11 +590,16 @@ class Brain:
         self._anchor = (math.atan2(-pl, -pd), h[1], now)
         log.info("head direction aligned to the room (yaw %.0f deg)", h[1])
 
+    def heading_aligned(self, now: float) -> bool:
+        """True while the facing direction comes from the earphone (aligned recently, fresh head data)."""
+        a, h = self._anchor, self._head
+        return bool(a and h and now - a[2] <= self.cfg.heading_anchor_s and now - h[0] <= 2.0)
+
     def facing(self, now: float, pl: float, pd: float) -> float:
         """Facing angle in the camera's top view (0 = away from the station, clockwise). Without an aligned earphone
         heading: towards the station, which is how people stand when they talk to it."""
         a, h = self._anchor, self._head
-        if a and h and now - a[2] <= self.cfg.heading_anchor_s and now - h[0] <= 2.0:
+        if self.heading_aligned(now):
             return a[0] - math.radians(h[1] - a[1])  # yaw + = turned left = counter-clockwise from above
         return math.atan2(-pl, -pd)
 
@@ -615,14 +621,18 @@ class Brain:
         _, x, d = self._person  # type: ignore[misc]
         return guide.lateral_m(x, d, self.cfg.hfov_deg), d
 
-    def _guided_text(self, name: str, right: float, forward: float, age: float) -> str:
+    def _guided_text(self, now: float, name: str, right: float, forward: float, age: float) -> str:
         if guide.total_m(right, forward) < self.cfg.guide_near_m:
             text = f"Your {name} is right next to you, you should be able to reach it."
         else:
-            text = f"Your {name} is {guide.steps_words(right, forward, self.cfg.step_m)}."
+            text = f"Your {name} is {self._steps(now, right, forward)}."
         if age >= 20:
             text += f" I last saw it {age_words(age)}."
         return text
+
+    def _steps(self, now: float, right: float, forward: float) -> str:
+        """Step directions; 'towards me' only while the person is taken to face the station."""
+        return guide.steps_words(right, forward, self.cfg.step_m, facing_station=not self.heading_aligned(now))
 
     def _guide_tick(self, now: float) -> list:
         g, c = self._guide, self.cfg
@@ -639,7 +649,7 @@ class Brain:
         total = guide.total_m(right, forward)
         if self._pointer_ui:
             self._pointer_ui = {**self._pointer_ui, "right_m": round(right, 2), "forward_m": round(forward, 2),
-                                "guiding": total >= c.guide_near_m}
+                                "guiding": total >= c.guide_near_m, "aligned": self.heading_aligned(now)}
         if total < c.guide_near_m:
             self._guide = None
             self._mode_since = now  # keep the happy ending on screen for a while
@@ -652,11 +662,11 @@ class Brain:
         if math.hypot(lat - g["pos"][0], d - g["pos"][1]) < c.guide_moved_m:
             return []
         if total > g["total"] + 0.15:
-            text, expr = f"Let me help again. It's {guide.steps_words(right, forward, c.step_m)}.", "listening"
+            text, expr = f"Let me help again. It's {self._steps(now, right, forward)}.", "listening"
         elif total < 1.2:
             text, expr = "You're getting close.", "happy"
         else:
-            text, expr = guide.nudge_words(right, forward) + ".", "listening"
+            text, expr = guide.nudge_words(right, forward, not self.heading_aligned(now)) + ".", "listening"
         g.update(say_ts=now, total=total, pos=(lat, d))
         self._answer = text
         return self._say(now, text, expr)

@@ -29,8 +29,16 @@ def _n(n: int) -> str:
     return _NUMBERS[n] if n < len(_NUMBERS) else str(n)
 
 
-def steps_words(right_m: float, forward_m: float, step_m: float = STEP_M) -> str:
-    """'about two small steps to your right and one step towards me', 'just to your left', 'right in front of you'."""
+def _ahead(forward_m: float, facing_station: bool) -> str:
+    """The forward/back part. Forward is the way the person faces: the station unless the earphone says otherwise."""
+    if facing_station:
+        return "towards me" if forward_m > 0 else "back, away from me"
+    return "ahead" if forward_m > 0 else "back"
+
+
+def steps_words(right_m: float, forward_m: float, step_m: float = STEP_M, facing_station: bool = True) -> str:
+    """'about two small steps to your right and one step towards me', 'just to your left', 'right in front of you'.
+    facing_station False (the earphone says they turned away): 'one step ahead' / 'one step back'."""
     ls, fs = round(abs(right_m) / step_m), round(abs(forward_m) / step_m)
     side = "right" if right_m >= 0 else "left"
     if ls == 0 and fs == 0:  # between 0.5 m and about one step
@@ -45,7 +53,7 @@ def steps_words(right_m: float, forward_m: float, step_m: float = STEP_M) -> str
     if ls:
         parts.append(f"{_n(ls)} small step{'s' if ls > 1 else ''} to your {side}")
     if fs:
-        parts.append(f"{_n(fs)} step{'s' if fs > 1 else ''} " + ("towards me" if forward_m > 0 else "back, away from me"))
+        parts.append(f"{_n(fs)} step{'s' if fs > 1 else ''} " + _ahead(forward_m, facing_station))
     return "about " + " and ".join(parts)
 
 
@@ -53,11 +61,13 @@ def total_m(right_m: float, forward_m: float) -> float:
     return math.hypot(right_m, forward_m)
 
 
-def nudge_words(right_m: float, forward_m: float) -> str:
+def nudge_words(right_m: float, forward_m: float, facing_station: bool = True) -> str:
     """A short hint for the biggest remaining component: 'A little more to your right'."""
     if abs(right_m) >= abs(forward_m):
         return f"A little more to your {'right' if right_m >= 0 else 'left'}"
-    return "A little further towards me" if forward_m > 0 else "A little back, away from me"
+    if facing_station:
+        return "A little further towards me" if forward_m > 0 else "A little back, away from me"
+    return "A little further ahead" if forward_m > 0 else "A little back"
 
 
 def around_words(right_m: float, forward_m: float, step_m: float = STEP_M) -> str:

@@ -165,7 +165,8 @@ class UiState:
     pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s", "right_m", "forward_m",
                                         # "guiding"} where it was last seen, screen coordinates; None: never seen.
                                         # right_m / forward_m: where it is from where the PERSON stands (metres,
-                                        # right of the person / towards the station); None when the person was not
+                                        # right of the person / the way they face: towards the station, or where the
+                                        # earphone says when "aligned" is True); None when the person was not
                                         # in view with a distance. guiding: the hub is walking the person to it
                                         # and sends fresh right_m / forward_m every second
 ```

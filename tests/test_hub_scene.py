@@ -346,3 +346,25 @@ def test_without_an_aligned_earphone_they_are_assumed_to_face_the_station():
         b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.6, 2.0), obj("person", 0.0, 2.0)]))
     b.handle(HeadOrientation(ts=102.5, yaw_deg=-90.0))       # turned, but never aligned to the room
     assert "cup on your left" in spoken(b.handle(UiAction(ts=102.8, action="describe")))
+
+
+def test_step_words_do_not_say_towards_me_once_the_person_turned():
+    assert guide.steps_words(0.0, 1.9, facing_station=False) == "about three steps ahead"
+    assert guide.steps_words(0.0, -1.3, facing_station=False) == "about two steps back"
+    assert guide.nudge_words(0.1, 0.8, facing_station=False) == "A little further ahead"
+    assert guide.nudge_words(0.1, 0.8) == "A little further towards me"
+
+
+def test_guided_find_after_a_head_turn_says_ahead_not_towards_me():
+    from hub.messages import HeadOrientation, PresenceEvent, UserUtterance
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.0), obj("person", 0.0, 3.0)]))
+        b.handle(PresenceEvent(ts=t, x=0.0, distance_m=3.0))
+    b.handle(HeadOrientation(ts=102.5, yaw_deg=0.0))
+    b.handle(UiAction(ts=103, action="check_in"))             # tap: facing the station, aligned
+    b.handle(HeadOrientation(ts=104, yaw_deg=180.0))         # turned round: the cup (near the station) is behind
+    b.handle(PresenceEvent(ts=104, x=0.0, distance_m=3.0))
+    text = spoken(b.handle(UserUtterance(ts=104.2, text="Kaira, where is my cup?")))
+    # the cup lies between them and the station: "back" is right, "away from me" (old wording) was wrong
+    assert "steps back" in text and "away from me" not in text and "towards me" not in text, text
