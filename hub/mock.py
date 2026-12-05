@@ -156,8 +156,9 @@ class MockInjector:
     """Turns the UI's debug keys into fake events (keys 1-9)."""
 
     def __init__(self, bus: Bus, earable: MockEarable, presence: MockPresence | None = None,
-                 scene: MockScene | None = None) -> None:
+                 scene: MockScene | None = None, reminders=None) -> None:
         self.bus, self.earable, self.presence, self.scene = bus, earable, presence, scene
+        self.reminders = reminders  # a ReminderSchedule shared with the brain
 
     async def __call__(self, name: str) -> None:
         now = time.time()
@@ -176,3 +177,5 @@ class MockInjector:
             self.presence.toggle()
         elif name == "move_object" and self.scene:
             self.scene.move_objects()
+        elif name == "reminder" and self.reminders:
+            self.reminders.trigger_next()

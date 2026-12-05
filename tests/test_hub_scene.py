@@ -107,7 +107,8 @@ def test_find_remembers_where_and_when_with_furniture_nearby():
     assert spoken(out) == ("Your phone is on your left, near the table, about one and a half metres from me. "
                            "I saw it two minutes ago.")
     assert (ui.mode, ui.expression) == ("find", "happy")
-    assert ui.pointer == {"label": "cell phone", "x": -0.5, "distance_m": 1.6, "age_s": 120.0}
+    assert ui.pointer == {"label": "cell phone", "x": -0.5, "distance_m": 1.6, "age_s": 120.0,
+                          "right_m": None, "forward_m": None, "guiding": False}
     assert ui.message == spoken(out)
     assert b.tick(231)[-1].mode == "find"
     after = b.tick(233)[-1]
@@ -148,3 +149,113 @@ def test_looking_screens_end_on_im_ok_and_give_way_to_fall_call_and_stress():
     b = with_baseline()
     b.handle(UiAction(ts=21, action="find", target="cup"))
     assert last_ui(b.handle(UiAction(ts=22, action="call"))).mode == "calling"
+
+
+# ---- guided find: from where the person stands ----
+import math  # noqa: E402
+
+from hub import guide  # noqa: E402
+from hub.messages import PresenceEvent  # noqa: E402
+
+T = math.tan(math.radians(guide.HFOV_DEG) / 2)
+
+
+def test_guide_geometry():
+    assert guide.lateral_m(0.5, 2.0) == 0.5 * 2.0 * T
+    # The person at the centre, 2 m away; a cup at image x=+0.5, 1 m away: lateral 0.5*T = 0.34 m on the image
+    # right = the person's LEFT (they face the camera), and 1 m closer to the station.
+    right, forward = guide.relative_to_person(0.0, 2.0, 0.5, 1.0)
+    assert math.isclose(right, -0.5 * T) and math.isclose(forward, 1.0)
+    # Same x, same depth: nothing to walk.
+    assert guide.relative_to_person(0.3, 2.0, 0.3, 2.0) == (0.0, 0.0)
+    # A thing further from the station than the person is behind them (negative forward).
+    assert guide.relative_to_person(0.0, 1.0, 0.0, 2.5)[1] == -1.5
+
+
+def test_guide_words():
+    assert guide.steps_words(1.2, 0.6) == "about two small steps to your right and one step towards me"
+    assert guide.steps_words(-0.6, 0.0) == "just to your left"
+    assert guide.steps_words(0.0, 0.6) == "right in front of you"
+    assert guide.steps_words(0.0, -0.6) == "about one step back, away from me"
+    assert guide.steps_words(0.4, 0.1) == "just to your right"
+    assert guide.steps_words(0.0, 1.9) == "about three steps towards me"
+
+
+def guided_brain(person_x=0.0, person_d=2.5, t=100.0):
+    """A phone at image x=-0.4 (the person's right), 1.0 m from the station, remembered; the person in view."""
+    b = Brain(CFG)
+    b.handle(SceneSnapshot(ts=t, objects=[obj("cell phone", -0.4, 1.0)]))
+    b.handle(PresenceEvent(ts=t + 1, x=person_x, distance_m=person_d))
+    return b
+
+
+def test_first_guided_answer_is_relative_to_the_person():
+    b = guided_brain()
+    out = b.handle(UiAction(ts=102, action="find", target="phone"))
+    # lateral_obj = -0.4*1.0*T = -0.27 -> right = +0.27 (under half a step); forward = 1.5 m = 2.5 steps, which rounds to two
+    assert spoken(out) == "Your phone is about two steps towards me."
+    p = last_ui(out).pointer
+    assert p["guiding"] is True and p["forward_m"] == 1.5 and abs(p["right_m"] - 0.27) < 0.01
+    assert b._guide is not None and last_ui(out).expression == "happy"
+
+
+def test_guiding_updates_as_the_person_walks_and_finishes_close():
+    b = guided_brain()
+    b.handle(UiAction(ts=102, action="find", target="phone"))
+    t = 102.0
+    said = []
+    # The person walks towards the station: 2.5 m -> 1.0 m, x constant at 0.
+    for d in (2.5, 2.3, 2.0, 1.8, 1.5, 1.3, 1.1, 1.0, 1.0):
+        t += 1.5
+        b.handle(PresenceEvent(ts=t, x=0.0, distance_m=d))
+        out = b.tick(t)
+        said += [m.text for m in kinds(out, SpeakRequest)]
+    assert any(s.startswith("A little") or "getting close" in s for s in said), said
+    assert said[-1] == "You're right next to it now. Well done!"
+    assert b._guide is None and b.mode == "find"
+    # the happy ending stays on screen a while, then the find screen ends
+    b.tick(t + CFG.find_s + 1)
+    assert b.mode == "ok"
+
+
+def test_no_update_when_the_person_stands_still_and_guiding_has_a_limit():
+    b = guided_brain()
+    b.handle(UiAction(ts=102, action="find", target="phone"))
+    t = 102.0
+    said = []
+    while t < 102 + CFG.guide_max_s - 1:
+        t += 1.0
+        b.handle(PresenceEvent(ts=t, x=0.0, distance_m=2.5))  # not moving
+        said += kinds(b.tick(t), SpeakRequest)
+    assert said == [] and b.mode == "find"  # find_s (12 s) has long passed, guiding keeps the screen
+    b.handle(PresenceEvent(ts=t + 2, x=0.0, distance_m=2.5))
+    b.tick(t + 2)
+    assert b.mode == "ok"  # guide_max_s over
+
+
+def test_find_next_to_the_object_and_leaving_the_view():
+    b = guided_brain(person_x=-0.4, person_d=1.2)  # right by it
+    out = b.handle(UiAction(ts=102, action="find", target="phone"))
+    assert "right next to you, you should be able to reach it" in spoken(out)
+    assert b._guide is None and last_ui(out).pointer["guiding"] is False
+    b = guided_brain()
+    b.handle(UiAction(ts=102, action="find", target="phone"))
+    b.tick(110)  # nobody seen for a while
+    assert b._guide is None
+
+
+def test_find_without_the_person_or_depth_keeps_the_station_answer():
+    b = Brain(CFG)
+    b.handle(SceneSnapshot(ts=100, objects=[obj("cell phone", -0.4, 1.0)]))
+    out = b.handle(UiAction(ts=102, action="find", target="phone"))  # nobody in view
+    assert spoken(out).startswith("Your phone is on your right")
+    p = last_ui(out).pointer
+    assert p["guiding"] is False and p["right_m"] is None and p["forward_m"] is None
+    b = Brain(CFG)
+    b.handle(SceneSnapshot(ts=100, objects=[obj("cell phone", -0.4, 1.0)]))
+    b.handle(PresenceEvent(ts=101, x=0.0, distance_m=None))  # no depth
+    assert spoken(b.handle(UiAction(ts=102, action="find", target="phone"))).startswith("Your phone is on your right")
+    b = Brain(CFG)
+    b.handle(SceneSnapshot(ts=100, objects=[obj("cell phone", -0.4, 1.0)]))
+    b.handle(PresenceEvent(ts=101, x=0.0, distance_m=2.0))  # stale by the time of the question
+    assert spoken(b.handle(UiAction(ts=110, action="find", target="phone"))).startswith("Your phone is on your right")

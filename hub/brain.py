@@ -20,6 +20,8 @@ from typing import Optional
 
 from earable.messages import EarableFeatures
 
+from . import guide
+from .reminders import Reminder, ReminderSchedule
 from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SeenObject, SpeakRequest, StressEvent,
                        UiAction, UiState)
 
@@ -146,6 +148,7 @@ class BrainConfig:
     greet_after_s: float = 120.0     # nobody seen for this long: greet the person when they come back
     gaze_stale_s: float = 2.0        # no PresenceEvent for this long: the eyes stop following
     expression_s: float = 6.0        # how long a short-lived expression (happy, listening) stays
+    reminder_s: float = 20.0         # a spoken reminder stays on the screen this long (mode ok)
     describe_s: float = 12.0         # how long the "what I see" screen stays
     find_s: float = 12.0             # ... and the "where is it" screen
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
@@ -154,6 +157,13 @@ class BrainConfig:
     scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
     near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
     near_dd: float = 0.6
+    hfov_deg: float = guide.HFOV_DEG  # OAK-D Lite colour camera, for the metric position of things
+    step_m: float = guide.STEP_M      # "one small step"
+    guide_every_s: float = 4.0        # find: how often the person gets a short update while they walk
+    guide_max_s: float = 45.0         # ... and the find screen stays this long at most while guiding
+    guide_near_m: float = guide.NEAR_M  # closer than this: found it
+    guide_moved_m: float = 0.3        # an update needs the person to have moved this much since the last one
+    guide_person_fresh_s: float = 2.0  # the person's position must be this fresh to guide from it
 
     @classmethod
     def demo(cls) -> "BrainConfig":
@@ -163,8 +173,9 @@ class BrainConfig:
 
 
 class Brain:
-    def __init__(self, cfg: Optional[BrainConfig] = None) -> None:
+    def __init__(self, cfg: Optional[BrainConfig] = None, reminders: Optional[ReminderSchedule] = None) -> None:
         self.cfg = cfg or BrainConfig()
+        self.reminders = reminders
         self.mode = "ok"
         self.baseline: Optional[float] = None
         self._base_samples: list[tuple[float, float]] = []
@@ -189,6 +200,11 @@ class Brain:
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
+        self._person: Optional[tuple[float, float, Optional[float]]] = None  # last PresenceEvent: ts, x, distance
+        self._reminders_due: list[Reminder] = []    # due but not spoken yet (not a good moment)
+        self._reminder_text: Optional[str] = None   # shown while a spoken reminder is up
+        self._reminder_until = 0.0
+        self._guide: Optional[dict] = None          # find: the person is being walked to the object
 
     # ---- input ----
     def handle(self, msg: object) -> list:
@@ -221,7 +237,10 @@ class Brain:
         elif self.mode == "breathing" and now - self._mode_since >= c.breathing_max_s:
             out += self._finish_breathing(now, calmed=False)
         elif self.mode in ("describe", "find"):
-            if now - self._mode_since >= (c.describe_s if self.mode == "describe" else c.find_s):
+            if self.mode == "find" and self._guide is not None:
+                out += self._guide_tick(now)
+            if self.mode in ("describe", "find") and now - self._mode_since >= (
+                    c.describe_s if self.mode == "describe" else c.guide_max_s if self._guide else c.find_s):
                 self._enter_quietly("ok", now)
         elif self.mode == "fall_alert" and self._deadline is not None:
             if now >= self._deadline:
@@ -233,6 +252,15 @@ class Brain:
                 self._last_prompt = now
                 out.append(SpeakRequest(ts=now, text="Can you hear me? If you're alright, tap I'm okay.",
                                         priority="urgent"))
+        if self.reminders is not None:
+            self._reminders_due += self.reminders.due(now)
+        if self._reminder_text is not None and now >= self._reminder_until:
+            self._reminder_text = None
+        if self.mode == "ok" and self._reminders_due and self._reminder_text is None:
+            r = self._reminders_due.pop(0)
+            log.info("reminder: %s", r.text)
+            self._reminder_text, self._reminder_until = r.text, now + c.reminder_s
+            out += self._say(now, r.spoken(now), "happy")
         return out + [self._ui(now)]
 
     # ---- earable: stress (T-05) ----
@@ -301,6 +329,7 @@ class Brain:
     def _presence(self, p: PresenceEvent) -> list:
         c, now = self.cfg, p.ts
         back = self._seen_ts is None or now - self._seen_ts >= c.greet_after_s
+        self._person = (now, p.x, p.distance_m)
         self._seen_ts, self._gaze = now, max(-1.0, min(1.0, -p.x))  # mirrored: the camera faces the person
         if back and self.mode == "ok":
             log.info("person arrived")
@@ -331,7 +360,11 @@ class Brain:
                 CallRequest(ts=now, reason="call button")]
         if self.mode != "ok":
             return []  # the companion buttons only work when nothing else is going on
+        if a.action == "im_ok" and self._reminder_text is not None:
+            self._reminder_text = None
+            return self._say(now, "Lovely, thank you.", "happy")
         if a.action == "check_in":
+            self._reminder_text = None
             return self._say(now, self._check_in_text(now), "listening")
         if a.action == "relax":
             self._relax_until = now + self.cfg.relax_s
@@ -404,6 +437,19 @@ class Brain:
                     "I'll remember where it is.")
             return self._enter("find", now, text, expr="listening", answer=text, pointer=None)
         vx, age = -mem.x, max(0.0, now - mem.ts)
+        rel = self._person_relative(now, mem)
+        if rel is not None:
+            right, forward = rel
+            text = self._guided_text(name, right, forward, age)
+            pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1),
+                       "right_m": round(right, 2), "forward_m": round(forward, 2), "guiding": True}
+            out = self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
+            if guide.total_m(right, forward) >= self.cfg.guide_near_m:  # next to it already: nothing to guide
+                self._guide = {"label": label, "name": name, "mem": mem, "say_ts": now, "total": guide.total_m(right, forward),
+                               "pos": self._person_pos()}
+            else:
+                pointer["guiding"] = False
+            return out
         where = "straight ahead of me" if abs(vx) <= 0.12 else direction_words(vx)
         text = f"Your {name} is {where}"
         if mem.near:
@@ -414,8 +460,65 @@ class Brain:
         elif dist:
             text += f", {dist} from me"
         text += f". I saw it {age_words(age)}."
-        pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1)}
+        pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1),
+                   "right_m": None, "forward_m": None, "guiding": False}
         return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
+
+    # ---- guided find: tell the person where to go from where THEY stand ----
+    def _person_relative(self, now: float, mem: _Memory) -> Optional[tuple[float, float]]:
+        """(right_m, forward_m) from the person to the remembered object; None without a fresh person with depth."""
+        p = self._person
+        if p is None or p[2] is None or mem.distance_m is None or now - p[0] > self.cfg.guide_person_fresh_s:
+            return None
+        return guide.relative_to_person(p[1], p[2], mem.x, mem.distance_m, self.cfg.hfov_deg)
+
+    def _person_pos(self) -> tuple[float, float]:
+        _, x, d = self._person  # type: ignore[misc]
+        return guide.lateral_m(x, d, self.cfg.hfov_deg), d
+
+    def _guided_text(self, name: str, right: float, forward: float, age: float) -> str:
+        if guide.total_m(right, forward) < self.cfg.guide_near_m:
+            text = f"Your {name} is right next to you, you should be able to reach it."
+        else:
+            text = f"Your {name} is {guide.steps_words(right, forward, self.cfg.step_m)}."
+        if age >= 20:
+            text += f" I last saw it {age_words(age)}."
+        return text
+
+    def _guide_tick(self, now: float) -> list:
+        g, c = self._guide, self.cfg
+        p = self._person
+        if p is None or p[2] is None or now - p[0] > c.guide_person_fresh_s:
+            if p is None or now - p[0] > c.guide_every_s * 2:  # the person left the view: stop guiding
+                self._guide = None
+                if self._pointer_ui:
+                    self._pointer_ui = {**self._pointer_ui, "right_m": None, "forward_m": None, "guiding": False}
+            return []
+        right, forward = guide.relative_to_person(p[1], p[2], g["mem"].x, g["mem"].distance_m, c.hfov_deg)
+        total = guide.total_m(right, forward)
+        if self._pointer_ui:
+            self._pointer_ui = {**self._pointer_ui, "right_m": round(right, 2), "forward_m": round(forward, 2),
+                                "guiding": total >= c.guide_near_m}
+        if total < c.guide_near_m:
+            self._guide = None
+            self._mode_since = now  # keep the happy ending on screen for a while
+            self._pointer_ui = {**self._pointer_ui, "guiding": False} if self._pointer_ui else None
+            self._answer = "You're right next to it now. Well done!"
+            return self._say(now, self._answer, "happy")
+        if now - g["say_ts"] < c.guide_every_s:
+            return []
+        lat, d = self._person_pos()
+        if math.hypot(lat - g["pos"][0], d - g["pos"][1]) < c.guide_moved_m:
+            return []
+        if total > g["total"] + 0.15:
+            text, expr = f"Let me help again. It's {guide.steps_words(right, forward, c.step_m)}.", "listening"
+        elif total < 1.2:
+            text, expr = "You're getting close.", "happy"
+        else:
+            text, expr = guide.nudge_words(right, forward) + ".", "listening"
+        g.update(say_ts=now, total=total, pos=(lat, d))
+        self._answer = text
+        return self._say(now, text, expr)
 
     def _check_in_text(self, now: float) -> str:
         if not self._hr_fresh(now):
@@ -430,12 +533,15 @@ class Brain:
         log.info("mode %s -> %s", self.mode, mode)
         self.mode, self._mode_since = mode, now
         self._answer = self._scene_ui = self._pointer_ui = None
+        self._guide = None
 
     def _enter(self, mode: str, now: float, say: str, urgent: bool = False, expr: Optional[str] = None,
                answer: Optional[str] = None, scene: Optional[list] = None, pointer: Optional[dict] = None) -> list:
         log.info("mode %s -> %s", self.mode, mode)
         self.mode, self._mode_since = mode, now
         self._answer, self._scene_ui, self._pointer_ui = answer, scene, pointer
+        self._guide = None
+        self._reminder_text = None  # a reminder is only shown in mode ok
         self._above_since = self._below_since = None
         self._expr_until = 0.0
         if mode != "breathing":
@@ -462,7 +568,9 @@ class Brain:
         seen = self._seen_ts is not None and now - self._seen_ts <= self.cfg.gaze_stale_s
         expr = self._expr if now < self._expr_until else EXPRESSIONS[self.mode]
         looking = self.mode in ("describe", "find") and self._answer
-        return UiState(ts=now, mode=self.mode, message=self._answer if looking else MESSAGES[self.mode],
+        reminding = self.mode == "ok" and self._reminder_text is not None and now < self._reminder_until
+        message = self._answer if looking else self._reminder_text if reminding else MESSAGES[self.mode]
+        return UiState(ts=now, mode=self.mode, message=message,
                        hr_bpm=round(self._hr) if self._hr_fresh(now) else None, countdown_s=countdown,
                        expression=expr, gaze_x=round(self._gaze, 2) if seen else None,
                        scene=self._scene_ui if self.mode == "describe" else None,
