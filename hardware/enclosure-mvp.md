@@ -8,15 +8,20 @@ A console-style box: the 7" screen leans back at 55°, two speaker grilles sit i
 
 Writes `hardware/enclosure/`: `enclosure_mvp.blend`, `stl/` (3 parts), `previews/` (front, back, side cutaway). The script prints watertight checks and the overlap of each dummy part with the body (should be about 0).
 
-## Parts to print
+## Parts to print (lean version: 2 mm walls, body in two halves)
 
-| File | What | Size (mm) |
-|---|---|---|
-| `base_body.stl` | Shell, open at the back: speaker tubes and grilles, Jetson tray on 6 mm feet, camera cradle, vents, 4 screw bosses | 224 W x 160 D x 203 H (with the cradle) |
-| `back_plate.stl` | Closes the back: port window for the cables, exhaust slots, 4 holes | 224 x 173 x 3 |
-| `screen_bezel.stl` | Frame that holds the screen on the slope: pocket for the cased screen, 160 x 92 window, 4 holes | 216 x 140 x 20.5, printed flat |
+| File | What | Plastic | Rough time, normal / fast printer |
+|---|---|---|---|
+| `base_body_left.stl` | Left half of the shell: speaker tube, Jetson tray, camera cradle half, vents, 4 seam bosses with M3 heat-insert holes | 136 cm³ | ~7 h / ~3 h |
+| `base_body_right.stl` | Right half, same but with M3 clearance holes in the bosses | 136 cm³ | ~7 h / ~3 h |
+| `screen_bezel.stl` | Frame that holds the screen on the slope, 4 screw holes | 126 cm³ | ~7 h / ~3 h |
+| `back_plate.stl` | Closes the back: port window, exhaust slots, 4 holes | 53 cm³ | ~3 h / ~1 h |
 
-Print `base_body` with the open back on the bed (no supports for most of it). It needs a bed of about 225 x 205 mm, so a 220 mm bed is too small: reduce `BODY_W` or `BEZEL_MARGIN`, or split it.
+Total about 450 cm³ (about 560 g PLA), down from 725 cm³ in the first version: roughly 25 h on a normal printer, 10 h on a fast one. **The four parts are independent, so on 3-4 printers at once the wall-clock time is the longest single part (about 7 h normal, 3 h fast).** The times are rough, from volume only. Load the STLs in the slicer for real numbers.
+
+Each half is 104 x 140 x 196 mm. Print it with the open back (or the seam face) on the bed. Print the bezel flat on its back (the face that touches the slope). Start with the back plate or the bezel as a first test.
+
+Assembly: push M3 brass heat inserts (the hardware desk has them) into the four holes of the left half with a soldering iron, then join the halves with M3 x 16-20 screws from inside, a drop of glue along the seam, close the back with the plate (4 screws), screw the bezel to the slope.
 
 ## Airflow
 
@@ -34,6 +39,7 @@ Cool air in: side slots (low, both sides) and floor slots under the Jetson. Hot 
 
 ## Not done yet
 
+- The 2 mm walls are a trade-off: use `WALL = 3.0` if it feels flimsy.
 - No microSD access hatch and no mounting holes for the Jetson board (the tray only guides it; add holes once measured).
 - The screen bezel and back plate screw into 3 mm walls and bosses (self-tapping M3); heat-set inserts would be better.
 - DP-to-HDMI adapter and 19 V plug clearance behind the back plate are not modelled.

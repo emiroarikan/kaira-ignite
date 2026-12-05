@@ -19,21 +19,21 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "enclosure")
 
 # ---------------------------------------------------------------- parameters (mm)
-WALL = 3.0
+WALL = 2.0  # thinner = less plastic and faster, 3.0 = stiffer
 TILT = 55.0  # screen angle from horizontal (desk consoles: 50-60)
 
 # Waveshare 7" in its case (vendor ~191 x 115 x 17). VERIFY with the real unit.
 SCREEN_W, SCREEN_H, SCREEN_D = 192.0, 116.0, 17.5
 SCREEN_CLEAR = 0.4  # pocket clearance
 WINDOW_W, WINDOW_H = 160.0, 92.0  # glass opening in the bezel (active area ~154 x 86)
-BEZEL_MARGIN = 12.0  # bezel ring beyond the screen, all round
+BEZEL_MARGIN = 8.0  # bezel ring beyond the screen, all round
 BEZEL_LIP = 3.0  # thickness of the bezel face
 
 # Jetson Orin Nano dev kit (vendor footprint 100 x 79). VERIFY height, port side, holes.
 JET_W, JET_D, JET_H = 100.0, 79.0, 30.0  # H = board + heatsink + fan, rough
 JET_CLEAR = 1.5
 JET_FOOT = 6.0  # posts under the board so air can pass below
-JET_Y0 = 50.0  # distance of the board's front edge from the front face
+JET_Y0 = 40.0  # distance of the board's front edge from the front face
 
 # OAK-D Lite (vendor 91 x 28 x 17.5)
 OAK_W, OAK_H, OAK_D = 91.0, 28.0, 17.5
@@ -43,8 +43,8 @@ OAK_RISER = 8.0  # lifts the lens so the bezel does not block the view downward
 # this MVP, so it stays on the desk. Change SPK_D to fit whatever you pick.
 SPK_D, SPK_DEPTH = 45.0, 25.0
 
-BODY_W = SCREEN_W + 2 * BEZEL_MARGIN + 8.0  # 232
-BODY_D = 160.0
+BODY_W = SCREEN_W + 2 * BEZEL_MARGIN  # same width as the bezel
+BODY_D = 140.0
 FRONT_H = 58.0  # height of the front face (speaker grilles live here)
 FOOT_H = 6.0  # printed feet under the body (air under the floor)
 
@@ -203,6 +203,11 @@ def build():
     for sx in (-1, 1):
         for fy in (14, BODY_D - 14):
             add.cyl(8, FOOT_H + 0.5, (sx * (hw - 14), fy, -FOOT_H / 2 + 0.25))
+    # seam bosses: the body prints as a left and a right half, joined with M3 screws + heat inserts
+    seam = [Vector((0, 22, w + 4)), Vector((0, BODY_D - 12, Z_TOP - w - 4)),
+            slope_pt(40, -w - 4), slope_pt(100, -w - 4)]
+    for b in seam:
+        add.cyl(5.0, 24, tuple(b), rot=(0, 90, 0))
     boolean(body, add.obj("additions"), "UNION")
 
     # ---- cuts
@@ -224,7 +229,12 @@ def build():
         for i in range(7):
             cut.box((3, 60, 6), (sx * (60 + i * 7), 120, Z_TOP - 1.5))
     for i in range(-6, 7):  # top vents behind the cradle, above the Jetson's back half
+        if i == 0:
+            continue  # keep the seam boss clear
         cut.box((3, 36, 6), (i * 7, 128, Z_TOP - 1.5))
+    for b in seam:  # left half: heat-insert hole (M3, about 4.2 mm); right half: M3 clearance hole
+        cut.cyl(2.1, 8.5, (b.x - 3.75, b.y, b.z), rot=(0, 90, 0), seg=24)
+        cut.cyl(1.7, 13.5, (b.x + 6.25, b.y, b.z), rot=(0, 90, 0), seg=24)
     cut.box((18, 10, 8), (0, Y_B + 30, Z_TOP - 1))  # camera cable slot
     cut.box((18, 6, 14), (0, Y_B + 20 + w / 2, Z_TOP + OAK_RISER + 4))  # notch in the cradle back wall
     cut.box((56, 12, 8), tuple(slope_pt(20, -1.5)), rot=(TILT, 0, 0))  # screen cables into the body
@@ -290,10 +300,26 @@ def build():
 
 
 # ---------------------------------------------------------------- checks, exports, previews
-def check(parts, refs):
+def split(body):
+    """Cut the body at x = 0 into two printable halves."""
+    halves = {}
+    for name, keep, away in (("base_body_left", -1, 200), ("base_body_right", 1, -200)):
+        h = body.copy()
+        h.data = body.data.copy()
+        h.name = name
+        bpy.context.scene.collection.objects.link(h)
+        c = Multi()
+        c.box((400, 800, 800), (away, 100, 100))
+        boolean(h, c.obj("half_cut"))
+        halves[name] = h
+    return halves
+
+
+def check(parts, refs, halves):
     report = {}
-    for name, ob in parts.items():
+    for name, ob in {**halves, "back_plate": parts["back_plate"], "screen_bezel": parts["screen_bezel"]}.items():
         report[name] = {"size_mm": bbox(ob), "watertight": is_watertight(ob), "volume_cm3": round(volume(ob) / 1000, 1)}
+    report["assembled_body_cm3"] = round(volume(parts["base_body"]) / 1000, 1)
     clash = {}
     body = parts["base_body"]
     for name, ob in refs.items():
@@ -372,10 +398,13 @@ def previews(parts, refs):
 
 if __name__ == "__main__":
     parts, refs = build()
-    rep = check(parts, refs)
+    halves = split(parts["base_body"])
+    rep = check(parts, refs, halves)
     import json
     print("REPORT", json.dumps(rep))
-    export_stl(parts)
+    export_stl({**halves, "back_plate": parts["back_plate"], "screen_bezel": parts["screen_bezel"]})
+    for h in halves.values():
+        bpy.data.objects.remove(h, do_unlink=True)
     previews(parts, refs)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(OUT, "enclosure_mvp.blend"))
     print("DONE")
