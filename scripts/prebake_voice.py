@@ -18,21 +18,32 @@ except ImportError:
     pass
 
 from voice.cloud import CachedFallbackTTS, ElevenLabsTTS  # noqa: E402
-from voice.phrases import FIXED  # noqa: E402
+from voice.phrases import FIXED, personal  # noqa: E402
 from voice.tts import MockTTS  # noqa: E402
 
 
 def reminder_texts() -> list[str]:
+    """Each reminder as it is said on time ("It's nine o'clock. Time for ..."), plus the bare text."""
+    from hub.reminders import parse
+
     path = ROOT / os.environ.get("REMINDERS_FILE", "config/reminders.json")
     try:
-        return [str(r["text"]) for r in json.loads(path.read_text())]
-    except (OSError, ValueError, KeyError, TypeError):
+        items = json.loads(path.read_text())
+    except (OSError, ValueError):
         return []
+    out: list[str] = []
+    for item in items:
+        try:
+            r = parse(item)
+        except (KeyError, TypeError, ValueError):
+            continue
+        out += [t for t in dict.fromkeys((r.spoken(), r.text)) if t not in out]
+    return out
 
 
 def main() -> None:
     tts = CachedFallbackTTS(ElevenLabsTTS(), fallback=MockTTS(), retry_after_s=0)
-    texts = FIXED + reminder_texts()
+    texts = FIXED + personal(os.environ.get("PERSON_NAME", "").strip()) + reminder_texts()
     done = 0
     for t in texts:
         if tts.cached(t):

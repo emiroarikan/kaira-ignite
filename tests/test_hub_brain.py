@@ -178,3 +178,67 @@ def test_im_ok_ends_relax_and_companion_buttons_wait_during_alerts():
 def test_describe_answers_honestly_until_vision_exists():
     out = with_baseline().handle(UiAction(ts=13, action="describe"))
     assert "aren't ready" in kinds(out, SpeakRequest)[0].text
+
+
+def test_quick_heart_check_in_asks_to_breathe_and_yes_starts_it():
+    from hub.messages import UserUtterance
+
+    b = with_baseline()
+    run(b, 13, 15, 88)                                         # quick, but not long enough for a stress alert
+    out = b.handle(UiAction(ts=15.5, action="check_in"))
+    said = kinds(out, SpeakRequest)[0].text
+    assert "a little quick" in said and "Shall we breathe" in said
+    out = b.handle(UserUtterance(ts=18, text="okay"))         # no wake word: it is a reply
+    assert last_ui(out).mode == "breathing"
+    b2 = with_baseline()
+    b2.handle(UiAction(ts=15, action="check_in"))              # steady: nothing is asked
+    assert b2.handle(UserUtterance(ts=17, text="yes")) == []
+
+
+def test_fall_prompts_get_more_urgent_before_the_call():
+    from hub.brain import FALL_LAST_PROMPT, FALL_PROMPT
+
+    b = with_baseline()
+    b.handle(FallEvent(ts=100, confidence=0.9, source="camera"))  # 20 s countdown, a prompt every 7 s
+    assert [m.text for m in kinds(b.tick(107), SpeakRequest)] == [FALL_PROMPT]
+    assert [m.text for m in kinds(b.tick(114), SpeakRequest)] == [FALL_LAST_PROMPT]
+    assert kinds(b.tick(120), CallRequest)
+
+
+def test_frequent_sentences_vary_and_greetings_use_the_name():
+    from dataclasses import replace
+
+    from hub.messages import UserUtterance
+
+    b = Brain(replace(CFG, person_name="Anna"))
+    a = kinds(b.handle(UserUtterance(ts=100, text="Kaira, thank you")), SpeakRequest)[0].text
+    c = kinds(b.handle(UserUtterance(ts=101, text="thank you")), SpeakRequest)[0].text
+    assert a != c
+    assert ", Anna! It's lovely to see you." in kinds(b.handle(PresenceEvent(ts=200, x=0.0)), SpeakRequest)[0].text
+
+
+def test_check_in_mentions_the_breathing_when_the_earphone_measured_it():
+    b = with_baseline()
+    b.handle(EarableFeatures(ts=14, hr_bpm=70, quality=0.95, motion_level=0.03, resp_rate_bpm=14))
+    said = kinds(b.handle(UiAction(ts=15, action="check_in")), SpeakRequest)[0].text
+    assert "nice and steady" in said and "your breathing is calm" in said
+    b.handle(EarableFeatures(ts=20, hr_bpm=70, quality=0.95, motion_level=0.03, resp_rate_bpm=26))
+    said = kinds(b.handle(UiAction(ts=21, action="check_in")), SpeakRequest)[0].text
+    assert "breathing is a little fast" in said and "Shall we breathe together?" in said
+    b.handle(feats(199, 70))                                 # a fresh heart rate, but no breathing rate since 20
+    said = kinds(b.handle(UiAction(ts=200, action="check_in")), SpeakRequest)[0].text
+    assert "nice and steady" in said and "breathing" not in said   # an old breathing rate is not mentioned
+
+
+def test_earphone_button_is_a_hands_free_im_okay_but_never_cancels_a_call():
+    from hub.messages import EarableButton, UserUtterance
+
+    b = with_baseline()
+    b.handle(FallEvent(ts=100, confidence=0.9, source="camera"))
+    assert last_ui(b.handle(EarableButton(ts=103))).mode == "ok"          # "I'm okay" during a fall alert
+    b.handle(UiAction(ts=200, action="call"))
+    assert b.handle(EarableButton(ts=202)) == [] and b.mode == "calling"  # an accidental press keeps the call
+    b.handle(UiAction(ts=210, action="im_ok"))
+    out = b.handle(EarableButton(ts=300))                                  # nothing going on: it listens
+    assert "listening" in kinds(out, SpeakRequest)[0].text or "What can I do" in kinds(out, SpeakRequest)[0].text
+    assert "heart" in kinds(b.handle(UserUtterance(ts=305, text="how am I")), SpeakRequest)[0].text  # no wake word

@@ -57,7 +57,8 @@ def centre_x(det) -> float:
 
 def seen_objects(detections: list, labels: list, min_conf: float) -> list[SeenObject]:
     return [SeenObject(label=label_name(d, labels), confidence=round(float(d.confidence), 2),
-                       x=round(centre_x(d), 3), distance_m=distance_m(d))
+                       x=round(centre_x(d), 3), distance_m=distance_m(d),
+                       box=tuple(round(float(max(0.0, min(1.0, v))), 3) for v in (d.xmin, d.ymin, d.xmax, d.ymax)))
             for d in detections if d.confidence >= min_conf]
 
 
@@ -87,6 +88,7 @@ class OakPresence:
         self.fall = fall or CameraFallDetector()  # T-07: the followed person goes down and stays down
         self.debug_fall = debug_fall
         self.latest_jpeg: bytes | None = None  # preview frame, replaced (never mutated) by the camera thread
+        self.wanted: Callable[[], bool] = lambda: True  # is anyone watching the preview? (no: skip drawing and JPEG)
         self._frames: dict[int, object] = {}
         self.smooth = smooth  # 0: raw position, closer to 1: steadier but slower eyes
         self._x: float | None = None
@@ -203,6 +205,13 @@ class OakPresence:
             return False
         return True
 
+    def note_frame_shape(self, width: int, height: int) -> None:
+        """The network's input frame (passthrough): the boxes are normalised to it, so the fall detector needs its
+        width / height to tell a standing box from a lying one (16:9 inputs read 1.33x too tall at 4:3)."""
+        if width > 0 and height > 0 and abs(self.fall.aspect - width / height) > 0.01:
+            self.fall.aspect = width / height
+            log.info("OAK camera: network input %dx%d, fall detector aspect %.2f", width, height, self.fall.aspect)
+
     def _draw(self, frames, msg, person: int) -> None:
         """Pair the detections with the frame they came from (same sequence number) and draw the boxes."""
         import cv2
@@ -213,6 +222,9 @@ class OakPresence:
         f = self._frames.pop(seq, None)
         self._frames = {k: v for k, v in self._frames.items() if k > seq}
         if f is None:
+            return
+        self.note_frame_shape(f.getWidth(), f.getHeight())
+        if not self.wanted():  # nobody has /camera open: save the Jetson's CPU (drawing plus JPEG at 10 fps)
             return
         img = f.getCvFrame()
         h, w = img.shape[:2]

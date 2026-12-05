@@ -11,20 +11,27 @@ describe the room, find things, and draw the live map.
 - A thing that is not seen any more is kept with its last position (visible False): the room keeps its
   furniture while someone stands in front of it, and "find" can still say where the phone was.
 - Moved: a confirmed thing whose smoothed position stays more than `move_m` from where it used to be for
-  `move_hold_s`; or a thing that disappeared and a new one of the same kind shows up elsewhere (it was carried).
+  `move_hold_s`; or a thing that has been gone for `carried_after_s` while a new one of the same kind is confirmed
+  elsewhere (it was carried). The new one must be confirmed first, so one false detection never moves a thing.
 - People are tracked too (so the brain can leave out the one asking) but forgotten after `person_keep_s`.
+- Relations to furniture: "on" when the thing's box stands on the furniture's box in the image (its bottom edge
+  inside the furniture box, centre within its width) at a similar depth; else "near" when close in metres.
 """
 from __future__ import annotations
 
 import itertools
+import json
 import math
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 from . import guide
 from .messages import SceneSnapshot
 
-FURNITURE = ("dining table", "chair", "couch", "bed", "tv")
+FURNITURE = ("dining table", "chair", "couch", "bed", "tv", "bench", "sink", "refrigerator", "oven", "toilet")
+SURFACES = ("dining table", "chair", "couch", "bed", "bench", "sink", "refrigerator", "oven", "toilet")  # can hold things
 
 
 @dataclass
@@ -37,7 +44,9 @@ class Track:
     first_ts: float
     ts: float                     # last seen
     hits: int = 1
-    near: Optional[str] = None    # a piece of furniture next to it
+    near: Optional[str] = None    # a piece of furniture next to it (or under it, see `on`)
+    on: bool = False              # standing on `near` (the cup is ON the table), not just next to it
+    box: Optional[tuple[float, float, float, float]] = None  # last image box, 0..1
     moved_ts: Optional[float] = None
     _anchor: Optional[tuple[float, float]] = field(default=None, repr=False)  # where it "lives"
     _away_since: Optional[float] = field(default=None, repr=False)
@@ -63,12 +72,13 @@ class WorldConfig:
     move_m: float = 0.4
     move_hold_s: float = 2.0
     visible_s: float = 3.0        # not seen for this long: shown as remembered, not as in view
-    carried_after_s: float = 0.0  # not seen in this frame (or for this long) and the same kind appears elsewhere: carried
+    carried_after_s: float = 2.0  # gone this long and the same kind is confirmed elsewhere: it was carried
     person_keep_s: float = 3.0
     flicker_keep_s: float = 600.0  # seen once: kept for "find" (held up briefly) but never drawn on the map
     forget_s: float = 6 * 3600.0
     near_dx_m: float = 0.5        # "near the table": within this sideways and near_dd_m in depth
     near_dd_m: float = 0.6
+    on_dd_m: float = 0.8          # "on the table": boxes stacked in the image and depths this close
 
 
 class WorldModel:
@@ -105,22 +115,25 @@ class WorldModel:
             for i, o in enumerate(mine):
                 if i in used_d:
                     continue
-                carried = self._carried(label, now, matched)
-                if carried is not None:  # the same thing, picked up and put down elsewhere
-                    self._place(carried, o, now, jump=True)
-                    carried.moved_ts = now
-                    matched.add(carried.id)
-                    events.append(WorldEvent("moved", carried))
-                    continue
                 t = Track(next(self._ids), label, o.x, o.distance_m, self._lat(o), now, now)
                 t._anchor = t.pos()
                 self.tracks.append(t)
                 matched.add(t.id)
+        for t in [t for t in self.tracks if t.id in matched and t.hits == c.confirm_hits and t.label != "person"]:
+            old = self._carried(t, now, matched)
+            if old is not None:  # the same thing, picked up and put down elsewhere: keep its id and memory
+                old.x, old.distance_m, old.lat, old.ts = t.x, t.distance_m, t.lat, now
+                old.hits += t.hits
+                old._anchor, old._away_since, old.moved_ts = old.pos(), None, now
+                self.tracks.remove(t)
+                matched.discard(t.id)
+                matched.add(old.id)
+                events.append(WorldEvent("moved", old))
         self._forget(now)
         furniture = [t for t in self.tracks if t.label in FURNITURE and t.pos()]
         for t in self.tracks:
             if t.id in matched and t.label not in FURNITURE:
-                t.near = self._near(t, furniture)
+                t.near, t.on = self._relation(t, furniture)
         for t in self.tracks:  # newly confirmed things
             if t.id in matched and t.hits == c.confirm_hits and t.label != "person":
                 events.append(WorldEvent("appeared", t))
@@ -145,29 +158,87 @@ class WorldModel:
             return None
         return min(cands, key=lambda t: (-round(t.ts, 1), t.distance_m if t.distance_m is not None else math.inf))
 
-    def map_items(self, now: float, you_id: Optional[int] = None, limit: int = 8, moved_s: float = 6.0) -> list[dict]:
+    def map_items(self, now: float, you_id: Optional[int] = None, limit: int = 8, moved_s: float = 6.0,
+                  target_id: Optional[int] = None) -> list[dict]:
         """For the screen's map, in VIEWER coordinates (x mirrored: the camera faces the person). The map is the
-        station's top view (the camera is on the station); `you_id` marks the person it talks to ("you": True)."""
+        station's top view (the camera is on the station); `you_id` marks the person it talks to ("you": True),
+        `target_id` the thing being looked for ("target": True, always included)."""
         items, you = [], None
-        for t in self.things(now, include_people=True):
+        shown = self.things(now, include_people=True)
+        shown += [t for t in self.tracks if t.id == target_id and t not in shown]  # held up once: still the target
+        for t in shown:
             if t.label == "person" and not self.visible(t, now):
                 continue
             item = {"id": t.id, "label": t.label, "x": round(-self.image_x(t), 2),
                     "distance_m": None if t.distance_m is None else round(t.distance_m, 2),
+                    # metres, top view: lat_m sideways (+ = right as seen facing the station), dep_m from the station
+                    "lat_m": None if t.lat is None else round(-t.lat, 2),
+                    "dep_m": None if t.distance_m is None else round(t.distance_m, 2),
                     "visible": self.visible(t, now), "age_s": round(now - t.ts, 1),
                     "moved": t.moved_ts is not None and now - t.moved_ts <= moved_s}
+            if t.near:
+                item.update(near=t.near, on=t.on)
+            w = self.width_m(t)
+            if w is not None:
+                item["w_m"] = round(w, 2)
+            if t.id == target_id:
+                item["target"] = True
             if t.id == you_id:
                 you = {**item, "label": "you", "you": True}
             else:
                 items.append(item)
-        visible_first = sorted(items, key=lambda i: not i["visible"])
-        return ([you] if you else []) + visible_first[:limit]
+        ranked = sorted(items, key=lambda i: (not i.get("target", False), not i["visible"]))
+        return ([you] if you else []) + ranked[:limit]
+
+    def width_m(self, t: Track) -> Optional[float]:
+        """Real width from the image box and the depth (a table is about 1.2 m); None without both."""
+        if t.box is None or not t.distance_m:
+            return None
+        return (t.box[2] - t.box[0]) * 2 * t.distance_m * math.tan(math.radians(self.cfg.hfov_deg) / 2)
 
     def image_x(self, t: Track) -> float:
         """Image x of the smoothed position (falls back to the last raw x without depth)."""
         if t.lat is None or not t.distance_m:
             return t.x
-        return max(-1.0, min(1.0, t.lat / (t.distance_m * math.tan(math.radians(self.cfg.hfov_deg) / 2))))
+        return self.image_x_of(t.lat, t.distance_m)
+
+    def image_x_of(self, lat: float, dep: float) -> float:
+        """Image x (-1..1) of a point `lat` metres sideways at `dep` metres."""
+        if not dep:
+            return 0.0
+        return max(-1.0, min(1.0, lat / (dep * math.tan(math.radians(self.cfg.hfov_deg) / 2))))
+
+    # ---- memory on disk: where things were survives a restart of the station ----
+    _SAVED = ("id", "label", "x", "distance_m", "lat", "first_ts", "ts", "hits", "near", "on", "box")
+
+    def to_json(self) -> str:
+        """Confirmed things (not people) as JSON."""
+        keep = [t for t in self.tracks if t.label != "person" and t.hits >= self.cfg.confirm_hits]
+        return json.dumps([{k: getattr(t, k) for k in self._SAVED} for t in keep])
+
+    def load_json(self, text: str) -> int:
+        """Remembered things from `to_json`; they count as out of sight until seen again. Returns how many."""
+        loaded = []
+        for d in json.loads(text):
+            t = Track(**{k: d.get(k) for k in self._SAVED if k in d})
+            t.box = tuple(t.box) if t.box else None
+            t._anchor = t.pos()
+            loaded.append(t)
+        self.tracks = [t for t in self.tracks if t.label == "person"] + loaded
+        self._ids = itertools.count(max([t.id for t in self.tracks], default=0) + 1)
+        return len(loaded)
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(self.to_json())
+        os.replace(tmp, path)  # never a half-written file, even if the power goes
+
+    def load(self, path: Path) -> int:
+        try:
+            return self.load_json(Path(path).read_text())
+        except (OSError, ValueError, TypeError):
+            return 0
 
     # ---- helpers ----
     def _lat(self, o) -> Optional[float]:
@@ -208,21 +279,26 @@ class WorldModel:
         else:
             t.distance_m, t.lat = o.distance_m, lat
         t.x, t.ts = o.x, now
+        t.box = getattr(o, "box", None) or t.box
         if jump:
             t._anchor, t._away_since = t.pos(), None
 
-    def _carried(self, label: str, now: float, matched: set[int]) -> Optional[Track]:
-        """A confirmed thing of this kind that has been out of sight for a while: probably the one we see now."""
-        if label == "person":
-            return None
-        gone = [t for t in self.tracks if t.label == label and t.id not in matched
-                and t.hits >= self.cfg.confirm_hits and now - t.ts >= self.cfg.carried_after_s]
-        return max(gone, key=lambda t: t.ts) if len(gone) == 1 else None
+    def _carried(self, new: Track, now: float, matched: set[int]) -> Optional[Track]:
+        """The one confirmed thing of this kind that has been out of sight for a while, older than the new one:
+        probably the same thing, now seen elsewhere. None when there are none or several (then it is a second one)."""
+        gone = [t for t in self.tracks if t.label == new.label and t is not new and t.id not in matched
+                and t.first_ts < new.first_ts and t.hits >= self.cfg.confirm_hits
+                and now - t.ts >= self.cfg.carried_after_s]
+        return gone[0] if len(gone) == 1 else None
 
-    def _near(self, t: Track, furniture: list[Track]) -> Optional[str]:
+    def _relation(self, t: Track, furniture: list[Track]) -> tuple[Optional[str], bool]:
+        """(furniture label, on) for the piece the thing stands on, else the nearest one next to it; (None, False)."""
         p = t.pos()
         if p is None:
-            return None
+            return None, False
+        on = [f for f in furniture if f.label in SURFACES and self._stands_on(t, f)]
+        if on:
+            return min(on, key=lambda f: abs(f.distance_m - p[1])).label, True
         best, best_d = None, math.inf
         for f in furniture:
             fp = f.pos()
@@ -231,7 +307,18 @@ class WorldModel:
             dx, dd = abs(fp[0] - p[0]), abs(fp[1] - p[1])
             if dx <= self.cfg.near_dx_m and dd <= self.cfg.near_dd_m and dx + dd < best_d:
                 best, best_d = f.label, dx + dd
-        return best
+        return best, False
+
+    def _stands_on(self, t: Track, f: Track) -> bool:
+        """Its box rests on the furniture's box (seen from the front: bottom edge inside it, centre within its
+        width) and the depths agree, so it is not just in front of or behind it."""
+        if t.box is None or f.box is None or f.pos() is None or t.distance_m is None:
+            return False
+        tx0, ty0, tx1, ty1 = t.box
+        fx0, fy0, fx1, fy1 = f.box
+        cx = (tx0 + tx1) / 2
+        return (fx0 <= cx <= fx1 and fy0 - 0.03 <= ty1 <= fy0 + 0.6 * (fy1 - fy0)
+                and abs(t.distance_m - f.distance_m) <= self.cfg.on_dd_m)
 
     def _forget(self, now: float) -> None:
         c = self.cfg

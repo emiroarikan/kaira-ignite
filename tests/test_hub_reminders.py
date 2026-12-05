@@ -135,3 +135,19 @@ def test_reminder_waits_until_someone_is_around():
     b.handle(PresenceEvent(ts=1001, x=0.0))    # back (the greeting is spoken here)
     out = b.tick(1002)
     assert any("water" in m.text for m in out if isinstance(m, SpeakRequest))
+
+
+def test_not_yet_to_a_reminder_brings_it_back_later_and_done_thanks():
+    from hub.messages import UserUtterance
+
+    b, s = brain_with({"time": "09:00", "text": "Time for your morning tablets."})
+    b.tick(at(8, 59))
+    b.tick(at(9, 0, 1))                                            # spoken; the station waits for an answer
+    out = b.handle(UserUtterance(ts=at(9, 0, 5), text="not yet"))
+    assert [m.text for m in kinds(out, SpeakRequest)] == ["Alright, I'll remind you again a little later."]
+    assert kinds(b.tick(at(9, 5)), SpeakRequest) == []              # not before the snooze is over
+    out = b.tick(at(9, 10, 6))                                      # 10 min after "not yet"
+    assert [m.text for m in kinds(out, SpeakRequest)] == ["Time for your morning tablets."]  # prebaked as is
+    out = b.handle(UserUtterance(ts=at(9, 10, 9), text="done"))
+    assert [m.text for m in kinds(out, SpeakRequest)] == ["Lovely, thank you."]
+    assert kinds(b.tick(at(9, 30)), SpeakRequest) == []             # answered: gone for today

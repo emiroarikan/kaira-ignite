@@ -15,7 +15,8 @@ import logging
 import math
 import statistics
 import time
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, replace
 from typing import Optional
 
 from earable.messages import EarableFeatures
@@ -24,8 +25,8 @@ from . import guide
 from .reminders import Reminder, ReminderSchedule
 from .world import Track, WorldConfig, WorldModel
 from . import intent
-from .messages import (CallRequest, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SpeakRequest,
-                       StressEvent, UiAction, UiState, UserUtterance)
+from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, LlmReply, LlmRequest, PresenceEvent,
+                       SceneSnapshot, SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
 
 log = logging.getLogger(__name__)
 
@@ -51,6 +52,16 @@ EXPRESSIONS = {
     "describe": "listening",
     "find": "listening",
 }
+
+# Fall alert: the second prompt says the call is coming (both are prebaked; they must never wait for the network).
+FALL_PROMPT = "Can you hear me? If you're alright, tap I'm okay."
+FALL_LAST_PROMPT = "I'm going to call for help in a moment. If you're alright, tap I'm okay."
+SORRY = "Sorry, I didn't catch that. You can ask me what's around, or where your phone is."
+LOOK_LEAD_IN = "Let me have a look."  # said at once while the language model rewords the answer (prebaked)
+# A few ways to say the frequent sentences, used in turn so the station does not sound like a recording
+WAKE_REPLIES = ("Yes? I'm listening.", "I'm here. What can I do for you?", "I'm listening. Go ahead.")
+THANKS_WORDS = ("You're welcome.", "Any time.", "It's my pleasure.")
+CLOSE_WORDS = ("Alright. I'm here whenever you need me.", "Okay. Just call me if you need me.")
 
 # ---- words for what the camera sees (T-19). Everything said or shown uses VIEWER coordinates:
 # viewer_x = -camera_x, because the camera faces the person (image left is their right).
@@ -144,6 +155,7 @@ class BrainConfig:
     min_quality: float = 0.3         # ignore heart rate below this signal quality
     max_motion: float = 0.5          # ... or above this motion level
     stale_s: float = 10.0            # no valid heart rate for this long: show "--", reset the hold timer
+    resp_stale_s: float = 60.0       # a breathing rate older than this is not mentioned
     fall_min_conf: float = 0.5
     fall_countdown_s: int = 20
     fall_countdown_both_s: int = 10  # camera and IMU both saw it
@@ -155,6 +167,7 @@ class BrainConfig:
     gaze_stale_s: float = 2.0        # no PresenceEvent for this long: the eyes stop following
     expression_s: float = 6.0        # how long a short-lived expression (happy, listening) stays
     reminder_s: float = 20.0         # a spoken reminder stays on the screen this long (mode ok)
+    reminder_snooze_s: float = 600.0  # "not yet" to a reminder: it comes back after this long
     reminder_away_s: float = 300.0   # the camera has seen nobody for this long: hold reminders until someone is back
     describe_s: float = 30.0         # how long the live "what I see" map stays (it updates while open)
     remember_s: float = 900.0        # describe also mentions things out of sight, seen within this time
@@ -162,7 +175,9 @@ class BrainConfig:
     find_s: float = 12.0             # ... and the "where is it" screen
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
     scene_min_conf: float = 0.5
-    scene_max_objects: int = 6       # on the screen's map
+    person_name: str = ""            # PERSON_NAME: greetings use it ("Good morning, Anna!")
+    llm: bool = False                # a language model rewords describe answers and answers small talk (hub/llm.py)
+    scene_max_objects: int = 10      # on the screen's map
     scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
     near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
     near_dd: float = 0.6
@@ -190,6 +205,7 @@ class Brain:
         self._base_samples: list[tuple[float, float]] = []
         self._hr: Optional[float] = None
         self._hr_ts = 0.0
+        self._resp: Optional[tuple[float, float]] = None  # (ts, breaths a minute) from the earphone, at rest only
         self._above_since: Optional[float] = None
         self._below_since: Optional[float] = None
         self._cooldown_until = 0.0
@@ -213,11 +229,19 @@ class Brain:
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
+        self._find_id: Optional[int] = None         # find: the room-model id of the thing looked for (map target)
+        self._live_map_ts = 0.0                     # last map refresh driven by the camera's presence events
         self._person: Optional[tuple[float, float, Optional[float]]] = None  # last PresenceEvent: ts, x, distance
+        self._depths: deque = deque(maxlen=5)       # the person's last depth readings: the median drops spikes
         self._reminders_due: list[Reminder] = []    # due but not spoken yet (not a good moment)
         self._reminder_text: Optional[str] = None   # shown while a spoken reminder is up
         self._reminder_until = 0.0
         self._guide: Optional[dict] = None          # find: the person is being walked to the object
+        self._asked: Optional[tuple[str, object]] = None  # the yes/no question just asked: ("reminder", r) | ("breathe", None)
+        self._snoozed: list[tuple[float, Reminder]] = []  # (due again at, reminder) after "not yet"
+        self._turn: dict[str, int] = {}             # which variant of a frequent sentence comes next
+        self._llm_ref = 0
+        self._llm_wait: Optional[dict] = None       # the LlmRequest waiting for its reply: ref, kind, mode start, expr
 
     # ---- input ----
     def handle(self, msg: object) -> list:
@@ -236,6 +260,10 @@ class Brain:
         if isinstance(msg, HeadOrientation):
             self._head = (msg.ts, msg.yaw_deg)
             return []
+        if isinstance(msg, EarableButton):
+            return self._button(msg.ts)
+        if isinstance(msg, LlmReply):
+            return self._llm_reply(msg)
         return []
 
     def tick(self, now: float) -> list:
@@ -257,8 +285,8 @@ class Brain:
         elif self.mode in ("describe", "find"):
             if self.mode == "find" and self._guide is not None:
                 out += self._guide_tick(now)
-            if self.mode == "describe":  # the map follows the room even between camera snapshots
-                self._scene_ui = self._map(now)
+            # the map follows the room (and the person) even between camera snapshots
+            self._scene_ui = self._map(now)
             if self.mode in ("describe", "find") and now - self._mode_since >= (
                     c.describe_s if self.mode == "describe" else c.guide_max_s if self._guide else c.find_s):
                 self._enter_quietly("ok", now)
@@ -270,10 +298,13 @@ class Brain:
                 out.append(CallRequest(ts=now, reason="no answer after a fall"))
             elif now - self._last_prompt >= c.fall_prompt_every_s:
                 self._last_prompt = now
-                out.append(SpeakRequest(ts=now, text="Can you hear me? If you're alright, tap I'm okay.",
-                                        priority="urgent"))
+                last = self._deadline - now <= c.fall_prompt_every_s  # the call comes before the next prompt
+                out.append(SpeakRequest(ts=now, text=FALL_LAST_PROMPT if last else FALL_PROMPT, priority="urgent"))
         if self.reminders is not None:
             self._reminders_due += self.reminders.due(now)
+        if self._snoozed:
+            self._reminders_due += [r for t, r in self._snoozed if now >= t]
+            self._snoozed = [(t, r) for t, r in self._snoozed if now < t]
         if self._reminder_text is not None and now >= self._reminder_until:
             self._reminder_text = None
         # No camera (never saw anyone): we cannot tell, so speak. With a camera: only when someone is around.
@@ -283,6 +314,7 @@ class Brain:
             log.info("reminder: %s", r.text)
             self._reminder_text, self._reminder_until = r.text, now + c.reminder_s
             out += self._say(now, r.spoken(now), "happy")
+            self._asked = ("reminder", r)  # "yes" / "done" or "not yet" (comes back later)
         return out + [self._ui(now)]
 
     # ---- earable: stress (T-05) ----
@@ -293,6 +325,8 @@ class Brain:
         if not valid:
             return []  # the earphone is out, or the person moves: ignore the vitals
         self._hr, self._hr_ts = f.hr_bpm, now
+        if f.resp_rate_bpm is not None and 6 <= f.resp_rate_bpm <= 40:  # outside: not a breathing rhythm
+            self._resp = (now, f.resp_rate_bpm)
         if self.baseline is None:
             self._base_samples.append((now, f.hr_bpm))
             if now - self._base_samples[0][0] >= c.baseline_s and len(self._base_samples) >= c.baseline_min_samples:
@@ -347,6 +381,10 @@ class Brain:
         self._last_prompt = now
         return self._enter("fall_alert", now, "Oh! Are you alright? If you can, tap I'm okay.", urgent=True)
 
+    def expecting_reply(self, now: float) -> bool:
+        """The station just spoke and waits for an answer (no wake word needed until then)."""
+        return now <= self._listen_until
+
     # ---- speech: what the person said (hub/intent.py) ----
     def _heard(self, u: UserUtterance) -> list:
         """Act on speech only when it is for us: wake word, a reply right after we spoke, or an emergency."""
@@ -360,6 +398,10 @@ class Brain:
             return [] if alert else self._ask_for_help(now)
         if k == "call" or (k == "yes" and self.mode == "fall_alert"):
             return self._act(UiAction(ts=now, action="call"))
+        if k == "stop":
+            return self._hush(now)
+        if k in ("yes", "no", "okay") and self.mode == "ok" and self._asked is not None and now <= self._listen_until:
+            return self._answered(now, yes=k != "no")
         if k in ("no", "im_ok"):
             if self.mode != "ok":
                 return self._act(UiAction(ts=now, action="im_ok"))
@@ -369,7 +411,7 @@ class Brain:
         if k == "thanks":
             if self.mode in ("describe", "find"):
                 return self._act(UiAction(ts=now, action="im_ok"))
-            return self._say(now, "You're welcome.", "happy")
+            return self._say(now, self._vary("thanks", THANKS_WORDS), "happy")
         if k in ("describe", "find", "check_in", "relax"):
             if self.mode in ("describe", "find"):  # a new question replaces the open answer
                 self._enter_quietly("ok", now)
@@ -377,13 +419,95 @@ class Brain:
                 return self._say(now, "Let's finish this first. Tap I'm okay when you're ready.", "listening")
             return self._act(UiAction(ts=now, action=k, target=i.target))
         if k == "wake":
-            return self._say(now, "Yes? I'm listening.", "listening")
+            return self._say(now, self._vary("wake", WAKE_REPLIES), "listening")
         if k == "greeting":
-            return self._say(now, f"{_greeting(now)}! How can I help?", "happy")
-        if k == "yes":
+            return self._say(now, f"{_greeting(now, self.cfg.person_name)}! How can I help?", "happy")
+        if k in ("yes", "okay"):
+            return []  # nothing was asked: a plain "okay" after an answer needs no reply
+        if self.cfg.llm and self.mode in ("ok", "describe", "find") and i.text:
+            return [self._ask_llm(now, "chat", i.text, SORRY, "happy", self._chat_context(now))]
+        return self._say(now, SORRY, "listening")
+
+    # ---- language model (hub/llm.py): asked, then the reply comes back as an LlmReply ----
+    def _ask_llm(self, now: float, kind: str, text: str, fallback: str, expr: str, context: str = "") -> LlmRequest:
+        self._llm_ref += 1
+        self._llm_wait = {"ref": self._llm_ref, "kind": kind, "since": self._mode_since, "expr": expr}
+        return LlmRequest(ts=now, ref=self._llm_ref, kind=kind, text=text, fallback=fallback, context=context)
+
+    def _llm_reply(self, r: LlmReply) -> list:
+        """Say the reply, unless the moment has passed: a newer question, "stop", or the mode changed meanwhile."""
+        w = self._llm_wait
+        if w is None or r.ref != w["ref"] or self._mode_since != w["since"]:
             return []
-        return self._say(now, "Sorry, I didn't catch that. You can ask me what's around, or where your phone is.",
-                          "listening")
+        self._llm_wait = None
+        if w["kind"] == "describe":
+            if self.mode != "describe":
+                return []
+            self._answer = r.text  # the screen shows the words that are spoken
+        return self._say(r.ts, r.text, w["expr"])
+
+    def _chat_context(self, now: float) -> str:
+        t = time.localtime(now)
+        parts = [f"It is {time.strftime('%A %-d %B, %H:%M', t)}."]
+        if self.cfg.person_name:
+            parts.append(f"The person's name is {self.cfg.person_name}.")
+        seen = sorted({friendly(x.label) for x in self.world.things(now) if self.world.visible(x, now)
+                       and x.label != "person"})
+        if seen:
+            parts.append("The camera sees: " + ", ".join(seen) + ".")
+        return " ".join(parts)
+
+    def _button(self, now: float) -> list:
+        """The earphone button: a hands-free "I'm okay" / "done" / "I'm listening" (no screen, no microphone needed)."""
+        if self.mode == "calling":
+            return []  # an accidental press must not cancel a call for help (the screen's I'm okay can)
+        if self.mode != "ok":
+            return self._act(UiAction(ts=now, action="im_ok"))  # fall alert, stress, breathing, an open answer
+        if self._reminder_text is not None:
+            self._asked = None
+            return self._act(UiAction(ts=now, action="im_ok"))  # "Lovely, thank you."
+        return self._say(now, self._vary("wake", WAKE_REPLIES), "listening")  # a reply needs no wake word now
+
+    def _answered(self, now: float, yes: bool) -> list:
+        """'Yes' / 'no' / 'okay' to the question the station just asked."""
+        topic, item = self._asked
+        self._asked = None
+        if topic == "reminder":
+            self._reminder_text = None
+            if yes:
+                return self._say(now, "Lovely, thank you.", "happy")
+            self._snoozed.append((now + self.cfg.reminder_snooze_s, replace(item, clock=None)))  # no time said again
+            return self._say(now, "Alright, I'll remind you again a little later.", "happy")
+        if topic == "breathe" and yes:
+            return self._act(UiAction(ts=now, action="relax"))
+        return self._say(now, self._vary("close", CLOSE_WORDS), "happy")
+
+    def _vary(self, key: str, options: tuple[str, ...]) -> str:
+        """The next of a few ways to say the same thing, in turn (all of them are prebaked)."""
+        i = self._turn.get(key, 0)
+        self._turn[key] = i + 1
+        return options[i % len(options)]
+
+    def _hush(self, now: float) -> list:
+        """'Stop' / 'be quiet': the speech stops at once. A looking screen or the breathing exercise ends with it
+        (quietly); during a fall alert or a call it means "I'm okay", as before."""
+        if self.mode in ("fall_alert", "calling"):
+            return self._act(UiAction(ts=now, action="im_ok"))
+        if self.mode == "breathing":
+            self._relax_until = None
+            self._cooldown_until = now + self.cfg.cooldown_s
+        if self.mode in ("describe", "find", "breathing"):
+            self._enter_quietly("ok", now)
+        self._listen_until = 0.0  # the conversation is over: back to the wake word
+        self._expr_until = 0.0
+        self._llm_wait = None     # and a reworded answer still on its way is not said
+        return [SpeakRequest(ts=now, text="", priority="urgent", interrupt=True), self._ui(now)]
+
+    def speech_finished(self, now: float) -> None:
+        """The speaker finished a sentence: the reply window starts now, not when the sentence was asked for
+        (a long answer, or one that waited behind another, would otherwise use up the window while playing)."""
+        if self._listen_until:
+            self._listen_until = max(self._listen_until, now + self.cfg.listen_window_s)
 
     def _ask_for_help(self, now: float) -> list:
         """'Help!' or 'I fell': the same safety flow as a fall. Without an answer it calls when the countdown ends."""
@@ -396,14 +520,35 @@ class Brain:
     def _presence(self, p: PresenceEvent) -> list:
         c, now = self.cfg, p.ts
         back = self._seen_ts is None or now - self._seen_ts >= c.greet_after_s
-        self._person = (now, p.x, p.distance_m)
+        if self._person is None or now - self._person[0] > 1.0:  # a new sighting: old depths are someone else's
+            self._depths.clear()
+        if p.distance_m is not None:
+            self._depths.append(p.distance_m)
+        # x is already smoothed on the camera; depth is not, and stereo depth on a person jumps now and then
+        self._person = (now, p.x, statistics.median(self._depths) if self._depths else None)
         self._seen_ts, self._gaze = now, max(-1.0, min(1.0, -p.x))  # mirrored: the camera faces the person
         if back and self.mode == "ok":
             log.info("person arrived")
-            return self._say(now, f"{_greeting(now)}! It's lovely to see you.", "happy")
+            return self._say(now, arrival_words(now, self.cfg.person_name), "happy")
         if now - self._ui_ts >= 0.25:  # let the eyes follow, but not faster than 4 screen updates a second
+            if self.mode in ("describe", "find") and now - self._live_map_ts >= 0.5:  # "you" moves on the map
+                self._live_map_ts = now
+                self._scene_ui = self._map(now)
+                self._follow_pointer(now)
             return [self._ui(now)]
         return []
+
+    def _follow_pointer(self, now: float) -> None:
+        """Guided find: the arrow follows the person between the spoken hints (those stay on the 1 s tick)."""
+        g = self._guide
+        if self.mode != "find" or g is None or not self._pointer_ui or g["mem"].pos() is None:
+            return
+        pos = self._user_pos(now)
+        if pos is None:
+            return
+        right, forward = self._relative(now, *pos, *g["mem"].pos())
+        self._pointer_ui = {**self._pointer_ui, "right_m": round(right, 2), "forward_m": round(forward, 2),
+                            "aligned": self.heading_aligned(now)}
 
     # ---- screen ----
     def _action(self, a: UiAction) -> list:
@@ -426,7 +571,7 @@ class Brain:
             self._relax_until = None
             if fell:
                 return self._enter("ok", now, "Oh, I'm so glad you're okay. I'll stay right here.", expr="happy")
-            return self._enter("ok", now, "Alright. I'm here whenever you need me.")
+            return self._enter("ok", now, self._vary("close", CLOSE_WORDS))
         if a.action == "call" and self.mode != "calling":
             self._deadline = None
             self._relax_until = None
@@ -441,7 +586,11 @@ class Brain:
             return self._say(now, "Lovely, thank you.", "happy")
         if a.action == "check_in":
             self._reminder_text = None
-            return self._say(now, self._check_in_text(now), "listening")
+            quick = self._hr_quick(now) or (self._breaths(now) or 0) > 20
+            out = self._say(now, self._check_in_text(now) + (" Shall we breathe together?" if quick else ""),
+                            "listening")
+            self._asked = ("breathe", None) if quick else None
+            return out
         if a.action == "relax":
             self._relax_until = now + self.cfg.relax_s
             self._cooldown_until = now + self.cfg.relax_s + self.cfg.cooldown_s
@@ -458,10 +607,12 @@ class Brain:
         """Update the digital twin of the room. While the map is open it follows every change live."""
         self._scene = snap
         events = self.world.update(snap)
-        if self.mode != "describe":
+        if self.mode not in ("describe", "find"):
             return []
         now = snap.ts
         self._scene_ui = self._map(now)
+        if self.mode == "find":  # the find map follows the room; "has moved" is only said on the describe map
+            return [self._ui(now)]
         out: list = []
         moved = [e.track for e in events if e.kind == "moved"]
         if moved and now - self._moved_said >= self.cfg.moved_say_every_s:
@@ -472,34 +623,55 @@ class Brain:
         return out + [self._ui(now)]
 
     def _me(self, now: float) -> Optional[Track]:
-        """The nearest person in view: almost always the one asking, so never described to themselves."""
+        """The person in view who is asking: the most recently seen, then the nearest. A person walking fast can leave
+        a stale track behind for a few seconds; the fresh one wins, so that ghost is never 'you'."""
         people = [t for t in self.world.things(now, include_people=True)
                   if t.label == "person" and self.world.visible(t, now)]
-        return people[0] if people else None
+        if not people:
+            return None
+        return min(people, key=lambda t: (-round(t.ts, 1), t.distance_m if t.distance_m is not None else math.inf))
 
-    def _map(self, now: float) -> list[dict]:
+    def _user_pos(self, now: float) -> Optional[tuple[float, float]]:
+        """Where the person asking stands (sideways m, depth m, camera frame): the 10 Hz camera presence with its
+        depth median while fresh, else their 1 Hz room-model track. None when nobody is located."""
+        p = self._person
+        if p is not None and p[2] is not None and now - p[0] <= self.cfg.guide_person_fresh_s:
+            return self._person_pos()
         me = self._me(now)
-        items = self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
-        if items and items[0].get("you") and me is not None and me.pos() is not None:
-            # which way they face, for the arrow on "You": screen degrees, 0 = up (away from the station), clockwise;
-            # mirrored like x because the map is drawn as you see it when you face the station
-            items[0]["facing_deg"] = round(-math.degrees(self.facing(now, *me.pos())))
-            items[0]["aligned"] = self._anchor is not None and now - self._anchor[2] <= self.cfg.heading_anchor_s
+        return me.pos() if me is not None else None
+
+    def _map(self, now: float, target_id: Optional[int] = None) -> list[dict]:
+        me, pos = self._me(now), self._user_pos(now)
+        target = target_id if target_id is not None else self._find_id if self.mode == "find" else None
+        items = self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects,
+                                     target_id=target)
+        if pos is not None:
+            if not (items and items[0].get("you")):  # located by the camera before the room model caught up
+                items.insert(0, {"id": 0, "label": "you", "you": True, "visible": True, "age_s": 0.0, "moved": False})
+            you = items[0]
+            # the same position find and describe use (mirrored: the map is drawn as seen facing the station)
+            you["x"] = round(-self.world.image_x_of(*pos), 2)
+            you["distance_m"] = round(pos[1], 2)
+            you["lat_m"], you["dep_m"] = round(-pos[0], 2), round(pos[1], 2)
+            # which way they face, for the arrow on "You": screen degrees, 0 = up (away from the station), clockwise
+            you["facing_deg"] = round(-math.degrees(self.facing(now, *pos)))
+            you["aligned"] = self.heading_aligned(now)
         return items
 
-    def _from_person(self, me: Optional[Track], t: Track) -> Optional[tuple[float, float]]:
+    def _from_person(self, pos: Optional[tuple[float, float]], t: Track, now: float) -> Optional[tuple[float, float]]:
         """(right_m, forward_m) of a thing as the PERSON sees it (the camera is on the station, not on the person):
         from where they stand, facing the way the earphone says (or the station). None if a position is unknown."""
-        if me is None or me.pos() is None or t.pos() is None:
+        if pos is None or t.pos() is None:
             return None
-        now = self.world.last_ts or me.ts
-        return self._relative(now, *me.pos(), *t.pos())
+        return self._relative(now, *pos, *t.pos())
 
-    def _where_words(self, t: Track, me: Optional[Track] = None) -> str:
-        rel = self._from_person(me, t)
+    def _where_words(self, t: Track, pos: Optional[tuple[float, float]], now: float) -> str:
+        rel = self._from_person(pos, t, now)
         if rel is not None:
-            return f"{_with_article(friendly(t.label))} {guide.around_words(*rel, self.cfg.step_m)}"
-        part = f"{_with_article(friendly(t.label))} {direction_words(-self.world.image_x(t))}"
+            on = f" on the {friendly(t.near)}," if t.near and _rel(t) == "on" else ""  # "a cup on the table, ahead"
+            return f"{_with_article(friendly(t.label))}{on} {guide.around_words(*rel, self.cfg.step_m)}"
+        on = f" on the {friendly(t.near)}," if t.near and _rel(t) == "on" else ""
+        part = f"{_with_article(friendly(t.label))}{on} {direction_words(-self.world.image_x(t))}"
         dist = distance_words(t.distance_m)
         if dist:
             part += f" {dist}" if dist.startswith("within") else f" {dist} away"
@@ -509,15 +681,17 @@ class Brain:
         snap = self._scene
         if snap is None or now - snap.ts > self.cfg.scene_fresh_s:
             return self._say(now, "I'm sorry, my eyes aren't ready yet. Ask me again a little later.", "listening")
-        me = self._me(now)
-        located = me is not None and me.pos() is not None
+        me, pos = self._me(now), self._user_pos(now)
+        located = pos is not None
         things = [t for t in self.world.things(now, include_people=True) if t is not me]
         if located:  # nearest to the person first, not nearest to the station
-            things.sort(key=lambda t: math.hypot(*self._from_person(me, t)) if t.pos() else math.inf)
-        in_view = [t for t in things if t.ts == snap.ts]
-        remembered = [t for t in things if t.ts != snap.ts and t.label != "person" and now - t.ts <= self.cfg.remember_s]
+            things.sort(key=lambda t: math.hypot(*self._from_person(pos, t, now)) if t.pos() else math.inf)
+        # in view: seen within the last few seconds (one missed frame does not hide a cup), like the map; people only
+        # in the latest frame, since they move and an old track of the person asking could be described to them
+        in_view = [t for t in things if (t.ts == snap.ts if t.label == "person" else self.world.visible(t, now))]
+        remembered = [t for t in things if t not in in_view and t.label != "person" and now - t.ts <= self.cfg.remember_s]
         if in_view:
-            parts = [self._where_words(t, me if located else None) for t in in_view[:self.cfg.scene_say_max]]
+            parts = [self._where_words(t, pos, now) for t in in_view[:self.cfg.scene_say_max]]
             text = "I can see " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]) + "."
             if not located:  # the directions are from the station's side then: say so
                 text = "I can't see where you are, so imagine standing in front of me. " + text
@@ -525,9 +699,12 @@ class Brain:
             text = "I can't see anything I recognise right now."
         if remembered:  # the twin remembers what is hidden or out of view
             r = sorted(remembered, key=lambda t: -t.ts)[:2]
-            words = [f"{_with_article(friendly(t.label))}" + (f" near the {friendly(t.near)}" if t.near else "")
+            words = [f"{_with_article(friendly(t.label))}" + (f" {_rel(t)} the {friendly(t.near)}" if t.near else "")
                      for t in r]
             text += " Out of sight, I remember " + " and ".join(words) + "."
+        if self.cfg.llm and in_view:  # a prebaked lead-in now; the reworded answer follows (or the template, if slow)
+            out = self._enter("describe", now, LOOK_LEAD_IN, expr="listening", answer=text, scene=self._map(now))
+            return out + [self._ask_llm(now, "describe", text, text, "listening")]
         return self._enter("describe", now, text, expr="listening", answer=text, scene=self._map(now))
 
     def _find(self, now: float, target: Optional[str]) -> list:
@@ -539,6 +716,7 @@ class Brain:
             return self._say(now, "I can't look for people yet, but I can tell you what I see.", "listening")
         name = friendly(label)
         mem = self.world.best(label)
+        self._find_id = mem.id if mem is not None else None
         if mem is None and label not in COCO:
             text = f"I'm sorry, I can't recognise your {name} yet. I can look for things like a phone, a cup or a remote."
             return self._say(now, text, "listening")
@@ -550,10 +728,12 @@ class Brain:
         rel = self._person_relative(now, mem)
         if rel is not None:
             right, forward = rel
-            text = self._guided_text(name, right, forward, age)
+            text = self._guided_text(now, name, right, forward, age)
             pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1),
-                       "right_m": round(right, 2), "forward_m": round(forward, 2), "guiding": True}
-            out = self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
+                       "right_m": round(right, 2), "forward_m": round(forward, 2), "guiding": True,
+                       "aligned": self.heading_aligned(now), "id": mem.id}
+            out = self._enter("find", now, text, expr="happy", answer=text, pointer=pointer,
+                              scene=self._map(now, target_id=mem.id))
             if guide.total_m(right, forward) >= self.cfg.guide_near_m:  # next to it already: nothing to guide
                 self._guide = {"label": label, "name": name, "mem": mem, "say_ts": now, "total": guide.total_m(right, forward),
                                "pos": self._person_pos()}
@@ -563,7 +743,7 @@ class Brain:
         where = "straight ahead of me" if abs(vx) <= 0.12 else direction_words(vx)
         text = f"Your {name} is {where}"
         if mem.near:
-            text += f", near the {friendly(mem.near)}"
+            text += f", {_rel(mem)} the {friendly(mem.near)}"
         dist = distance_words(mem.distance_m)
         if dist == "within arm's reach":
             text += ", within arm's reach of me"
@@ -571,29 +751,30 @@ class Brain:
             text += f", {dist} from me"
         text += f". I saw it {age_words(age)}."
         pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1),
-                   "right_m": None, "forward_m": None, "guiding": False}
-        return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
+                   "right_m": None, "forward_m": None, "guiding": False, "id": mem.id}
+        return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer,
+                           scene=self._map(now, target_id=mem.id))
 
     # ---- where the person faces: the camera locates them, the earphone says how far they turned ----
     def _align_heading(self, now: float) -> None:
         """The person faces the station right now (tapped it, spoke to it): remember which earphone yaw that is."""
-        h, me = self._head, self._me(now)
-        if h is None or now - h[0] > 2.0:
+        h, pos = self._head, self._user_pos(now)
+        if h is None or now - h[0] > 2.0 or pos is None:
             return
-        if me is not None and me.pos() is not None:   # "you" on the map (room model)
-            pl, pd = me.pos()
-        elif self._person and self._person[2] is not None and now - self._person[0] <= 2.0:
-            pl, pd = self._person_pos()
-        else:
-            return
+        pl, pd = pos
         self._anchor = (math.atan2(-pl, -pd), h[1], now)
         log.info("head direction aligned to the room (yaw %.0f deg)", h[1])
+
+    def heading_aligned(self, now: float) -> bool:
+        """True while the facing direction comes from the earphone (aligned recently, fresh head data)."""
+        a, h = self._anchor, self._head
+        return bool(a and h and now - a[2] <= self.cfg.heading_anchor_s and now - h[0] <= 2.0)
 
     def facing(self, now: float, pl: float, pd: float) -> float:
         """Facing angle in the camera's top view (0 = away from the station, clockwise). Without an aligned earphone
         heading: towards the station, which is how people stand when they talk to it."""
         a, h = self._anchor, self._head
-        if a and h and now - a[2] <= self.cfg.heading_anchor_s and now - h[0] <= 2.0:
+        if self.heading_aligned(now):
             return a[0] - math.radians(h[1] - a[1])  # yaw + = turned left = counter-clockwise from above
         return math.atan2(-pl, -pd)
 
@@ -615,14 +796,18 @@ class Brain:
         _, x, d = self._person  # type: ignore[misc]
         return guide.lateral_m(x, d, self.cfg.hfov_deg), d
 
-    def _guided_text(self, name: str, right: float, forward: float, age: float) -> str:
+    def _guided_text(self, now: float, name: str, right: float, forward: float, age: float) -> str:
         if guide.total_m(right, forward) < self.cfg.guide_near_m:
             text = f"Your {name} is right next to you, you should be able to reach it."
         else:
-            text = f"Your {name} is {guide.steps_words(right, forward, self.cfg.step_m)}."
+            text = f"Your {name} is {self._steps(now, right, forward)}."
         if age >= 20:
             text += f" I last saw it {age_words(age)}."
         return text
+
+    def _steps(self, now: float, right: float, forward: float) -> str:
+        """Step directions; 'towards me' only while the person is taken to face the station."""
+        return guide.steps_words(right, forward, self.cfg.step_m, facing_station=not self.heading_aligned(now))
 
     def _guide_tick(self, now: float) -> list:
         g, c = self._guide, self.cfg
@@ -639,7 +824,7 @@ class Brain:
         total = guide.total_m(right, forward)
         if self._pointer_ui:
             self._pointer_ui = {**self._pointer_ui, "right_m": round(right, 2), "forward_m": round(forward, 2),
-                                "guiding": total >= c.guide_near_m}
+                                "guiding": total >= c.guide_near_m, "aligned": self.heading_aligned(now)}
         if total < c.guide_near_m:
             self._guide = None
             self._mode_since = now  # keep the happy ending on screen for a while
@@ -652,11 +837,11 @@ class Brain:
         if math.hypot(lat - g["pos"][0], d - g["pos"][1]) < c.guide_moved_m:
             return []
         if total > g["total"] + 0.15:
-            text, expr = f"Let me help again. It's {guide.steps_words(right, forward, c.step_m)}.", "listening"
+            text, expr = f"Let me help again. It's {self._steps(now, right, forward)}.", "listening"
         elif total < 1.2:
             text, expr = "You're getting close.", "happy"
         else:
-            text, expr = guide.nudge_words(right, forward) + ".", "listening"
+            text, expr = guide.nudge_words(right, forward, not self.heading_aligned(now)) + ".", "listening"
         g.update(say_ts=now, total=total, pos=(lat, d))
         self._answer = text
         return self._say(now, text, expr)
@@ -664,9 +849,22 @@ class Brain:
     def _check_in_text(self, now: float) -> str:
         if not self._hr_fresh(now):
             return "I'm here with you. I can't feel your heartbeat right now. Is the earphone in?"
-        steady = self.baseline is None or self._hr / self.baseline < self.cfg.stress_ratio
-        how = "nice and steady" if steady else "a little quick"
-        return f"I'm here with you. Your heart is {how}, at {round(self._hr)} beats a minute."
+        how = "a little quick" if self._hr_quick(now) else "nice and steady"
+        text = f"I'm here with you. Your heart is {how}, at {round(self._hr)} beats a minute"
+        r = self._breaths(now)
+        if r is not None:
+            calm = "a little fast" if r > 20 else "slow and calm" if r < 12 else "calm"
+            text += f", and your breathing is {calm}"  # no number: the in-ear estimate is rough (T-33)
+        return text + "."
+
+    def _breaths(self, now: float) -> Optional[float]:
+        """Breaths a minute from the earphone, if measured recently (it needs 30 s of rest)."""
+        if self._resp is None or now - self._resp[0] > self.cfg.resp_stale_s:
+            return None
+        return self._resp[1]
+
+    def _hr_quick(self, now: float) -> bool:
+        return self._hr_fresh(now) and self.baseline is not None and self._hr / self.baseline >= self.cfg.stress_ratio
 
     # ---- helpers ----
     def _enter_quietly(self, mode: str, now: float) -> None:
@@ -688,6 +886,7 @@ class Brain:
         if mode != "breathing":
             self._relax_until = None
         self._listen_until = now + self.cfg.listen_window_s
+        self._asked = None
         if expr:
             return self._say(now, say, expr, urgent)
         return [SpeakRequest(ts=now, text=say, priority="urgent" if urgent else "normal", interrupt=urgent),
@@ -697,6 +896,7 @@ class Brain:
         """Speak without changing the mode; the face shows `expr` for a few seconds."""
         self._expr, self._expr_until = expr, now + self.cfg.expression_s
         self._listen_until = now + self.cfg.listen_window_s  # the person may answer without the wake word
+        self._asked = None  # a new sentence replaces the open question (the caller sets a new one)
         return [SpeakRequest(ts=now, text=text, priority="urgent" if urgent else "normal", interrupt=urgent),
                 self._ui(now)]
 
@@ -716,14 +916,26 @@ class Brain:
         return UiState(ts=now, mode=self.mode, message=message,
                        hr_bpm=round(self._hr) if self._hr_fresh(now) else None, countdown_s=countdown,
                        expression=expr, gaze_x=round(self._gaze, 2) if seen else None,
-                       scene=self._scene_ui if self.mode == "describe" else None,
+                       scene=self._scene_ui if self.mode in ("describe", "find") else None,
                        pointer=self._pointer_ui if self.mode == "find" else None)
 
 
-def _greeting(ts: float) -> str:
+def _rel(t: Track) -> str:
+    """'on' (the cup is on the table) or 'near' (next to it)."""
+    return "on" if getattr(t, "on", False) else "near"
+
+
+def _greeting(ts: float, name: str = "") -> str:
     hour = time.localtime(ts).tm_hour
     if 5 <= hour < 12:
-        return "Good morning"
-    if 12 <= hour < 18:
-        return "Good afternoon"
-    return "Good evening" if 18 <= hour < 23 else "Hello"
+        g = "Good morning"
+    elif 12 <= hour < 18:
+        g = "Good afternoon"
+    else:
+        g = "Good evening" if 18 <= hour < 23 else "Hello"
+    return f"{g}, {name}" if name else g
+
+
+def arrival_words(ts: float, name: str = "") -> str:
+    """What the station says when the person comes back into view."""
+    return f"{_greeting(ts, name)}! It's lovely to see you."

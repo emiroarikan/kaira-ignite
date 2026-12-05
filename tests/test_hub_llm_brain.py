@@ -1,0 +1,54 @@
+"""T-34: what the brain asks the language model, and what it does with the reply (no model involved)."""
+from hub.brain import LOOK_LEAD_IN, SORRY, Brain, BrainConfig
+from hub.messages import LlmReply, LlmRequest, SceneSnapshot, SeenObject, SpeakRequest, UiState, UserUtterance
+
+
+def brain_with_a_cup(llm=True):
+    b = Brain(BrainConfig(llm=llm, listen_window_s=12))
+    for t in range(90, 93):
+        b.handle(SceneSnapshot(ts=t, objects=[SeenObject("cup", 0.9, 0.3, 1.2)]))
+    return b
+
+
+def spoken(out):
+    return [m.text for m in out if isinstance(m, SpeakRequest)]
+
+
+def asked(out):
+    return [m for m in out if isinstance(m, LlmRequest)]
+
+
+def test_describe_says_a_lead_in_then_the_reworded_answer():
+    b = brain_with_a_cup()
+    out = b.handle(UserUtterance(ts=93, text="Kaira, what's around me"))
+    assert spoken(out) == [LOOK_LEAD_IN] and len(asked(out)) == 1
+    r = asked(out)[0]
+    assert r.kind == "describe" and "cup" in r.text and r.fallback == r.text
+    out = b.handle(LlmReply(ts=94, ref=r.ref, kind="describe", text="I can see your cup right in front of me.",
+                            from_model=True))
+    assert spoken(out) == ["I can see your cup right in front of me."]
+    assert [m for m in out if isinstance(m, UiState)][-1].message == "I can see your cup right in front of me."
+
+
+def test_a_late_reply_after_stop_or_a_new_question_is_not_said():
+    b = brain_with_a_cup()
+    r1 = asked(b.handle(UserUtterance(ts=93, text="Kaira, what's around me")))[0]
+    b.handle(UserUtterance(ts=93.5, text="stop"))
+    assert b.handle(LlmReply(ts=94, ref=r1.ref, kind="describe", text="late")) == []
+    r2 = asked(b.handle(UserUtterance(ts=95, text="Kaira, tell me a joke")))[0]
+    r3 = asked(b.handle(UserUtterance(ts=96, text="Kaira, sing me a song")))[0]
+    assert b.handle(LlmReply(ts=97, ref=r2.ref, kind="chat", text="old")) == []    # replaced by the newer one
+    assert spoken(b.handle(LlmReply(ts=97, ref=r3.ref, kind="chat", text="La la la."))) == ["La la la."]
+
+
+def test_small_talk_goes_to_the_model_but_safety_never_does():
+    b = brain_with_a_cup()
+    out = b.handle(UserUtterance(ts=93, text="Kaira, what day is it today?"))   # the cup is in view
+    assert asked(out) and asked(out)[0].kind == "chat" and asked(out)[0].fallback == SORRY and not spoken(out)
+    assert "cup" in asked(out)[0].context
+    for text in ("Help!", "Kaira, where is my cup?", "Kaira, how am I"):
+        assert not asked(b.handle(UserUtterance(ts=110, text=text))), text
+    plain = brain_with_a_cup(llm=False)                                 # without a model: the template, as before
+    out = plain.handle(UserUtterance(ts=100, text="Kaira, what day is it today?"))
+    assert spoken(out) == [SORRY] and not asked(out)
+    assert not asked(plain.handle(UserUtterance(ts=101, text="Kaira, what's around me")))

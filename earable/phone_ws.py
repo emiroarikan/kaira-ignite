@@ -18,7 +18,7 @@ import logging
 import time
 from typing import Any, Callable, Optional
 
-from hub.messages import FallEvent, HeadOrientation
+from hub.messages import EarableButton, FallEvent, HeadOrientation
 
 from .fall import FallWatcher, WornHistory
 from .heading import HeadingTracker
@@ -40,6 +40,25 @@ def _default_client(url: str) -> Any:
     from open_wearables.ipc import OpenWearableIPCClient  # only needed for the real device
 
     return OpenWearableIPCClient(url)
+
+
+def button_pressed(data: Any) -> Optional[bool]:
+    """True for a press, False for a release, None if unknown. The app library sends ButtonEvent.pressed/released
+    (open_earable_flutter, from the device byte 1/0); how the relay writes it in JSON is not documented, so accept
+    the likely forms: "pressed", "ButtonEvent.pressed", 1/0, true/false, or a dict holding one of those."""
+    if isinstance(data, dict):
+        for k in ("event", "state", "button_state", "buttonState", "value", "name", "type"):
+            if k in data:
+                return button_pressed(data[k])
+        return None
+    if isinstance(data, bool):
+        return data
+    if isinstance(data, (int, float)):
+        return {1: True, 0: False}.get(int(data))
+    if isinstance(data, str):
+        t = data.lower()
+        return False if "release" in t else True if "press" in t else None
+    return None
 
 
 def pick_sensors(sensors: list) -> dict[str, tuple[str, list[str]]]:
@@ -75,7 +94,10 @@ class PhoneEarable:
         publish_fall: Optional[Callable[[FallEvent], None]] = None,
         worn_kwargs: Optional[dict] = None,
         publish_heading: Optional[Callable[[HeadOrientation], None]] = None,
+        publish_button: Optional[Callable[[EarableButton], None]] = None,
     ) -> None:
+        self.publish_button = publish_button  # EarableButton per press (None: the button is not watched)
+        self._pressed_ts = 0.0
         self.publish_heading = publish_heading  # HeadOrientation about 5 times a second (None: not tracked)
         self.heading = HeadingTracker()
         self._imu: dict[str, list[float]] = {}  # last acc / mag sample for the heading tracker
@@ -198,6 +220,10 @@ class PhoneEarable:
         log.info("streaming from %s (%s)", dev.name, ", ".join(chosen))
         tasks = [asyncio.create_task(self._pump(sub, chans)) for sub, chans in subs]
         tasks.append(asyncio.create_task(self._watchdog()))
+        button = await self._button_stream(wearable)
+        if button is not None:
+            tasks.append(asyncio.create_task(self._buttons(button)))
+            subs.append((button, []))
         try:
             done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             for t in done:
@@ -210,6 +236,32 @@ class PhoneEarable:
             for sub, _ in subs:
                 with contextlib.suppress(Exception):
                     await asyncio.wait_for(sub.close(), 1.0)
+
+    async def _button_stream(self, wearable: Any) -> Any:
+        if self.publish_button is None:
+            return None
+        try:
+            return await wearable.streams.button_events()
+        except Exception as e:  # noqa: BLE001 - an older relay without buttons must not stop the heart rate
+            log.info("earphone button not available through the relay (%s)", e)
+            return None
+
+    async def _buttons(self, sub: Any) -> None:
+        """One EarableButton per press. The first event right after subscribing is the current state, not a press.
+        Never ends by itself (the session must not end when the button stream does)."""
+        start = time.monotonic()
+        try:
+            async for ev in sub:
+                data = getattr(ev, "data", ev)
+                pressed = button_pressed(data)
+                log.info("earphone button event %r -> %s", data, pressed)  # the relay's format is not documented
+                now = time.monotonic()
+                if pressed and now - start > 0.5 and now - self._pressed_ts > 0.4:  # skip the state read, bounces
+                    self._pressed_ts = now
+                    self.publish_button(EarableButton(ts=time.time()))
+        except Exception as e:  # noqa: BLE001
+            log.warning("earphone button stream failed: %s", e)
+        await asyncio.Event().wait()
 
     async def _pump(self, sub: Any, chans: list[str]) -> None:
         is_ppg = chans[0].startswith("ppg.")

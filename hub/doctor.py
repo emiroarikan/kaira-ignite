@@ -276,11 +276,43 @@ def check_jetson() -> None:
            "present" if rule.exists() else "missing (needs sudo, agree first: AGENTS.md rule 12): " + UDEV_FIX)
 
 
+def check_llm(deep: bool) -> None:
+    """The scoped language model (D-018). --deep sends one short chat request and times it (costs a fraction of a cent)."""
+    backend = os.environ.get("LLM_BACKEND", "templates").lower()
+    if backend in ("templates", "", "none"):
+        report("ok", "words", "LLM_BACKEND=templates (fixed sentences, nothing sent)")
+        return
+    sys.path.insert(0, str(ROOT))
+    try:
+        from hub.llm import get_llm
+        from hub.messages import LlmRequest
+
+        llm = get_llm(backend)
+    except Exception as e:  # noqa: BLE001
+        report("FAIL", "words", f"LLM_BACKEND={backend}: {e} (the station falls back to the fixed sentences)")
+        return
+    report("ok", "words", f"LLM_BACKEND={backend} ({getattr(llm, 'model', type(llm).__name__)})")
+    if deep:
+        limit = float(os.environ.get("LLM_TIMEOUT_S", "1.5"))
+        req = LlmRequest(ts=time.time(), ref=0, kind="chat", text="hello kaira", fallback="", context="")
+        try:
+            if hasattr(llm, "warm_up"):
+                llm.warm_up()
+            t = time.time()
+            text = llm.reply(req)
+            dt = time.time() - t
+            report("ok" if text and dt <= limit else "warn", "words reply",
+                   f"{dt:.2f} s (limit {limit:.1f} s): {text!r}" if text else f"no usable reply in {dt:.2f} s")
+        except Exception as e:  # noqa: BLE001
+            report("FAIL", "words reply", str(e))
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="hub.doctor")
     p.add_argument("--phone", default=None, help="phone relay URL (default: EARABLE_WS_URL)")
     p.add_argument("--port", type=int, default=8080)
-    p.add_argument("--deep", action="store_true", help="also boot the OAK once and time one speech synthesis")
+    p.add_argument("--deep", action="store_true",
+                   help="also boot the OAK once, time one speech synthesis and one language model reply")
     a = p.parse_args()
     try:
         from dotenv import load_dotenv
@@ -296,6 +328,7 @@ def main() -> None:
     check_phone(a.phone or os.environ.get("EARABLE_WS_URL"))
     check_voice(a.deep)
     check_cloud()
+    check_llm(a.deep)
     check_audio()
     check_microphone()
     check_stt(a.deep)

@@ -24,8 +24,9 @@ class FallEvent:
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find"]
+    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find", "touch"]
     target: Optional[str] = None  # "find": what to look for, a COCO label such as "cup" or "cell phone"
+    # "touch": the face was tapped; nothing happens except that the person faces the station (heading aligned)
 
 
 @dataclass
@@ -65,6 +66,30 @@ class HeadOrientation:
 
 
 @dataclass
+class LlmRequest:
+    ts: float
+    ref: int                # the reply carries it back; only the newest request is answered
+    kind: str               # "describe" (reword the template answer) | "chat" (speech the rules do not understand)
+    text: str               # describe: the template answer (the facts); chat: what the person said
+    fallback: str           # said instead when the model is off, slow or fails
+    context: str = ""       # chat: time, the person's name, what is in view
+
+
+@dataclass
+class LlmReply:
+    ts: float
+    ref: int
+    kind: str
+    text: str               # the model's words, or the fallback
+    from_model: bool = False
+
+
+@dataclass
+class EarableButton:
+    ts: float               # the earphone's button was pressed (one event per press; earable/phone_ws.py)
+
+
+@dataclass
 class UserUtterance:
     ts: float
     text: str  # what the station's microphone heard, already transcribed (voice/listen.py)
@@ -76,6 +101,7 @@ class SeenObject:
     confidence: float          # 0..1
     x: float                   # centre in the camera image, -1 (left) .. 1 (right)
     distance_m: Optional[float] = None  # from stereo depth; None without depth
+    box: Optional[tuple[float, float, float, float]] = None  # xmin, ymin, xmax, ymax in the image, 0..1; None: unknown
 
 
 @dataclass

@@ -18,10 +18,13 @@ def random_mounting(seed):
     return q if np.linalg.det(q) > 0 else -q
 
 
-def simulate(yaw_profile, mounting, fs=50.0, gyro_bias=(0.0, 0.0, 0.0), mag_disturb=None, seed=0):
-    """Feed a tracker with what an earphone mounted at `mounting` would measure while the head yaws as given."""
+def simulate(yaw_profile, mounting, fs=50.0, gyro_bias=(0.0, 0.0, 0.0), mag_disturb=None, seed=0,
+             head_field=(0.0, 0.0, 0.0), tracker=None):
+    """Feed a tracker with what an earphone mounted at `mounting` would measure while the head yaws as given.
+
+    head_field: a magnetic field fixed to the earphone (its own speaker magnet), in device axes."""
     rng = np.random.default_rng(seed)
-    tr = HeadingTracker()
+    tr = tracker or HeadingTracker()
     prev = yaw_profile(0.0)
     n = int(len_s(yaw_profile) * fs)
     for i in range(n):
@@ -33,7 +36,7 @@ def simulate(yaw_profile, mounting, fs=50.0, gyro_bias=(0.0, 0.0, 0.0), mag_dist
         acc = to_dev @ (9.81 * UP) + rng.normal(0, 0.05, 3)
         gyro = mounting @ np.array([0, 0, rate]) + np.array(gyro_bias) + rng.normal(0, 0.2, 3)
         field = FIELD * (3.0 if mag_disturb and mag_disturb[0] <= t < mag_disturb[1] else 1.0)
-        mag = to_dev @ field + rng.normal(0, 0.3, 3)
+        mag = to_dev @ field + np.array(head_field) + rng.normal(0, 0.3, 3)
         tr.update(t, acc, gyro, mag)
     return tr
 
@@ -66,3 +69,18 @@ def test_gyro_bias_is_learned_while_still_and_does_not_drift_much():
 def test_a_disturbed_magnetic_field_is_ignored():
     tr = simulate(turn(5, 45, total_s=25.0), random_mounting(7), mag_disturb=(10.0, 20.0))
     assert abs(tr.yaw_deg - 45) < 6, tr.yaw_deg
+
+
+# The real OpenEarable reads about (587, 6, 2505) at rest (data/earable_hr_60s.jsonl): a field fixed to the earphone,
+# 50 times Earth's. A compass made from it hardly turns with the head, so it must not pull the yaw back.
+EARPHONE_MAGNET = (587.0, 6.0, 2505.0)
+
+
+def test_a_turn_holds_with_the_earphones_own_magnet():
+    tr = simulate(turn(5, 90, total_s=30.0), random_mounting(4), head_field=EARPHONE_MAGNET)
+    assert abs(tr.yaw_deg - 90) < 6, tr.yaw_deg
+
+
+def test_the_compass_still_works_when_switched_on_in_a_clean_field():
+    tr = simulate(turn(5, 90), random_mounting(5), tracker=HeadingTracker(mag_gain=0.02))
+    assert tr.mag_ok and abs(tr.yaw_deg - 90) < 6, (tr.mag_ok, tr.yaw_deg)

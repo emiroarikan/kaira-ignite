@@ -110,8 +110,11 @@ def test_find_remembers_where_and_when_with_furniture_nearby():
     assert spoken(out) == ("Your phone is on your left, near the table, about one and a half metres from me. "
                            "I saw it two minutes ago.")
     assert (ui.mode, ui.expression) == ("find", "happy")
+    phone = b.world.best("cell phone")
     assert ui.pointer == {"label": "cell phone", "x": -0.5, "distance_m": 1.6, "age_s": 120.0,
-                          "right_m": None, "forward_m": None, "guiding": False}
+                          "right_m": None, "forward_m": None, "guiding": False, "id": phone.id}
+    target = [i for i in ui.scene if i.get("target")]           # the find screen shows the map, phone marked
+    assert [i["id"] for i in target] == [phone.id] and target[0]["dep_m"] == 1.6
     assert ui.message == spoken(out)
     assert b.tick(231)[-1].mode == "find"
     after = b.tick(233)[-1]
@@ -346,3 +349,94 @@ def test_without_an_aligned_earphone_they_are_assumed_to_face_the_station():
         b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.6, 2.0), obj("person", 0.0, 2.0)]))
     b.handle(HeadOrientation(ts=102.5, yaw_deg=-90.0))       # turned, but never aligned to the room
     assert "cup on your left" in spoken(b.handle(UiAction(ts=102.8, action="describe")))
+
+
+def test_step_words_do_not_say_towards_me_once_the_person_turned():
+    assert guide.steps_words(0.0, 1.9, facing_station=False) == "about three steps ahead"
+    assert guide.steps_words(0.0, -1.3, facing_station=False) == "about two steps back"
+    assert guide.nudge_words(0.1, 0.8, facing_station=False) == "A little further ahead"
+    assert guide.nudge_words(0.1, 0.8) == "A little further towards me"
+
+
+def test_guided_find_after_a_head_turn_says_ahead_not_towards_me():
+    from hub.messages import HeadOrientation, PresenceEvent, UserUtterance
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.0), obj("person", 0.0, 3.0)]))
+        b.handle(PresenceEvent(ts=t, x=0.0, distance_m=3.0))
+    b.handle(HeadOrientation(ts=102.5, yaw_deg=0.0))
+    b.handle(UiAction(ts=103, action="check_in"))             # tap: facing the station, aligned
+    b.handle(HeadOrientation(ts=104, yaw_deg=180.0))         # turned round: the cup (near the station) is behind
+    b.handle(PresenceEvent(ts=104, x=0.0, distance_m=3.0))
+    text = spoken(b.handle(UserUtterance(ts=104.2, text="Kaira, where is my cup?")))
+    # the cup lies between them and the station: "back" is right, "away from me" (old wording) was wrong
+    assert "steps back" in text and "away from me" not in text and "towards me" not in text, text
+
+
+def test_a_cup_missed_in_one_frame_is_still_in_view_when_described():
+    b = Brain(CFG)
+    for t in range(100, 104):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.2, 1.5), obj("person", 0.0, 2.5)]))
+    b.handle(SceneSnapshot(ts=104, objects=[obj("person", 0.0, 2.5)]))    # the cup is missed once
+    text = spoken(b.handle(UiAction(ts=104.2, action="describe")))
+    assert "I can see a cup" in text and "Out of sight" not in text, text
+
+
+def test_a_stale_track_left_by_walking_away_is_not_you():
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("person", 0.0, 1.0)]))
+    b.handle(SceneSnapshot(ts=103, objects=[obj("person", 0.0, 2.0)]))   # walked 1 m away in a second: a new track
+    me = b._me(103)
+    assert me is not None and abs(me.distance_m - 2.0) < 0.01
+
+
+def test_one_depth_spike_does_not_move_the_person():
+    b = Brain(CFG)
+    for i, d in enumerate([2.0, 2.0, 2.0, 5.5, 2.0]):           # stereo depth jumps once
+        b.handle(PresenceEvent(ts=100 + i * 0.1, x=0.0, distance_m=d))
+        assert abs(b._user_pos(100 + i * 0.1)[1] - 2.0) < 0.01
+
+
+def test_you_are_on_the_map_from_the_camera_before_the_room_model_catches_up():
+    b = Brain(CFG)
+    b.handle(SceneSnapshot(ts=100, objects=[obj("cup", 0.2, 1.5)]))
+    b.handle(SceneSnapshot(ts=101, objects=[obj("cup", 0.2, 1.5)]))
+    b.handle(PresenceEvent(ts=101.5, x=0.5, distance_m=2.0))  # walked in between two snapshots
+    you = b._map(101.6)[0]
+    assert you["you"] and you["distance_m"] == 2.0 and you["x"] == -0.5   # mirrored for the viewer
+
+
+def test_touching_the_face_aligns_the_heading_and_says_nothing():
+    from hub.messages import HeadOrientation
+    b = Brain(CFG)
+    b.handle(PresenceEvent(ts=100, x=0.0, distance_m=2.0))
+    b.handle(HeadOrientation(ts=100.2, yaw_deg=30.0))
+    out = b.handle(UiAction(ts=100.5, action="touch"))
+    assert b.heading_aligned(100.6) and not [o for o in out if isinstance(o, SpeakRequest)]
+
+
+def test_map_items_are_metric_with_relations_and_widths():
+    b = Brain(CFG)
+    table = SeenObject(label="dining table", confidence=0.9, x=0.3, distance_m=1.9, box=(0.42, 0.48, 0.88, 0.92))
+    cup = SeenObject(label="cup", confidence=0.9, x=0.22, distance_m=1.7, box=(0.58, 0.45, 0.64, 0.57))
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[table, cup]))
+    scene = last_ui(b.handle(UiAction(ts=103, action="describe"))).scene
+    by = {i["label"]: i for i in scene}
+    lat = 0.3 * 1.9 * math.tan(math.radians(69.0) / 2)
+    assert abs(by["dining table"]["lat_m"] + lat) < 0.02 and by["dining table"]["dep_m"] == 1.9  # mirrored
+    assert 1.1 < by["dining table"]["w_m"] < 1.3                                                 # a real table
+    assert by["cup"]["near"] == "dining table" and by["cup"]["on"] is True
+
+
+def test_the_find_arrow_follows_the_person_between_spoken_hints():
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.0)]))
+        b.handle(PresenceEvent(ts=t, x=-0.5, distance_m=2.5))
+    first = last_ui(b.handle(UiAction(ts=103, action="find", target="cup"))).pointer
+    for i in range(1, 8):                                    # walks across, between two 1 s ticks
+        out = b.handle(PresenceEvent(ts=103 + i * 0.1, x=0.5, distance_m=2.5))
+    assert b._pointer_ui["right_m"] != first["right_m"]
+    assert not [o for o in out if isinstance(o, SpeakRequest)]  # no extra words, only the arrow moves

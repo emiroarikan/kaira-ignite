@@ -2,6 +2,8 @@
 
 `STT_BACKEND`: "whisper" (faster-whisper, CPU int8, on-device) or "mock". `STT_MODEL` picks the Whisper
 model (default tiny.en; base.en is better on a Mac). Models are cached in models/whisper/ (gitignored).
+`STT_VAD` (default 1): Whisper's own Silero voice detector drops the non-speech parts of a segment first, so
+noise does not turn into made-up words; 0 turns it off.
 faster-whisper is imported lazily, so the hub runs without it.
 """
 from __future__ import annotations
@@ -10,7 +12,7 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional, Protocol
+from typing import TYPE_CHECKING, Callable, Optional, Protocol
 
 if TYPE_CHECKING:
     import numpy as np
@@ -22,8 +24,10 @@ MODEL_DIR = ROOT / "models" / "whisper"
 PROMPT = ("Kaira. What's around me? Where is my phone, cup, remote, glasses, keys? How am I? "
           "Help! I fell. I'm okay. Call for help. Breathe.")
 # What Whisper makes up on silence or noise. "okay" is NOT here: it is a real answer ("are you okay?").
-HALLUCINATIONS = {"thank you", "thanks", "thank you very much", "thanks for watching", "thank you for watching",
+HALLUCINATIONS = {"thanks for watching", "thank you for watching",
                   "you", "bye", "bye bye", "the end", "so", "uh", "um", "hmm", "mm", "mhm"}
+# Made up on noise just as often, but also what people say after an answer: kept only while a reply is expected.
+REPLY_ONLY = {"thank you", "thanks", "thank you very much"}
 
 
 class STT(Protocol):
@@ -31,11 +35,12 @@ class STT(Protocol):
         """Mono float32 in -1..1 at 16 kHz -> text ("" if nothing)."""
 
 
-def clean(text: str) -> str:
-    """Strip the text; return "" for known silence hallucinations or text without a letter."""
+def clean(text: str, expecting_reply: bool = False) -> str:
+    """Strip the text; return "" for known silence hallucinations or text without a letter. A bare "thank you" is
+    kept only when `expecting_reply` (the station just answered, so it is probably real)."""
     text = " ".join(text.split())
     norm = re.sub(r"[^a-z' ]", "", text.lower()).strip()
-    if not re.search(r"[A-Za-z0-9]", text) or norm in HALLUCINATIONS:
+    if not re.search(r"[A-Za-z0-9]", text) or norm in HALLUCINATIONS or (norm in REPLY_ONLY and not expecting_reply):
         return ""
     if re.fullmatch(r"[\[(].*[\])]", text):  # "[BLANK_AUDIO]", "(music)"
         return ""
@@ -55,6 +60,8 @@ class WhisperSTT:
         self.model_name = model or os.environ.get("STT_MODEL", "tiny.en")
         self.model_dir = Path(model_dir or MODEL_DIR)
         self._model = None
+        self.expecting_reply: Callable[[], bool] = lambda: False  # the hub sets it: is the station waiting for a reply?
+        self.vad = os.environ.get("STT_VAD", "1").strip() != "0"
 
     def _load(self):
         if self._model is None:
@@ -72,10 +79,10 @@ class WhisperSTT:
         audio = np.asarray(pcm, dtype=np.float32)
         if audio.size < 1600:  # < 0.1 s
             return ""
-        segments, _ = self._load().transcribe(audio, language="en", beam_size=1, vad_filter=False,
+        segments, _ = self._load().transcribe(audio, language="en", beam_size=1, vad_filter=self.vad,
                                               initial_prompt=PROMPT, condition_on_previous_text=False,
                                               no_speech_threshold=0.6)
-        return clean(" ".join(s.text.strip() for s in segments))
+        return clean(" ".join(s.text.strip() for s in segments), expecting_reply=self.expecting_reply())
 
 
 def get_stt(backend: Optional[str] = None) -> STT:

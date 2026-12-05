@@ -20,8 +20,8 @@ clips the image edge, then vanishes: clipped frames cancel everything), a person
 touching any edge says nothing about the real shape), a far person (box shorter than `min_height` is ignored, and
 an upright state needs `min_upright_height`), someone lying on a sofa from the start (no upright state before).
 
-The box ratio is corrected for the image shape: `aspect` = image width / height (4/3 for the OAK-D Lite colour
-camera). If the network stretches or letterboxes the image, set it to what the boxes are normalised against.
+The box ratio is corrected for the image shape: `aspect` = image width / height of the frame the boxes are
+normalised against. 4/3 is only the start value: vision/oak.py sets it from the network's input frame.
 
 UNTESTED ON A REAL CAMERA. The numbers are guesses from geometry plus synthetic sequences. To tune them run
 `python -m vision.oak --debug-fall`: it prints ratio, height, centre and the detector state for every frame. Walk,

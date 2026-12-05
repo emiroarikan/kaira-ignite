@@ -138,11 +138,27 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** closes T-18 with a real message instead of a fake call, and the channel (Telegram, WhatsApp, SMS) can change in n8n without touching the station.
 - **Consequence:** needs internet at the moment of the alert; three retries, and the screen says honestly when nobody could be reached.
 
+## D-017: The companion is a small cute robot, drawn in HTML/CSS (no React or WebGL on the station)
+- **Date:** 2026-12-05
+- **Status:** proposed (Emirhan owns `ui/`, please confirm)
+- **Extends:** D-013 (companion face), D-010 (UI is one local web page)
+- **Decision:** The face becomes a small robot instead of a human cartoon: warm shell, dark glass visor, two glowing capsule eyes, ear pods with antennas. No pupils, brows or tongue. Feelings show through lids that change the eye shape, the antennas and whole-body motion: happy domes, closed arcs when calm, a worried slant, heart eyes on touch. The look comes from a requested React Three Fiber "robot-hero" component, but it is ported to the existing page, not installed.
+- **Why:** Research on older users is mixed. In still-image studies they lean towards human faces, but the uncanny valley gets deeper with motion, and ElliQ (built for older adults) avoids a face on purpose so it feels neither childish nor creepy. Screen-eye robots (Vector, EMO) stay readable and cute with eye shape alone. The React component would need Node, React, three.js, Tailwind and shadcn on the Jetson. It loads its `Environment preset="studio"` HDR from a CDN at runtime, which fails offline at the venue. It renders WebGL shadows next to the OAK-D and Piper (T-17), and it is a shop landing page (nav, "Buy Now", mouse following) rather than a touch kiosk.
+- **Consequence:** Still only transform and opacity animate. `prefers-reduced-motion` stops the antenna wobble and the tip glow too. The `love` expression is local to the page and is not part of `UiState`. If we later want a web landing page for the pitch, it goes in a separate Next.js + shadcn app outside the station, where the component can be used as is.
+
+## D-018: A scoped cloud language model rewords two kinds of answers; everything else stays templates
+- **Date:** 2026-12-05
+- **Status:** proposed (both humans agree first; Emirhan owns `hub/`)
+- **Answers:** the open question "Which LLM, if any, writes the spoken sentences"; replaces the LLM part of D-014 item 4
+- **Decision:** `LLM_BACKEND=claude` sends two kinds of requests to Claude Haiku 5.5 (`claude-haiku-5-5`, effort low) through the Messages API: the describe answer, reworded warmly with the facts kept, and speech the rules do not understand (small talk). Help, falls, calls, find directions, reminders and heart-rate numbers never go to the model. Every request carries the template as its fallback, said when the model is off, slower than 1.5 s or fails. Default `templates`: nothing is sent anywhere. Standard library HTTPS (like `voice/cloud.py`), so no new package on the Jetson.
+- **Why:** ElevenLabs makes the voice sound human, but the words were fixed templates: the same sentence every time, and "Sorry, I didn't catch that" for anything outside about 12 intents. A local model on the Orin Nano would compete with Whisper, Piper and Chromium for the 8 GB and add seconds; a small cloud model answers in well under a second and the template covers every failure.
+- **Consequence:** `LLM_API_KEY` in `.env` only. What the person says outside the safety intents, and what the camera sees, leaves the station when the model is on (say so in the pitch). Describe answers start with a prebaked "Let me have a look." so the wait is not silent. Not yet measured on venue Wi-Fi.
+
 ---
 
 ## Open questions
 
-- Which LLM, if any, writes the spoken sentences and describes scenes? Options: fixed text templates (no model), a small local model on the Jetson, or a partner API if credits exist.
+- ~~Which LLM, if any, writes the spoken sentences and describes scenes?~~ Proposed in D-018.
 - Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?
 - How does the emergency "Call" button work (simulated alert, Android automation)? See `docs/hardware-scope.md` section 9.
 - Is n8n part of the build or only a nice-to-have?

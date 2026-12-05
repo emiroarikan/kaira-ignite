@@ -82,3 +82,41 @@ def test_look_again_and_find_something_else_buttons_work_on_an_open_answer():
     assert mode(out) == "find" and "phone" in spoken(out)
     out = b.handle(UiAction(ts=99, action="find", target="cup"))            # "Find something else"
     assert mode(out) == "find" and "cup" in spoken(out)
+
+
+def stopped(out):
+    return [m for m in out if isinstance(m, SpeakRequest) and m.text == "" and m.interrupt]
+
+
+def test_stop_cuts_the_answer_off_and_closes_the_find_screen():
+    b = Brain(CFG)
+    for t in range(90, 93):
+        b.handle(SceneSnapshot(ts=t, objects=[SeenObject("cell phone", 0.9, 0.4, 1.5)]))
+    assert mode(say(b, 93, "Kaira, where is my phone?")) == "find"
+    out = say(b, 94, "stop")                               # no wake word: it is said while the station talks
+    assert stopped(out) and spoken(out).strip() == "" and mode(out) == "ok"
+    assert say(b, 96, "how am I") == []                    # the conversation is over: wake word again
+
+
+def test_stop_ends_breathing_quietly():
+    b = Brain(CFG)
+    assert mode(say(b, 100, "Kaira, let's breathe")) == "breathing"
+    out = say(b, 105, "be quiet")
+    assert stopped(out) and mode(out) == "ok"
+
+
+def test_stop_during_a_fall_alert_still_means_im_okay():
+    b = Brain(CFG)
+    say(b, 100, "Help!")
+    out = say(b, 103, "stop")
+    assert mode(out) == "ok" and not stopped(out)
+
+
+def test_reply_window_starts_when_the_speech_ends():
+    b = Brain(CFG)
+    say(b, 100, "Kaira")                                   # "Yes? I'm listening." asked at 100, window 12 s
+    b.speech_finished(110)                                 # ... but it only finished playing at 110
+    assert "heart" in spoken(say(b, 120, "how am I"))     # 10 s after the end: still a reply
+    say(b, 130, "stop")
+    b.speech_finished(131)                                 # a cut-off sentence must not reopen the window
+    assert say(b, 135, "how am I") == []

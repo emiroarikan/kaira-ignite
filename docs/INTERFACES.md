@@ -71,7 +71,7 @@ class ZoneEvent:
     confidence: float
 
 # earable -> hub: which way the head is turned (earable/heading.py), about 5 times a second. Yaw from the gyroscope
-# about gravity (independent of how the earphone sits), slowly corrected by the magnetometer when the field is clean.
+# about gravity (independent of how the earphone sits), optionally corrected by the magnetometer (off by default, EARABLE_MAG_GAIN).
 # Relative only: the hub aligns it to the room when the person taps the screen (they face the station then), using
 # where the camera on the station sees them. Mock: keys [ and ] turn the fake head 90 degrees left/right.
 @dataclass
@@ -80,6 +80,34 @@ class HeadOrientation:
     yaw_deg: float        # unwrapped; + = turned to the LEFT (counter-clockwise seen from above)
     still: bool = True    # not turning right now
     mag_ok: bool = False  # compass correction active
+
+# hub -> llm -> hub: the scoped language model (hub/llm.py, D-018, LLM_BACKEND=templates|claude|mock). Only two
+# kinds: "describe" rewords the template answer about the room (the facts stay), "chat" answers speech the rules do not
+# understand. Never help, fall, call, find, reminders or numbers. The reply is the model's words, or `fallback` when the
+# model is off, slower than LLM_TIMEOUT_S (1.5 s) or fails. Only the newest request is said; "stop" or a mode change drops it.
+@dataclass
+class LlmRequest:
+    ts: float
+    ref: int              # comes back in the reply
+    kind: str             # "describe" | "chat"
+    text: str             # describe: the template answer; chat: what the person said
+    fallback: str         # said instead when there is no model answer in time
+    context: str = ""     # chat: time, the person's name, what is in view
+
+@dataclass
+class LlmReply:
+    ts: float
+    ref: int
+    kind: str
+    text: str             # the model's words or the fallback
+    from_model: bool = False
+
+# earable -> hub: the earphone's button was pressed (through the phone relay's `button_events`). The hub: "I'm okay"
+# during a fall alert (not during a call), closes an open answer or breathing, "done" to a reminder, otherwise
+# "Yes? I'm listening." (a reply needs no wake word then). Mock: debug key b.
+@dataclass
+class EarableButton:
+    ts: float
 
 # vision -> hub: a person is in view (T-26, D-013). Sent a few times per second while someone is seen,
 # nothing while nobody is. No events for a while means the person left; the next one is an arrival
@@ -99,6 +127,8 @@ class SeenObject:
     confidence: float     # 0..1
     x: float              # centre in the camera image, -1 (left) .. 1 (right)
     distance_m: Optional[float] = None   # from stereo depth; None without depth
+    box: Optional[tuple[float, float, float, float]] = None  # xmin, ymin, xmax, ymax, image 0..1 (top-left
+                                         # origin); used for "on the table" and sizes. None: unknown
 
 @dataclass
 class SceneSnapshot:
@@ -109,8 +139,10 @@ class SceneSnapshot:
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find"]
+    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find", "touch"]
     target: Optional[str] = None   # "find": COCO label to look for, e.g. "cup", "cell phone", "remote"
+    # "touch": the robot face was tapped (the page plays its own reaction); the hub only aligns the earphone heading,
+    # since whoever taps the screen faces the station.
     # "call" is sent after a 2 s press-and-hold; "im_ok" also cancels a call or ends a breathing session.
     # "check_in": the person asks how they are doing; "relax": starts a breathing session (T-26, D-013).
     # "describe" (T-19): what does the camera see right now; the hub answers from the latest SceneSnapshot.
@@ -124,7 +156,9 @@ class CallRequest:
 
 # voice (speech to text) -> hub. The station microphone listens all the time (voice/listen.py, `--listen`);
 # hub/intent.py turns the text into an intent. The brain acts only on the wake word ("Kaira, ..."), a reply
-# within `listen_window_s` after the station spoke, or an emergency ("help", "I fell"), which starts the fall flow.
+# within `listen_window_s` after the station finished speaking, or an emergency ("help", "I fell"), which starts the
+# fall flow. While the station speaks the microphone passes only "stop" ("stop", "be quiet", "that's enough"), which
+# cuts the speech off at once (barge-in); during a fall alert or a call "stop" means "I'm okay".
 # The earphone's own microphone cannot stream through the phone app (record-only), so it is not used.
 @dataclass
 class UserUtterance:
@@ -138,6 +172,7 @@ class SpeakRequest:
     text: str
     priority: Literal["normal", "urgent"] = "normal"
     interrupt: bool = False   # stop whatever is playing
+# text "" with interrupt=True only stops ("stop" from the person): nothing is spoken, the screen gets speak "".
 
 # hub -> ui
 @dataclass
@@ -152,7 +187,7 @@ class UiState:
     gaze_x: Optional[float] = None      # where the face looks, -1 .. 1, left to right as you look at the screen.
                                         # The hub mirrors PresenceEvent.x (the camera faces the person), so the
                                         # eyes follow them. None: nobody in view, the eyes wander
-    scene: Optional[list[dict]] = None  # "describe": the live room map from the hub's digital twin (hub/world.py),
+    scene: Optional[list[dict]] = None  # "describe" and "find": the live room map from the hub's digital twin (hub/world.py),
                                         # refreshed every second while the screen is open:
                                         # [{"id": int, "label": str, "x": float, "distance_m": float | None,
                                         #   "visible": bool, "age_s": float, "moved": bool}]
@@ -162,10 +197,16 @@ class UiState:
                                         # it talks to comes first with "you": True, label "you", at their position,
                                         # "facing_deg" (screen degrees, 0 = up/away from the station, clockwise) and
                                         # "aligned" (True when that direction comes from the earphone, not assumed).
+                                        # Also "describe" and "find" (05 Dec, T-32): metric top view "lat_m" (sideways,
+                                        # + = right as seen facing the station) and "dep_m" (metres from the station),
+                                        # None without depth; "near" (furniture label) and "on" (bool) when next to /
+                                        # on furniture; "w_m" real width when the box is known; "target": True for the
+                                        # thing "find" looks for (always in the list). At most 10 things plus "you".
     pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s", "right_m", "forward_m",
                                         # "guiding"} where it was last seen, screen coordinates; None: never seen.
                                         # right_m / forward_m: where it is from where the PERSON stands (metres,
-                                        # right of the person / towards the station); None when the person was not
+                                        # right of the person / the way they face: towards the station, or where the
+                                        # earphone says when "aligned" is True); None when the person was not
                                         # in view with a distance. guiding: the hub is walking the person to it
                                         # and sends fresh right_m / forward_m every second
 ```
@@ -193,7 +234,8 @@ Every module that produces messages must have a mock that emits realistic fake d
 
 hub -> page:
 - `{"type": "state", ...UiState fields, "debug": bool}`: the current screen; sent on every change and to new clients.
-- `{"type": "speak", "text": str, "urgent": bool}`: a sentence starts playing (mouth moves, caption).
+- `{"type": "speak", "text": str, "urgent": bool}`: a sentence starts playing (mouth moves, caption). Empty
+  text: the speech was cut off ("stop"), so the mouth and the caption stop.
 - `{"type": "heard", "text": str}`: what the microphone understood (shown as "You said ...").
 - `{"type": "listening", "on": bool}`: someone is speaking right now (ear badge, listening face).
 
