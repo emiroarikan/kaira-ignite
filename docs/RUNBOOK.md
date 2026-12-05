@@ -90,6 +90,10 @@ Name=KAIRA station
 Exec=bash -c "cd ~/kaira-ignite && scripts/run_station.sh >> ~/kaira.log 2>&1"
 ```
 
+## Demo day: one command
+
+On the Jetson: `scripts/demo.sh --phone ws://<phone-ip>:8765/ws`. It checks the network, the phone relay, the OAK, the screen, the speaker (plays a test sentence), prebakes the voice, stops an old hub, turns the reminders off, lists which cable or phone step is still yours, then starts `run_station.sh` with listening on. `--check` only checks, `--mock` rehearses with fake parts, `--update` pulls first. Output is also in `~/kaira-demo.log`.
+
 ## When something does not work
 
 | Symptom | Fix |
