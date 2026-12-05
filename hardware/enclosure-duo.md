@@ -16,19 +16,20 @@ It writes `hardware/enclosure/duo/`: `enclosure_duo.blend`, `stl/shell.stl`, `st
 
 | File | What | Size | Plastic |
 |---|---|---|---|
-| `shell.stl` | Face with screen window and camera slot, sides, top, flat floor, Jetson rails, 2 screen ribs, 4 screw bosses | 243 x 176 on the bed, 136 tall | 309 cm³ |
-| `cover.stl` | Back plate with vents, a cable notch at the bottom left and 2 posts that press the screen forward | 237 x 145 flat | 87 cm³ |
+| `shell.stl` | Face with screen window and camera slot, sides, top, flat floor, Jetson rails, 2 screen ribs, 4 screw bosses | 239 x 176 on the bed, 136 tall | 305 cm³ |
+| `cover.stl` | Back plate with vents, a cable notch at the bottom left and 2 posts that press the screen forward | 233 x 145 flat | 86 cm³ |
 
-That is about 396 cm³ (about 490 g PLA).
+That is about 390 cm³ (about 480 g PLA).
 
 ## Layout (measured sizes, 2026-12-05)
 
 Screen 190 x 115 x 15, Jetson 90 x 100 x 35, OAK-D Lite 90 x 26 x 17 mm.
 
-- **Cable bay on the left.** The screen's inputs are on its left side, so the screen sits 45 mm right of the left wall (`LEFT_GAP`) for the plugs and the bend of their cables. The column of holes on the left of the face sits in front of this bay.
-- **Jetson in the back right corner** with its port edge (the 100 mm side) facing left into the bay. Its ports and the screen's inputs share the bay, so the DP-to-HDMI and USB cables stay inside and short. There is 138 mm of room left of the Jetson for the plugs and spare cable.
+- **Screen centred, with the same frame on both sides.** Its HDMI and USB plugs stick out 65 mm from its left side, which would need a 70 mm left bezel. Instead, **90° adapters** turn both cables toward the back, so 22 mm is enough on each side (`ANGLED_ADAPTERS = True`). Setting it to `False` builds the straight-plug version: 70 mm on the left, 3 mm on the right and a column of holes on the left strip.
+- **Buy:** one 90° HDMI adapter (male to female) and one angled USB cable (or adapter) for the screen's USB port. Angled adapters come in two directions (often sold as "90°" and "270°"). Hold the screen and check which one points the cable to the back, or buy both; they are cheap.
+- **Jetson in the back right corner** with its port edge (the 100 mm side) facing left into the bay. The screen's cables come back through the 22 mm gap into the space left of the Jetson (134 mm wide), where the Jetson's ports are, so all cables stay inside.
 - Only the 19 V cable (and a keyboard while developing) leaves through the notch at the bottom left of the cover.
-- **Cable lengths:** buy short ones if you can, about 30 cm DP-to-HDMI and 30 cm USB. A spare 1.5 m cable can be coiled in the bay, but it is bulky. With a 90° HDMI adapter at the screen, `LEFT_GAP` can drop to about 25 and the station gets 20 mm narrower.
+- **Cable lengths:** buy short ones if you can, about 30 cm DP-to-HDMI and 30 cm USB. A spare 1.5 m cable can be coiled in the bay, but it is bulky. 
 
 ## How it goes together
 
@@ -43,7 +44,7 @@ Speakers are not in the enclosure. The Hama E80 stand next to it.
 
 - **Shell:** face down on the bed, open back facing up. It needs no supports: the camera slot, ribs and rails all grow up from the face, and the bosses have cones under them. The floor and the side vents are at 80° because of the tilt, which prints fine.
 - **Cover:** flat, posts up.
-- The shell is 243 x 176 mm on the bed and 136 mm tall. That needs a bed of at least 250 x 180 mm (Bambu, Prusa MK4 and Prusa Core One fit; an Ender 3 at 220 x 220 does not). If the bed is smaller, use a 90° HDMI adapter and set `LEFT_GAP = 25` (223 mm). The time is not known yet; load the STLs in a slicer.
+- The shell is 239 x 176 mm on the bed and 136 mm tall. That needs a bed of at least 245 x 180 mm (Bambu and Prusa MK4 fit; an Ender 3 at 220 x 220 does not). For a smaller bed, lower `LEFT_GAP` and `RIGHT_GAP` (each 1 mm saves 2 mm), if the adapters allow it. The time is not known yet; load the STLs in a slicer.
 
 ## Sizes: change them, then rebuild
 
@@ -52,10 +53,10 @@ All sizes are variables at the top of `enclosure_duo.py`. `DEPTH` is computed so
 | Variable | Now | What |
 |---|---|---|
 | `SCREEN_W, SCREEN_H, SCREEN_D` | 190, 115, 15 (measured) | Waveshare 7" in its case |
-| `WINDOW_W, WINDOW_H`, `WINDOW_DX, WINDOW_DZ` | 160, 92, 0, 0 (**not measured**) | visible area, and its offset if it is off-centre |
+| `WINDOW_W, WINDOW_H`, `WINDOW_DX, WINDOW_DZ` | 159, 94, 0, 0 (from the measured borders: 15 mm sides, 10 mm top and bottom) | face opening, 0.5 mm inside the picture area |
 | `JET_X, JET_Y, JET_H` | 90, 100, 35 (measured) | Jetson; `JET_Y` is the port edge |
 | `OAK_W, OAK_H, OAK_D` | 90, 26, 17 (measured) | OAK-D Lite |
-| `LEFT_GAP`, `RIGHT_GAP` | 45, 3 | room left of the screen for its plugs, and right of it |
+| `ANGLED_ADAPTERS` | True | 22 / 22 mm beside the screen; False gives 70 / 3 for straight plugs |
 | `CABLE_GAP` | 6 | between the screen's back and the Jetson |
 | `TILT` | 10° | lean back |
 | `FIT` | 0.4 | gap around parts; raise it to 0.6 if the test print is tight |
@@ -64,7 +65,6 @@ Measure with a ruler. (`hardware/depth_scan.py` can measure parts with the OAK-D
 
 ## Not modelled yet
 
-- The window position: measure the black border around the visible area (left, right, top, bottom) and set `WINDOW_*`.
-- How far the screen's plugs stick out: measure them plugged in, including the cable's bend, and set `LEFT_GAP`.
+- How far the angled adapters stick out from the screen's side, once bought. If it is more than about 20 mm, raise the gaps.
 - The OAK-D Lite's USB-C plug direction (the slot's back wall has a 60 x 14 mm opening).
 - Rubber feet: stick 4 on the floor.

@@ -57,7 +57,9 @@ FIT = 0.4                         # gap around bought parts and between the two 
 
 # Waveshare 7" in its case, measured 2026-12-05 (19 x 11.5 x 1.5 cm). Its inputs are on its left side.
 SCREEN_W, SCREEN_H, SCREEN_D = 190.0, 115.0, 15.0
-WINDOW_W, WINDOW_H, WINDOW_R = 160.0, 92.0, 6.0   # opening in the face (active area ~154 x 86), NOT measured
+# picture area: the case has 15 mm borders left and right, 10 mm top and bottom (measured) -> 160 x 95;
+# the opening is 0.5 mm smaller all round so no glowing edge shows
+WINDOW_W, WINDOW_H, WINDOW_R = 159.0, 94.0, 3.0
 WINDOW_DX, WINDOW_DZ = 0.0, 0.0                   # if the active area is off-centre in the case
 
 # Jetson Orin Nano dev kit, measured 9 x 10 x 3.5 cm. It stands to the right behind the screen with its
@@ -68,8 +70,11 @@ CABLE_GAP = 6.0                   # between the screen's back and the Jetson's f
 # OAK-D Lite, measured 9 x 2.6 x 1.7 cm (width, height, depth)
 OAK_W, OAK_H, OAK_D = 90.0, 26.0, 17.0
 
-LEFT_GAP = 45.0                   # left of the screen: its HDMI and USB plugs and the bend of their cables
-RIGHT_GAP = 3.0                   # right of the screen
+# The screen's HDMI and USB plugs stick out 65 mm from its left side (measured). Straight plugs would need a
+# 70 mm left bezel. With 90-degree adapters that turn the cables to the back they need about 20 mm, and the
+# screen is centred with the same gap on the right, so the face stays symmetric.
+ANGLED_ADAPTERS = True
+LEFT_GAP, RIGHT_GAP = (22.0, 22.0) if ANGLED_ADAPTERS else (70.0, 3.0)
 CHIN = 28.0                       # inside floor to the screen's bottom edge (air holes go here)
 TILT = 10.0                       # the whole station leans back this much
 R_FRONT = 26.0                    # corner radius seen from the front
@@ -182,8 +187,8 @@ def build():
     for i in range(-7, 8):
         t = i / 7
         cut.cyl(2.2, 3 * w, (SX + t * 70, w / 2, SCREEN_Z0 * 0.55 - 7 * (1 - t * t) + 4), rot=(90, 0, 0), seg=16, matrix=B)
-    # a column of holes in the face's left strip, in front of the cable bay (air in, and it balances the face)
-    for k in range(6):
+    # a column of holes in a wide left strip (straight plugs only): air in, and it balances the face
+    for k in range(6 if LEFT_GAP - RIGHT_GAP > 15 else 0):
         cut.cyl(2.2, 3 * w, (-IN_W / 2 + LEFT_GAP / 2, w / 2, SCREEN_Z0 + 22 + k * 14), rot=(90, 0, 0), seg=16, matrix=B)
     for sx in (-1, 1):  # the side walls stay vertical when the body leans, so these are placed in world space
         for k in range(3):
