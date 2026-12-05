@@ -103,4 +103,18 @@ def get_tts(backend: str | None = None) -> TTS:
         return SayTTS()
     if backend == "mock":
         return MockTTS()
+    if backend == "elevenlabs":
+        from voice.cloud import CachedFallbackTTS, ElevenLabsTTS
+
+        return CachedFallbackTTS(ElevenLabsTTS(), fallback=_local_fallback())
     raise ValueError(f"unknown TTS_BACKEND: {backend}")
+
+
+def _local_fallback() -> TTS:
+    """The best on-device voice this machine has, for when the cloud voice is not reachable."""
+    for make in (PiperTTS, SayTTS, EspeakTTS):
+        try:
+            return make()
+        except (FileNotFoundError, OSError):
+            continue
+    return MockTTS()

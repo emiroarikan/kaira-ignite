@@ -1,0 +1,95 @@
+"""ElevenLabs voice (D-015, proposed) with a safety net: the station must never go silent.
+
+    tts = CachedFallbackTTS(ElevenLabsTTS(), fallback=PiperTTS())
+
+- ElevenLabsTTS calls the ElevenLabs API (ELEVENLABS_API_KEY, ELEVENLABS_VOICE_ID, ELEVENLABS_MODEL) and gets raw
+  16-bit PCM back, wrapped as WAV. Standard library only (urllib), short timeout.
+- CachedFallbackTTS keeps every ElevenLabs result on disk (models/tts_cache/, gitignored), so a sentence said once
+  is available offline next time; `scripts/prebake_voice.py` fills the cache with the fixed sentences before the
+  demo. When the API fails or is slow it uses the on-device fallback (Piper, `say`, espeak) for that sentence.
+"""
+from __future__ import annotations
+
+import hashlib
+import io
+import json
+import logging
+import os
+import time
+import urllib.error
+import urllib.request
+import wave
+from pathlib import Path
+from typing import Optional
+
+log = logging.getLogger(__name__)
+
+API = "https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=pcm_{rate}"
+DEFAULT_VOICE = "21m00Tcm4TlvDq8ikWAM"   # "Rachel", a calm premade voice; set ELEVENLABS_VOICE_ID for another
+DEFAULT_MODEL = "eleven_flash_v2_5"      # the low-latency model
+CACHE_DIR = Path(__file__).resolve().parent.parent / "models" / "tts_cache"
+
+
+def pcm_to_wav(pcm: bytes, rate: int) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes(pcm)
+    return buf.getvalue()
+
+
+class ElevenLabsTTS:
+    def __init__(self, api_key: Optional[str] = None, voice_id: Optional[str] = None, model: Optional[str] = None,
+                 rate: int = 22050, timeout_s: float = 6.0) -> None:
+        self.api_key = api_key or os.environ.get("ELEVENLABS_API_KEY", "")
+        if not self.api_key:
+            raise ValueError("ELEVENLABS_API_KEY is not set (.env)")
+        self.voice_id = voice_id or os.environ.get("ELEVENLABS_VOICE_ID") or DEFAULT_VOICE
+        self.model = model or os.environ.get("ELEVENLABS_MODEL") or DEFAULT_MODEL
+        self.rate, self.timeout_s = rate, timeout_s
+
+    def synth(self, text: str) -> bytes:
+        body = json.dumps({"text": text, "model_id": self.model,
+                           "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "style": 0.2}}).encode()
+        req = urllib.request.Request(API.format(voice=self.voice_id, rate=self.rate), data=body, method="POST",
+                                     headers={"xi-api-key": self.api_key, "Content-Type": "application/json",
+                                              "Accept": "audio/pcm"})
+        with urllib.request.urlopen(req, timeout=self.timeout_s) as r:  # noqa: S310 - fixed https URL
+            pcm = r.read()
+        if len(pcm) < 200:
+            raise RuntimeError(f"ElevenLabs returned {len(pcm)} bytes")
+        return pcm_to_wav(pcm, self.rate)
+
+
+class CachedFallbackTTS:
+    """Cloud voice first (from the disk cache if said before), the on-device voice when the cloud fails."""
+
+    def __init__(self, primary, fallback, cache_dir: Path = CACHE_DIR, retry_after_s: float = 30.0) -> None:
+        self.primary, self.fallback, self.cache_dir = primary, fallback, Path(cache_dir)
+        self.retry_after_s = retry_after_s
+        self._down_until = 0.0  # after a failure, don't wait for the cloud on every sentence
+        self.key_tag = f"{getattr(primary, 'voice_id', '')}-{getattr(primary, 'model', '')}"
+
+    def _path(self, text: str) -> Path:
+        h = hashlib.sha1(f"{self.key_tag}|{text}".encode()).hexdigest()[:20]
+        return self.cache_dir / f"{h}.wav"
+
+    def cached(self, text: str) -> bool:
+        return self._path(text).exists()
+
+    def synth(self, text: str) -> bytes:
+        p = self._path(text)
+        if p.exists():
+            return p.read_bytes()
+        if time.time() >= self._down_until:
+            try:
+                wav = self.primary.synth(text)
+                self.cache_dir.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(wav)
+                return wav
+            except (urllib.error.URLError, OSError, RuntimeError, ValueError) as e:
+                self._down_until = time.time() + self.retry_after_s
+                log.warning("cloud voice failed (%s); on-device voice for the next %.0f s", e, self.retry_after_s)
+        return self.fallback.synth(text)
