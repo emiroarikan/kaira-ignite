@@ -86,6 +86,21 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** It can be built and checked in a Mac browser while the Jetson is not ready, it has no heavy dependencies, and large high-contrast text is easy to style.
 - **Consequence:** Answers the open question on web page versus native app. Accept once the page runs on the Jetson screen (T-08).
 
+## D-011: The station screen hangs off the Jetson with a DisplayPort to HDMI cable
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Decision:** We buy a DisplayPort to HDMI cable and connect the Waveshare 7" directly to the Jetson's DisplayPort. No Raspberry Pi in between to drive the display.
+- **Why:** The Jetson has no HDMI and no video over USB-C (T-01). A cable is one part with no software; a Pi as display middleman adds a second computer, its setup and a network hop.
+- **Consequence:** Unblocks T-01 once the cable is in hand. If we want the speaker on the LCD's 3.5 mm output (`docs/setup-schematic.md`), the cable must carry audio; otherwise the Hama speaker needs a USB audio adapter.
+
+## D-012: A small handheld or necklace companion screen
+- **Date:** 2026-12-05
+- **Status:** proposed
+- **Decision:** Besides the station, the person carries a small "cute" companion: a handheld or necklace device with a screen (one that works with a Raspberry Pi) that shows the companion's face, alerts and possibly navigation arrows.
+- **Why:** Something worn or held is closer to the person than the station, and suits a companion product better.
+- **Open:** (1) Compute: the Raspberry Pi 5 was never picked up (README), so the device needs a Pi we can get, or a Pico 2 W with a small SPI screen (available from the desk). (2) Arrows conflict with D-004 (zone-level only, no turn-by-turn): RSSI gives near or far, not a direction. Arrows need a heading and a position, for example the earable IMU for the heading plus the camera for where the person is. Showing arrows needs a new entry that supersedes D-004. (3) It would be a new UI client of the hub, so it takes `UiState` over the same WebSocket (D-010).
+- **Consequence:** Not started. Comes after the station demo works (AGENTS.md rule 13).
+
 ---
 
 ## Open questions
@@ -94,3 +109,4 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?
 - How does the emergency "Call" button work (simulated alert, Android automation)? See `docs/hardware-scope.md` section 9.
 - Is n8n part of the build or only a nice-to-have?
+- Which model finds objects for "What's in front of me?" (T-19)? Options: YOLO on the OAK-D Lite (fixed labels, no Jetson load), an open-vocabulary detector on the Jetson (NanoOWL, YOLOE), or SAM 3 (needs Python 3.12, while JetPack 6 has 3.10, and is untested on the Orin Nano).
