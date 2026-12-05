@@ -6,6 +6,7 @@
 #   scripts/test_jetson.sh --check --phone ws://192.168.43.1:8765/ws   # checks only, starts nothing
 #   scripts/test_jetson.sh --mock                                       # rehearsal with fake parts
 #   scripts/test_jetson.sh --sync-only                                  # only update the code on the Jetson, start nothing
+#   scripts/test_jetson.sh --env INTENT_BACKEND=fuzzy --env STT_DEVICE=cuda ...   # set values in the Jetson's .env first
 #   scripts/test_jetson.sh --probe                                      # update the code, report what the Jetson's GPU can do
 #   scripts/test_jetson.sh --phone-mic ...                              # use the phone's microphone (sets MIC_BACKEND=phone)
 #   scripts/test_jetson.sh --no-whisper ...                             # do not set up speech recognition
@@ -17,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 USER_J="${JETSON_USER:-emirhan}"; DIR="${JETSON_DIR:-kaira-ignite}"; CACHE="$HOME/.kaira-jetson"
-TARGET=""; ARGS=(); NOWHISPER=0; PHONEMIC=0; SYNCONLY=0; PROBE=0
+TARGET=""; ARGS=(); NOWHISPER=0; PHONEMIC=0; SYNCONLY=0; PROBE=0; ENVSETS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host) TARGET="$2"; shift 2 ;;
@@ -25,6 +26,8 @@ while [[ $# -gt 0 ]]; do
     --phone-mic) PHONEMIC=1; shift ;;
     --sync-only) SYNCONLY=1; shift ;;
     --probe) PROBE=1; SYNCONLY=1; shift ;;
+    --env) [[ "$2" =~ ^[A-Z][A-Z0-9_]*=[^[:space:]\'\"\$\`\;\&\|]*$ ]] || { echo "--env wants NAME=value (no spaces or quotes), got: $2"; exit 2; }
+           ENVSETS+=("$2"); shift 2 ;;
     -h|--help) sed -n 2,11p "$0"; exit 0 ;;
     *) ARGS+=("$1"); shift ;;
   esac
@@ -110,6 +113,10 @@ else
   fi
 fi
 
+if [[ ${#ENVSETS[@]} -gt 0 ]]; then
+  echo "== 4c. Jetson: settings in .env: ${ENVSETS[*]}"
+  "${SSH[@]}" "$TARGET" "cd ~/$DIR && [ -f .env ] || cp .env.example .env; for kv in ${ENVSETS[*]}; do k=\${kv%%=*}; grep -v \"^\$k=\" .env > .env.tmp; echo \"\$kv\" >> .env.tmp; mv .env.tmp .env; done; echo '  done'"
+fi
 if [[ "$PROBE" == 1 ]]; then
   echo "== 5. Jetson: what can the GPU do?"
   "${SSH[@]}" -t "$TARGET" "cd ~/$DIR && .venv/bin/python scripts/jetson_gpu_probe.py"
