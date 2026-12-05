@@ -1,0 +1,205 @@
+"""Pre-flight check before connecting the real parts: python -m hub.doctor [--phone URL] [--deep]
+
+Prints one line per part (ok / warn / FAIL) with a hint how to fix it. Plays no sound and changes nothing.
+Works on the Mac and on the Jetson. --deep also boots the OAK camera once (takes a few seconds) and times
+one sentence of speech synthesis.
+"""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import importlib
+import os
+import platform
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+RESULTS: list[tuple[str, str, str]] = []
+
+
+def report(status: str, part: str, detail: str) -> None:
+    RESULTS.append((status, part, detail))
+    mark = {"ok": "  ok ", "warn": " warn", "FAIL": " FAIL"}[status]
+    print(f"[{mark}] {part:<16} {detail}")
+
+
+def is_jetson() -> bool:
+    return Path("/etc/nv_tegra_release").exists()
+
+
+def check_python() -> None:
+    v = sys.version_info
+    report("ok" if v >= (3, 10) else "FAIL", "python", f"{platform.python_version()} at {sys.executable}")
+    for mod, why in (("aiohttp", "screen server"), ("numpy", "earable pipeline"), ("scipy", "earable pipeline"),
+                     ("open_wearables", "phone relay (earable)"), ("depthai", "OAK camera"),
+                     ("cv2", "camera debug view")):
+        try:
+            importlib.import_module(mod)
+            report("ok", mod, why)
+        except Exception as e:  # noqa: BLE001 - any import failure means the same thing here
+            report("FAIL", mod, f"{why}: {e.__class__.__name__}. Fix: pip install -r requirements.txt")
+
+
+def check_oak(deep: bool) -> None:
+    try:
+        import depthai as dai
+    except Exception:  # noqa: BLE001
+        return
+    devs = dai.Device.getAllAvailableDevices()
+    if not devs:
+        hint = "plug it in (USB 3 port and the short original cable)"
+        if is_jetson() and not Path("/etc/udev/rules.d/80-movidius.rules").exists():
+            hint += "; the udev rule is missing, see docs/RUNBOOK.md"
+        report("FAIL", "OAK camera", f"not found: {hint}")
+        return
+    report("ok", "OAK camera", f"{len(devs)} found ({devs[0].deviceId})")
+    if deep:
+        try:
+            t = time.time()
+            with dai.Device() as d:
+                speed = d.getUsbSpeed().name
+                cams = len(d.getConnectedCameras())
+            status = "ok" if speed in ("SUPER", "SUPER_PLUS") else "warn"
+            report(status, "OAK boot", f"{d.getDeviceName() if hasattr(d, 'getDeviceName') else 'OAK'}, USB {speed}, "
+                   f"{cams} cameras, {time.time() - t:.1f} s" + ("" if status == "ok" else " (USB 2: use a USB 3 cable/port)"))
+        except Exception as e:  # noqa: BLE001
+            report("FAIL", "OAK boot", f"{e}. Unplug and replug, then run again")
+
+
+async def _ws_try(url: str) -> str | None:
+    import aiohttp
+
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=4)) as s:
+            async with s.ws_connect(url):
+                return None
+    except Exception as e:  # noqa: BLE001
+        return f"{e.__class__.__name__}: {e}"
+
+
+def check_phone(url: str | None) -> None:
+    if not url or "<" in url:
+        report("warn", "phone relay", "no URL: pass --phone ws://<phone-ip>:8765/ws or set EARABLE_WS_URL in .env")
+        return
+    err = asyncio.run(_ws_try(url))
+    if err is None:
+        report("ok", "phone relay", f"{url} answers")
+    else:
+        report("FAIL", "phone relay", f"{url}: {err}. Same network as the phone? App open, connector on?")
+
+
+def check_voice(deep: bool) -> None:
+    backend = os.environ.get("TTS_BACKEND", "mock")
+    voice = os.environ.get("PIPER_VOICE", "en_US-lessac-medium")
+    model = ROOT / "models" / "piper" / f"{voice}.onnx"
+    if backend == "piper":
+        if not model.exists():
+            report("FAIL", "voice", f"piper model missing: bash scripts/download_piper_voice.sh {voice}")
+            return
+        try:
+            importlib.import_module("piper")
+        except Exception:  # noqa: BLE001
+            report("FAIL", "voice", "piper selected but not installed: pip install piper-tts")
+            return
+    report("ok" if backend != "mock" else "warn", "voice", f"TTS_BACKEND={backend}" +
+           ("  (mock: speech only in the log)" if backend == "mock" else ""))
+    if deep and backend != "mock":
+        try:
+            sys.path.insert(0, str(ROOT))
+            from voice import get_tts
+
+            t = time.time()
+            wav = get_tts().synth("Hello, it's lovely to see you.")
+            report("ok", "voice synth", f"{len(wav) // 1024} kB in {time.time() - t:.1f} s")
+        except Exception as e:  # noqa: BLE001
+            report("FAIL", "voice synth", str(e))
+
+
+def check_audio() -> None:
+    players = [p for p in ("aplay", "paplay", "afplay") if shutil.which(p)]
+    if not players:
+        report("FAIL", "speaker", "no audio player (aplay/paplay/afplay) found")
+        return
+    detail = f"player: {players[0]}"
+    if shutil.which("aplay"):
+        out = subprocess.run(["aplay", "-l"], capture_output=True, text=True).stdout
+        cards = [line.split(":")[1].strip() for line in out.splitlines() if line.startswith("card")]
+        detail += f"; sound cards: {', '.join(cards) or 'none'}"
+        if not cards:
+            report("FAIL", "speaker", detail + ". Plug the USB audio adapter / speaker in")
+            return
+    report("ok", "speaker", detail + f" (not played; test: python -m voice 'Hello' -o /tmp/h.wav && {players[0]} /tmp/h.wav)")
+
+
+def check_screen(port: int) -> None:
+    with socket.socket() as s:
+        busy = s.connect_ex(("127.0.0.1", port)) == 0
+    report("warn" if busy else "ok", "screen port", f"{port} {'is already in use (another hub running?)' if busy else 'is free'}")
+    browsers = [b for b in ("chromium-browser", "chromium", "google-chrome") if shutil.which(b)]
+    if sys.platform == "darwin" and Path("/Applications/Google Chrome.app").exists():
+        browsers.append("Google Chrome.app")
+    report("ok" if browsers else "warn", "browser", browsers[0] if browsers else "no Chromium found for kiosk mode")
+
+
+def check_network() -> None:
+    ips = set()
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except socket.gaierror:
+        pass
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        try:
+            s.connect(("10.255.255.255", 1))
+            ips.add(s.getsockname()[0])
+        except OSError:
+            pass
+    ips.discard("127.0.0.1")
+    report("ok" if ips else "warn", "network", f"this machine: {', '.join(sorted(ips)) or 'no network'}")
+
+
+def check_jetson() -> None:
+    if not is_jetson():
+        return
+    rel = Path("/etc/nv_tegra_release").read_text().split(",")[0].strip()
+    report("ok", "jetson", rel)
+    report("ok" if shutil.which("tegrastats") else "warn", "tegrastats", "for RAM/CPU during the load test (T-17)")
+    rule = Path("/etc/udev/rules.d/80-movidius.rules")
+    report("ok" if rule.exists() else "FAIL", "OAK udev rule",
+           "present" if rule.exists() else "missing: see docs/RUNBOOK.md (needs sudo, agree first: AGENTS.md rule 12)")
+
+
+def main() -> None:
+    p = argparse.ArgumentParser(prog="hub.doctor")
+    p.add_argument("--phone", default=None, help="phone relay URL (default: EARABLE_WS_URL)")
+    p.add_argument("--port", type=int, default=8080)
+    p.add_argument("--deep", action="store_true", help="also boot the OAK once and time one speech synthesis")
+    a = p.parse_args()
+    try:
+        from dotenv import load_dotenv
+
+        load_dotenv(ROOT / ".env")
+    except ImportError:
+        pass
+    print(f"KAIRA doctor on {platform.node()} ({'Jetson' if is_jetson() else platform.system()})\n")
+    check_python()
+    check_jetson()
+    check_network()
+    check_oak(a.deep)
+    check_phone(a.phone or os.environ.get("EARABLE_WS_URL"))
+    check_voice(a.deep)
+    check_audio()
+    check_screen(a.port)
+    fails = sum(1 for s, _, _ in RESULTS if s == "FAIL")
+    warns = sum(1 for s, _, _ in RESULTS if s == "warn")
+    print(f"\n{fails} problem(s), {warns} warning(s).")
+    sys.exit(1 if fails else 0)
+
+
+if __name__ == "__main__":
+    main()
