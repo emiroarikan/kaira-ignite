@@ -12,7 +12,7 @@ This file is for every coding agent we use (Claude Code, Cursor, Codex, Copilot)
 
 ## 2. The project in one paragraph
 
-An assistive companion for elderly and visually impaired people (KA:IGNITE hackathon, Personal Companion track, 4-6 Dec 2026). The person wears an OpenEarable 2.0 earphone that measures heart rate, skin temperature and motion. A base station (NVIDIA Jetson Orin Nano with a 7" touchscreen, a camera and a speaker) reads those signals and the camera. It decides what is happening (stress, a fall, where the person is) and speaks to the person with a natural voice. Details are in `README.md`.
+An assistive companion for elderly and visually impaired people (KA:IGNITE hackathon, Personal Companion track, 4-6 Dec 2026). The person wears an OpenEarable 2.0 earphone (heart rate, motion). A Jetson Orin Nano station with a 7" touchscreen, a camera and a speaker decides what is happening (stress, a fall, where things are) and speaks to the person. Details are in `README.md`.
 
 ## 3. Repo map and ownership
 
@@ -56,15 +56,16 @@ You may change your own module freely. In someone else's module, keep changes mi
 
 ## 6. How to run
 
-This runs today on a Mac with no hardware and no keys:
+Runs today on a Mac with no hardware and no keys:
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env          # then fill in what you have
-python -m hub --mock          # runs with no hardware, no keys
-python -m hub --mock --replay # heart rate from a real earable recording
+python -m hub --mock          # add --replay for heart rate from a real recording
 ```
+
+More commands (live station, doctor, tests): `README.md`, `docs/RUNBOOK.md`.
 
 ## 7. Git workflow
 

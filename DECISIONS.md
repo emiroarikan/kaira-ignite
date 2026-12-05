@@ -20,18 +20,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Consequence:** Everything must install on aarch64 with the Jetson's Python.
 
 ## D-003: Voice runs locally by default; ElevenLabs is optional
-- **Date:** 2026-12-04
-- **Status:** superseded by D-007
-- **Decision:** Text to speech sits behind one interface (`voice/`, see `docs/INTERFACES.md`) with swappable backends:
-  1. `piper`: default, offline neural TTS on the Jetson.
-  2. `elevenlabs`: used only if we get an API key from the partner.
-  3. `espeak`: robotic last-resort fallback that always works.
-  4. `mock`: writes the text to the log, for development.
-
-  The backend is chosen with `TTS_BACKEND` in `.env`.
-- **Why:** We may not get an ElevenLabs key. Venue Wi-Fi is unreliable. Local voice has lower latency and a better privacy story for elderly users.
-- **Alternatives:** Kokoro (more natural voice, heavier, worth a try if the Jetson keeps up), Coqui XTTS (too heavy), a phone's built-in TTS.
-- **Speech to text:** same pattern. Default is local Whisper (`faster-whisper` or `whisper.cpp`), with a `mock` backend. Not needed for the first slice.
+- **Status:** superseded by D-007. Full text: [docs/archive/decisions-superseded.md](docs/archive/decisions-superseded.md#d-003-voice-runs-locally-by-default-elevenlabs-is-optional)
 
 ## D-004: Location is zone-level, not distance in metres
 - **Date:** 2026-12-04
@@ -73,11 +62,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Consequence:** We need one phone, and a network both devices share (phone hotspot is the safe choice). `earable/` has a `phone_ws` backend (real), plus `mock`. Accept once T-02 and T-16 pass.
 
 ## D-009: Voice can play in the earphone through the phone relay (superseded by D-020)
-- **Date:** 2026-12-04
-- **Status:** superseded by D-020
-- **Decision:** Besides the station speaker (D-006), the hub can send synthesized speech to the earable with the WebSocket `store_sound` and `play_sound` calls. The station speaker stays as the fallback.
-- **Why:** Speech in the ear suits visually impaired users better and needs no LE Audio phone. Limits on size and latency are unknown.
-- **Consequence:** Accept after T-16 shows it works. Does not replace D-006 until then.
+- **Status:** superseded by D-020. Full text: [docs/archive/decisions-superseded.md](docs/archive/decisions-superseded.md#d-009-voice-can-play-in-the-earphone-through-the-phone-relay-superseded-by-d-020)
 
 ## D-010: Touchscreen UI is a local web page in a kiosk browser
 - **Date:** 2026-12-04
@@ -183,7 +168,6 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 ## Open questions
 
 - ~~Which LLM, if any, writes the spoken sentences and describes scenes?~~ Answered in D-018.
-- Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?
-- How does the emergency "Call" button work (simulated alert, Android automation)? See `docs/hardware-scope.md` section 9.
-- Is n8n part of the build or only a nice-to-have?
+- ~~Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?~~ Answered: an Android phone, and the Jetson joins its hotspot (D-020, T-16).
+- ~~How does the emergency "Call" button work, and is n8n part of the build?~~ Answered in D-016 (proposed): an alert through an n8n webhook; the call itself stays simulated.
 - Which model finds objects for "What's in front of me?" (T-19)? Options: YOLO on the OAK-D Lite (fixed labels, no Jetson load), an open-vocabulary detector on the Jetson (NanoOWL, YOLOE), or SAM 3 (needs Python 3.12, while JetPack 6 has 3.10, and is untested on the Orin Nano).
