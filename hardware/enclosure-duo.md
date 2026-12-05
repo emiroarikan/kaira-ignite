@@ -1,6 +1,6 @@
 # Base station enclosure, two-part version (T-10)
 
-The simplest of the three designs: no neck, no separate head. One shell holds everything and one back cover closes it.
+The simplest of the three designs: no neck, no separate head. One shell holds everything and one back cover closes it. Two "ears" on the sides hold the Hama E80 speakers.
 
 ![front](enclosure/duo/previews/front_3q.jpg)
 ![open](enclosure/duo/previews/back_open.jpg)
@@ -18,8 +18,9 @@ It writes `hardware/enclosure/duo/`: `enclosure_duo.blend`, `stl/shell.stl`, `st
 |---|---|---|---|
 | `shell.stl` | Face with screen window and camera slot, sides, top, flat floor, Jetson rails, 2 screen ribs, 4 screw bosses | 239 x 190 on the bed, 136 tall | 328 cm³ |
 | `cover.stl` | Back plate with vents, a cable notch at the bottom left and 2 posts that press the screen forward | 233 x 158 flat | 94 cm³ |
+| `ear_left.stl`, `ear_right.stl` | A pod for each Hama E80: open at the back, a 4 mm lip at the front, a rib behind the speaker, 2 M3 inserts in the wall against the shell | 78 x 170 face down, 102 tall | 160 cm³ each, mostly the solid wedge under the tilted floor; with 15 % infill it is much less plastic |
 
-That is about 420 cm³ (about 520 g PLA). The station stands 187 mm tall.
+The station stands 187 mm tall and is 396 mm wide with the ears (239 mm without).
 
 ## Layout (measured sizes, 2026-12-05)
 
@@ -38,12 +39,15 @@ Screen 190 x 115 x 15, Jetson 90 x 100 x 35, OAK-D Lite 90 x 26 x 17 mm.
 3. **Camera:** plug a **90° USB-C cable** into the OAK-D Lite, with the cable pointing backward. From inside the box, slide the camera forward into the slot above the screen until it touches the lip; the face overlaps its front by 1.5 mm all round. The angled plug sits in a 60 x 14 mm pocket on the port's edge, and the cable runs back into the box. The slot is open at the back, and the box leans back, so put a bit of Blu-Tack or a foam strip on the slot's floor to stop the camera sliding back. The pocket spans the middle 60 mm, so it fits wherever the port sits along the edge.
 4. **Cover:** put 4 M3 heat inserts in the bosses, then fit the cover with 4 M3 x 8 screws. Its posts hold the screen. The 19 V cable goes out through the notch at the bottom left.
 
-Speakers are not in the enclosure. The Hama E80 stand next to it.
+5. **Ears:** put 2 M3 heat inserts into each ear's flat inner wall. Hold the ear against the shell's side and screw M3 x 8 from inside the shell through the side wall. Set the speaker into the ear from the back, lift it over the rib and let it drop behind it; its front rests against the lip. Its cables go out of the ear's open back and into the box through the slot in the shell's side, just behind the ear.
+
+**Speaker audio:** the main speaker's 3.5 mm plug goes into the screen's headphone jack. The screen plays the audio it gets over HDMI, and the DP-to-HDMI cable should carry the Jetson's sound; pick the HDMI output once in the Jetson's sound settings. The jack is probably with the other inputs on the screen's left side, so an angled 3.5 mm plug or adapter keeps it inside the 22 mm gap. Its USB power plug goes into a Jetson USB port. The cable between the two speakers runs through the box from one side slot to the other.
 
 ## Printing
 
 - **Shell:** face down on the bed, open back facing up. It needs no supports: the camera slot, ribs and rails all grow up from the face, and the bosses have cones under them. The floor and the side vents are at 80° because of the tilt, which prints fine.
 - **Cover:** flat, posts up.
+- **Ears:** face down, open back up. No supports.
 - The shell is 239 x 190 mm on the bed and 136 mm tall. That needs a bed of at least 245 x 195 mm (Bambu and Prusa MK4 fit; an Ender 3 at 220 x 220 does not). For a smaller bed, lower `LEFT_GAP` and `RIGHT_GAP` (each 1 mm saves 2 mm), if the adapters allow it. The time is not known yet; load the STLs in a slicer.
 
 ## Sizes: change them, then rebuild
@@ -58,6 +62,7 @@ All sizes are variables at the top of `enclosure_duo.py`. `DEPTH` is computed so
 | `OAK_W, OAK_H, OAK_D` | 90, 26, 17 (measured, depth includes the fins) | OAK-D Lite |
 | `OAK_PORT` | "bottom" (**check**) | the edge with the USB-C port, lenses facing the room; "top" puts the pocket above the camera |
 | `POCKET_W, POCKET_H` | 60, 14 | room for the angled plug's head |
+| `SPK_W, SPK_H, SPK_D` | 70, 145, 67 (**Hama's listed size, measure**) | one Hama E80 speaker: width, height, depth incl. any knob |
 | `ANGLED_ADAPTERS` | True | 22 / 22 mm beside the screen; False gives 70 / 3 for straight plugs |
 | `CABLE_GAP` | 6 | between the screen's back and the Jetson |
 | `TILT` | 10° | lean back |

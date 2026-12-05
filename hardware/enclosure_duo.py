@@ -4,6 +4,7 @@ No neck, no separate head: one rounded shell holds everything and one back cover
 
     shell : face with the screen window, the OAK-D Lite slot above the screen, sides, top and a flat floor.
             Leans back by TILT degrees. Prints face down on the bed with no supports.
+    ears  : one pod per Hama E80 speaker, screwed to each side of the shell (2 M3 each). Printed separately.
     cover : flat plate in the back opening, 4 M3 screws into heat inserts. Two posts press the screen
             against the face; a notch at the bottom left lets the 19 V cable out.
 
@@ -11,7 +12,6 @@ The screen is centred; 90-degree adapters turn its HDMI and USB cables to the ba
 back right corner with its ports facing left, so all cables stay inside; nothing is screwed to the borrowed
 hardware. The OAK-D Lite goes into its slot from inside (the slot is open at the back) and looks out through
 an opening with a 1.5 mm lip; its 90-degree USB-C plug sits in a pocket on the port's edge.
-Speakers stay outside (the Hama E80 stand next to it).
 
 Parametric: every size is a variable below (mm). Rebuild:
 
@@ -82,6 +82,14 @@ LIP = 1.5                         # the face overlaps the camera's front by this
 # screen is centred with the same gap on the right, so the face stays symmetric.
 ANGLED_ADAPTERS = True
 LEFT_GAP, RIGHT_GAP = (22.0, 22.0) if ANGLED_ADAPTERS else (70.0, 3.0)
+# Hama E80 speakers (vendor 70 x 145 x 67 mm each: width, height, depth). VERIFY. Each sits in an "ear" pod
+# screwed to a side of the shell: open at the back and a little at the top, a lip holds the front, a low rib
+# at the back of the floor stops it sliding out (the station leans back).
+SPK_W, SPK_H, SPK_D = 70.0, 145.0, 67.0
+EAR_LIP = 4.0                     # the pod's face overlaps the speaker's front by this much
+EAR_INNER = 5.0                   # wall against the shell: thick enough for M3 heat inserts
+EAR_TOP_GAP = 8.0                 # room above the speaker to lift it over the rib
+EAR_R = 7.0                       # corner radius seen from the front (larger would cut into the speaker)
 CHIN = 28.0                       # inside floor to the screen's bottom edge (air holes go here)
 TILT = 10.0                       # the whole station leans back this much
 R_FRONT = 26.0                    # corner radius seen from the front
@@ -99,6 +107,12 @@ BODY_H = OAK_Z0 + OAK_H + FIT + PT + WALL
 T = math.radians(TILT)
 # deep enough that the Jetson fits behind the screen in the leaning box (see the check in the report)
 DEPTH = math.ceil((JET_Y + CABLE_GAP + 3 + JET_H * math.tan(T)) * math.cos(T) + 2 * WALL + SCREEN_D + 2)
+
+EAR_W = EAR_INNER + SPK_W + 2 * FIT + WALL
+EAR_D = WALL + SPK_D + FIT + 4.0                                  # 4 mm for the rib behind the speaker
+EAR_FLOOR = WALL + math.ceil(EAR_D * math.tan(T)) + 1.0          # the tilted floor stays above the desk
+EAR_H = EAR_FLOOR + SPK_H + FIT + EAR_TOP_GAP + WALL
+EAR_SCREWS = ((EAR_D / 2 - 5, EAR_FLOOR + 30), (EAR_D / 2 - 5, EAR_H - 40))  # (y, z) in the body frame
 
 # Body frame: x right, y back from the face (0 = face), z up from the box's bottom edge.
 # World: the body leans back about its front bottom edge, then everything below the desk is cut off.
@@ -206,9 +220,15 @@ def build():
     # a column of holes in a wide left strip (straight plugs only): air in, and it balances the face
     for k in range(6 if LEFT_GAP - RIGHT_GAP > 15 else 0):
         cut.cyl(2.2, 3 * w, (-IN_W / 2 + LEFT_GAP / 2, w / 2, SCREEN_Z0 + 22 + k * 14), rot=(90, 0, 0), seg=16, matrix=B)
-    for sx in (-1, 1):  # the side walls stay vertical when the body leans, so these are placed in world space
+    # side intake slots behind the ears (the side walls stay vertical when the body leans: world space)
+    vy0, vy1 = world_y(EAR_D, 37) + 4, world_y(D - w, 0) - 12
+    for sx in (-1, 1):
         for k in range(3):
-            cut.box((3 * w, JET_Y * 0.6, 4), (sx * (BODY_W / 2 - w / 2), (jet_y0 + jet_y1) / 2, w + 9 + 8 * k))
+            cut.box((3 * w, vy1 - vy0, 4), (sx * (BODY_W / 2 - w / 2), (vy0 + vy1) / 2, w + 9 + 8 * k))
+        # speaker cables into the box, just behind the ear; screw holes for the ear (heads inside the box)
+        cut.box((3 * w, 22, 14), (sx * (BODY_W / 2 - w / 2), EAR_D + 13, 70), matrix=B)
+        for ey, ez in EAR_SCREWS:
+            cut.cyl(1.7, 3 * w, (sx * (BODY_W / 2 - w / 2), ey, ez), rot=(0, 90, 0), seg=16, matrix=B)
     for i in range(-6, 7):
         cut.box((4, D - OAK_D - 24, 3 * w), (i * 11, (OAK_D + D) / 2 + 2, BODY_H - w / 2), matrix=B)
     # heat insert holes in the bosses
@@ -238,8 +258,44 @@ def build():
     cc.box((BODY_W + 50, D * 3, 100), (0, D, w + FIT - 50))  # clear of the floor
     boolean(cover, cc.obj("cover_cut"))
 
+    # ======== ears: a pod for each Hama E80 speaker, screwed to the shell's sides
+    ears = {}
+    for side, sx in (("ear_left", -1), ("ear_right", 1)):
+        xi = sx * (BODY_W / 2 + FIT)                     # the pod's face against the shell
+        xc = xi + sx * EAR_W / 2
+        xs = xi + sx * (EAR_INNER + FIT + SPK_W / 2)     # speaker centre
+        X = Matrix.Translation((xc, 0, 0))
+        Xs = Matrix.Translation((xs, 0, 0))
+        m = Multi()
+        sl = body_slab(EAR_W, EAR_H, 0, EAR_D, EAR_R, 0, r_front=4.0, r_back=1.0)
+        sl["matrix"] = X @ sl["matrix"]
+        m.slab(**sl)
+        ear = m.obj(side)
+        c = Multi()  # speaker space: open at the back; above the tilted floor, so the floor below stays solid
+        sl = body_slab(SPK_W + 2 * FIT, EAR_H - w - EAR_FLOOR, w, EAR_D + 5, 0.3, EAR_FLOOR)
+        sl["matrix"] = Xs @ sl["matrix"]
+        c.slab(**sl)
+        boolean(ear, c.obj("ear_cavity"))
+        a = Multi()  # rib behind the speaker, 1 mm into the floor
+        a.box((SPK_W + 2 * FIT + 1, 4, 6), (xs, w + SPK_D + FIT + 2, EAR_FLOOR + 2), matrix=B)
+        boolean(ear, a.obj("ear_rib"), "UNION")
+        c = Multi()
+        sl = body_slab(SPK_W - 2 * EAR_LIP, SPK_H - 2 * EAR_LIP, -5, w + 0.5, 6.0, EAR_FLOOR + FIT / 2 + EAR_LIP)
+        sl["matrix"] = Xs @ sl["matrix"]
+        c.slab(**sl)                                     # front opening: the speaker's grille shows
+        for ey, ez in EAR_SCREWS:                        # M3 heat inserts, from the shell side
+            c.cyl(2.0, 9.0, (xi, ey, ez), rot=(0, 90, 0), seg=16, matrix=B)
+        c.box((EAR_W + 50, D * 3, 100), (xc, D, -50))    # under the desk
+        boolean(ear, c.obj("ear_cut"))
+        ears[side] = ear
+
     # ======== bought parts (not printed): fit check and renders
     refs = {}
+    r = Multi()
+    for sx in (-1, 1):
+        r.box((SPK_W, SPK_D, SPK_H), (sx * (BODY_W / 2 + FIT + EAR_INNER + FIT + SPK_W / 2), w + SPK_D / 2 + 0.05,
+                                      EAR_FLOOR + 0.05 + SPK_H / 2), matrix=B)
+    refs["ref_speakers"] = r.obj("ref_speakers")
     r = Multi()
     r.box((JET_X, JET_Y, JET_H), ((jet_x0 + jet_x1) / 2, (jet_y0 + jet_y1) / 2, w + JET_H / 2 + 0.05))
     refs["ref_jetson"] = r.obj("ref_jetson")
@@ -251,7 +307,8 @@ def build():
     refs["ref_oak_d_lite"] = r.obj("ref_oak_d_lite")
     extra = {"jetson_gap_to_screen_mm": round(jet_y0 - world_y(w + SCREEN_D, w + JET_H), 1),
              "cable_bay_mm": {"left_of_screen": LEFT_GAP, "left_of_jetson": round(jet_x0 + IN_W / 2, 1)}}
-    return {"shell": shell, "cover": cover}, refs, extra
+    extra["width_with_ears_mm"] = round(BODY_W + 2 * (FIT + EAR_W), 1)
+    return {"shell": shell, "cover": cover, **ears}, refs, extra
 
 
 def check(parts, refs, extra):
@@ -261,7 +318,8 @@ def check(parts, refs, extra):
     rep.update(extra)
     clash = {}
     pairs = [(pn, p, rn, ref) for pn, p in parts.items() for rn, ref in refs.items()]
-    pairs.append(("shell", parts["shell"], "cover", parts["cover"]))
+    for other in ("cover", "ear_left", "ear_right"):
+        pairs.append(("shell", parts["shell"], other, parts[other]))
     for an, a, bn, b in pairs:
         tmp = a.copy()
         tmp.data = a.data.copy()
@@ -296,7 +354,8 @@ def renders(parts, refs):
     except TypeError:
         pass
     for name, mat in (("shell", material("shell", (0.97, 0.95, 0.92), rough=0.45)),
-                      ("cover", material("cover", (1.0, 0.56, 0.4)))):
+                      ("cover", material("cover", (1.0, 0.56, 0.4))),
+                      ("ear_left", material("ear", (1.0, 0.56, 0.4))), ("ear_right", bpy.data.materials["ear"])):
         parts[name].data.materials.clear()
         parts[name].data.materials.append(mat)
         for poly in parts[name].data.polygons:
@@ -313,6 +372,7 @@ def renders(parts, refs):
             lay[li].uv = ((p.x - SX - WINDOW_DX + WINDOW_W / 2) / WINDOW_W, (p.z - z_mid + WINDOW_H / 2) / WINDOW_H)
     me.materials.append(material("face", (0.1, 0.13, 0.25), rough=0.2, emit_image=FACE_IMAGE))
     refs["ref_oak_d_lite"].data.materials.append(material("dark", (0.08, 0.08, 0.1), rough=0.3))
+    refs["ref_speakers"].data.materials.append(bpy.data.materials["dark"])
     refs["ref_jetson"].hide_render = True
     floor = Multi()
     floor.box((3000, 3000, 2), (0, 0, -1))
@@ -328,9 +388,9 @@ def renders(parts, refs):
     sc.collection.objects.link(cam)
     sc.camera = cam
     target = (0, 30, 85)
-    for name, loc, hide_cover in (("front_3q.jpg", (-420, -720, 360), False), ("front.jpg", (0, -900, 150), False),
-                                  ("side.jpg", (900, 40, 140), False), ("back_3q.jpg", (460, 700, 420), False),
-                                  ("back_open.jpg", (420, 720, 380), True)):
+    for name, loc, hide_cover in (("front_3q.jpg", (-560, -960, 470), False), ("front.jpg", (0, -1200, 170), False),
+                                  ("side.jpg", (1150, 40, 150), False), ("back_3q.jpg", (600, 930, 540), False),
+                                  ("back_open.jpg", (560, 950, 500), True)):
         parts["cover"].hide_render = hide_cover
         refs["ref_jetson"].hide_render = not hide_cover
         look(cam, loc, target)
