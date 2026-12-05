@@ -32,6 +32,8 @@ def test_hallucinations_dropped(text):
 def test_real_text_kept():
     assert clean("  Where is   my phone? ") == "Where is my phone?"
     assert clean("Thank you, Kaira") == "Thank you, Kaira"
+    assert clean("Thank you.", expecting_reply=True) == "Thank you."   # right after an answer it is real
+    assert clean("Thanks for watching!", expecting_reply=True) == ""
     assert clean("Okay.") == "Okay."
 
 

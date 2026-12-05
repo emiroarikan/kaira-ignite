@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from typing import Optional
 
 from aiohttp import web
 
@@ -105,13 +106,15 @@ async def _voice(q: asyncio.Queue, ui: UiServer, speaker) -> None:
     await speaker.run(q)
 
 
-def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str):
+def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optional[Brain] = None):
     """The always-on microphone (voice/listen.py): speech -> text -> UserUtterance. None if it cannot start."""
     try:
         from voice.listen import Listener, get_mic
         from voice.stt import get_stt
 
         stt, mic = get_stt(backend), get_mic()
+        if brain is not None and hasattr(stt, "expecting_reply"):  # a bare "thank you" counts only after an answer
+            stt.expecting_reply = lambda: brain.expecting_reply(time.time())
     except Exception as e:  # noqa: BLE001 - no microphone must not stop the station
         log.error("listening not available (%s). Check: python -m hub.doctor", e)
         return None
@@ -188,7 +191,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance,
                             HeadOrientation)
     speaker = _make_speaker(ui, voice, earable, audio_out)
-    listener = _make_listener(bus, ui, speaker, listen) if listen else None
+    listener = _make_listener(bus, ui, speaker, listen, brain) if listen else None
     q_screen, q_voice = bus.subscribe(UiState), bus.subscribe(SpeakRequest)
     q_note = bus.subscribe(CallRequest, StressEvent, UiState)
     notifier = Notifier()

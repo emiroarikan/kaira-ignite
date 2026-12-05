@@ -347,6 +347,10 @@ class Brain:
         self._last_prompt = now
         return self._enter("fall_alert", now, "Oh! Are you alright? If you can, tap I'm okay.", urgent=True)
 
+    def expecting_reply(self, now: float) -> bool:
+        """The station just spoke and waits for an answer (no wake word needed until then)."""
+        return now <= self._listen_until
+
     # ---- speech: what the person said (hub/intent.py) ----
     def _heard(self, u: UserUtterance) -> list:
         """Act on speech only when it is for us: wake word, a reply right after we spoke, or an emergency."""
