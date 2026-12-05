@@ -98,10 +98,11 @@ echo "$TARGET" > "$CACHE"
 echo "== 4. Jetson: get the code"
 # The Jetson has no GitHub login (HTTPS needs a token), so a failed pull falls back to copying the tracked files
 # from this Mac. Untracked files (.env, .venv, models/, data/) are never touched. This also sends unpushed edits.
-if "${SSH[@]}" "$TARGET" "cd ~/$DIR && GIT_TERMINAL_PROMPT=0 git pull --rebase -q"; then
+if PULL="$("${SSH[@]}" "$TARGET" "cd ~/$DIR && GIT_TERMINAL_PROMPT=0 git pull --rebase -q" 2>&1)"; then
   echo "  git pull ok"
 else
-  echo "  git pull failed on the Jetson (no GitHub login), copying the files from this Mac instead"
+  WHY="$(echo "$PULL" | grep -E "^(error|fatal|remote):" | head -1 | cut -c1-90)"
+  echo "  git pull did not work on the Jetson (${WHY:-no reason given}; usually no GitHub login or files copied earlier), copying the files from this Mac instead"
   if git ls-files -z | rsync -rlpt --from0 --files-from=- --exclude='hardware/' -e "ssh -o ControlPath=$SOCK" ./ "$TARGET:$DIR/" 2>&1 | tail -5; then
     echo "  files copied ($(git rev-parse --short HEAD) + local edits)"
   fi
