@@ -2,7 +2,7 @@
 
 If you change a field here, change the doc in the same commit (AGENTS.md rule 4).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal, Optional
 
 
@@ -24,7 +24,8 @@ class FallEvent:
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call", "check_in", "relax", "describe"]
+    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find"]
+    target: Optional[str] = None  # "find": what to look for, a COCO label such as "cup" or "cell phone"
 
 
 @dataclass
@@ -38,18 +39,35 @@ class SpeakRequest:
 @dataclass
 class UiState:
     ts: float
-    mode: Literal["ok", "stress", "breathing", "fall_alert", "calling", "guiding"]
+    mode: Literal["ok", "stress", "breathing", "fall_alert", "calling", "guiding", "describe", "find"]
     message: str
     hr_bpm: Optional[float] = None
     countdown_s: Optional[int] = None
     expression: Optional[Literal["neutral", "happy", "listening", "calm", "concerned"]] = None
     gaze_x: Optional[float] = None  # -1 .. 1, left to right as you look at the screen; None: nobody in view
+    scene: Optional[list[dict]] = None  # "describe": [{"label", "x", "distance_m"}], x in screen coordinates
+    pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s"}, or None if never seen
 
 
 @dataclass
 class PresenceEvent:
     ts: float
     x: float  # horizontal position of the person in the camera image, -1 (left) .. 1 (right)
+    distance_m: Optional[float] = None  # from stereo depth; None without depth
+
+
+@dataclass
+class SeenObject:
+    label: str                 # COCO label, e.g. "cup", "cell phone", "chair"
+    confidence: float          # 0..1
+    x: float                   # centre in the camera image, -1 (left) .. 1 (right)
+    distance_m: Optional[float] = None  # from stereo depth; None without depth
+
+
+@dataclass
+class SceneSnapshot:
+    ts: float
+    objects: list[SeenObject] = field(default_factory=list)  # everything seen in this frame, people included
 
 
 @dataclass

@@ -77,16 +77,33 @@ class ZoneEvent:
 class PresenceEvent:
     ts: float
     x: float              # horizontal position in the camera image, -1 (left) .. 1 (right)
+    distance_m: Optional[float] = None   # from stereo depth (OAK-D); None without depth
+
+# vision -> hub: what the camera sees, about once per second (T-19 describe, "find my ..." memory).
+# Coordinates are the camera's: x = -1 is the left of the image. The hub mirrors x for anything shown
+# or said to the person, because the camera faces them: image left is the person's right.
+@dataclass
+class SeenObject:
+    label: str            # COCO label, e.g. "cup", "cell phone", "chair", "person"
+    confidence: float     # 0..1
+    x: float              # centre in the camera image, -1 (left) .. 1 (right)
+    distance_m: Optional[float] = None   # from stereo depth; None without depth
+
+@dataclass
+class SceneSnapshot:
+    ts: float
+    objects: list[SeenObject]   # everything seen in this frame; empty list: nothing seen
 
 # ui -> hub: button presses on the touchscreen
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call", "check_in", "relax", "describe"]
+    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find"]
+    target: Optional[str] = None   # "find": COCO label to look for, e.g. "cup", "cell phone", "remote"
     # "call" is sent after a 2 s press-and-hold; "im_ok" also cancels a call or ends a breathing session.
     # "check_in": the person asks how they are doing; "relax": starts a breathing session (T-26, D-013).
-    # "describe" (T-19): asks the camera what is in front of the person; until vision answers it,
-    # the hub only says that the camera is not ready
+    # "describe" (T-19): what does the camera see right now; the hub answers from the latest SceneSnapshot.
+    # "find": where did the station last see `target`; the hub answers from its memory of snapshots
 
 # hub -> notifier: start the emergency call (T-18). Demo version: simulated call and an alert to a teammate
 @dataclass
@@ -112,8 +129,8 @@ class SpeakRequest:
 @dataclass
 class UiState:
     ts: float
-    mode: Literal["ok", "stress", "breathing", "fall_alert", "calling", "guiding"]
-    message: str
+    mode: Literal["ok", "stress", "breathing", "fall_alert", "calling", "guiding", "describe", "find"]
+    message: str                        # "describe" / "find": the spoken answer, shown in large text
     hr_bpm: Optional[float] = None
     countdown_s: Optional[int] = None   # fall_alert: seconds until the call starts; the hub owns the timer
     expression: Optional[Literal["neutral", "happy", "listening", "calm", "concerned"]] = None
@@ -121,7 +138,10 @@ class UiState:
     gaze_x: Optional[float] = None      # where the face looks, -1 .. 1, left to right as you look at the screen.
                                         # The hub mirrors PresenceEvent.x (the camera faces the person), so the
                                         # eyes follow them. None: nobody in view, the eyes wander
-    # proposed (T-19, optional): mode "describe" shows `message` (scene description) in large text
+    scene: Optional[list[dict]] = None  # "describe": [{"label": str, "x": float, "distance_m": float | None}],
+                                        # x in screen coordinates like gaze_x (already mirrored), for a room map
+    pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s"} where it was last seen,
+                                        # screen coordinates; None: never seen
 ```
 
 ## Voice backends
