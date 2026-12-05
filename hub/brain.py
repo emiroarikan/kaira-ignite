@@ -205,7 +205,7 @@ class Brain:
         self._expr: Optional[str] = None
         self._expr_until = 0.0
         self._scene: Optional[SceneSnapshot] = None
-        self.world = WorldModel(WorldConfig(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
+        self.world = WorldModel(WorldConfig.from_env(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
         self._moved_said = 0.0
         self._listen_until = 0.0  # replies without the wake word are accepted until then
         self._head: Optional[tuple[float, float]] = None            # (ts, yaw_deg) from the earphone

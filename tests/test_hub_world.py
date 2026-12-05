@@ -157,3 +157,94 @@ def test_the_room_is_remembered_across_a_restart(tmp_path):
     feed(w2, 3600, 3602, [o("cup", 0.2, 1.2)])                   # seen again: the same thing, not a second cup
     assert len([t for t in w2.tracks if t.label == "cup"]) == 1
     assert WorldModel().load(tmp_path / "missing.json") == 0
+
+
+# ---- T-39: confidence thresholds (a shadow is not a skateboard) ----
+def run(w, t0, t1, label, conf, x=0.2, d=1.2):
+    for t in range(t0, t1 + 1):
+        w.update(SceneSnapshot(ts=float(t), objects=[o(label, x, d, conf)]))
+
+
+def test_one_unsure_look_is_not_shown_but_a_sure_one_is():
+    w = WorldModel()
+    w.update(SceneSnapshot(ts=1.0, objects=[o("cup", 0.2, 1.2, 0.6)]))
+    assert w.things(1.0) == []                                  # in view for one frame at 60%: wait for a second look
+    w2 = WorldModel()
+    w2.update(SceneSnapshot(ts=1.0, objects=[o("cup", 0.2, 1.2, 0.85)]))
+    assert [t.label for t in w2.things(1.0)] == ["cup"]         # 85% counts at once
+
+
+def test_a_thing_the_camera_is_never_sure_about_stays_off_the_map():
+    w = WorldModel()
+    run(w, 0, 30, "bottle", 0.52)                               # seen 31 times, always at 52%
+    assert w.things(30.0) == [] and w.tracks and w.tracks[0].hits == 31
+    w2 = WorldModel()
+    run(w2, 0, 5, "bottle", 0.7)
+    assert [t.label for t in w2.things(5.0)] == ["bottle"]
+
+
+def test_unlikely_kinds_need_more_and_outdoor_kinds_never_count():
+    w = WorldModel()
+    run(w, 0, 10, "skateboard", 0.7)                            # a shadow under the table
+    run(w, 0, 10, "car", 0.99)
+    assert w.tracks == [] and w.dropped["skateboard"] == 11 and w.dropped["car"] == 11
+    run(w, 11, 15, "skateboard", 0.9)                           # a real skateboard, clearly seen
+    assert [t.label for t in w.things(15.0)] == ["skateboard"]
+
+
+def test_out_of_sight_it_is_kept_only_if_it_was_sure_or_seen_often():
+    w = WorldModel()
+    run(w, 0, 2, "cup", 0.8)                                    # sure
+    run(w, 0, 2, "cell phone", 0.65, x=-0.5, d=1.8)             # fairly sure, seen three times
+    run(w, 0, 8, "remote", 0.65, x=0.5, d=2.0)                  # fairly sure, seen nine times
+    w.update(SceneSnapshot(ts=20.0, objects=[]))                # all out of sight now
+    assert sorted(t.label for t in w.things(20.0)) == ["cup", "remote"]
+
+
+def test_the_mean_confidence_decides_not_the_best_look():
+    w = WorldModel()
+    for t, conf in enumerate([0.9, 0.5, 0.5, 0.5, 0.5, 0.5]):
+        w.update(SceneSnapshot(ts=float(t), objects=[o("cup", 0.2, 1.2, conf)]))
+    assert w.tracks[0].conf < 0.6 and w.things(5.0) == []
+
+
+def test_furniture_needs_less():
+    w = WorldModel()
+    run(w, 0, 3, "chair", 0.55)
+    assert [t.label for t in w.things(3.0)] == ["chair"]
+
+
+def test_memory_from_an_older_file_is_hidden_until_it_is_seen_again():
+    import json
+
+    w = WorldModel()
+    old = [{"id": 1, "label": "skateboard", "x": 0.1, "distance_m": 2.0, "lat": 0.2, "first_ts": 0.0, "ts": 5.0,
+            "hits": 4, "near": "dining table", "on": False, "box": None}]      # no confidence in it: written by an older version
+    assert w.load_json(json.dumps(old)) == 1
+    assert w.things(100.0) == []                                # not drawn, not described
+    run(w, 200, 203, "skateboard", 0.9, x=0.1, d=2.0)          # really seen again
+    assert [t.label for t in w.things(203.0)] == ["skateboard"]
+
+
+def test_confidence_survives_a_save_and_load():
+    w = WorldModel()
+    run(w, 0, 3, "cup", 0.8)
+    w2 = WorldModel()
+    w2.load_json(w.to_json())
+    t = w2.tracks[0]
+    assert abs(t.conf - 0.8) < 1e-9 and t.conf_n == 4
+
+
+def test_settings_from_the_environment(monkeypatch):
+    from hub.world import WorldConfig
+
+    monkeypatch.setenv("WORLD_SHOW_CONF", "0.7")
+    monkeypatch.setenv("WORLD_CLASS_CONF", "skateboard=0.95, cup=0.4, nonsense, bad=x")
+    monkeypatch.setenv("WORLD_IGNORE", "car, truck")
+    monkeypatch.setenv("WORLD_MEMORY_HITS", "many")             # not a number: the default stays
+    c = WorldConfig.from_env(min_conf=0.5)
+    assert c.show_conf == 0.7 and c.memory_hits == 6
+    assert c.class_conf["skateboard"] == 0.95 and c.class_conf["cup"] == 0.4 and "bad" not in c.class_conf
+    assert c.ignore == ("car", "truck")
+    monkeypatch.setenv("WORLD_IGNORE", "none")
+    assert WorldConfig.from_env().ignore == ()

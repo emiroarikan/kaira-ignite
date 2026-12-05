@@ -432,3 +432,17 @@ def test_the_find_arrow_follows_the_person_between_spoken_hints():
         out = b.handle(PresenceEvent(ts=103 + i * 0.1, x=0.5, distance_m=2.5))
     assert b._pointer_ui["right_m"] != first["right_m"]
     assert not [o for o in out if isinstance(o, SpeakRequest)]  # no extra words, only the arrow moves
+
+
+def test_describe_and_the_map_leave_out_what_the_camera_is_unsure_about():
+    """T-39: a shadow called a skateboard (and a cup seen once at 55%) is neither said nor drawn."""
+    b = with_baseline()
+    for t in range(20, 26):
+        b.handle(SceneSnapshot(ts=float(t), objects=[obj("chair", -0.3, 2.0, 0.8), obj("skateboard", 0.4, 1.5, 0.7),
+                                                      obj("car", 0.0, 3.0, 0.95)]))
+    b.handle(SceneSnapshot(ts=26.0, objects=[obj("chair", -0.3, 2.0, 0.8), obj("cup", 0.1, 1.0, 0.55)]))
+    out = b.handle(UiAction(ts=26.5, action="describe"))
+    said = spoken(out).lower()
+    assert "chair" in said and "skateboard" not in said and "car" not in said and "cup" not in said
+    labels = [i["label"] for i in last_ui(out).scene]
+    assert "chair" in labels and not {"skateboard", "car", "cup"} & set(labels)

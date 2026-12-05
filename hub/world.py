@@ -19,8 +19,10 @@ describe the room, find things, and draw the live map.
 """
 from __future__ import annotations
 
+import collections
 import itertools
 import json
+import logging
 import math
 import os
 from dataclasses import dataclass, field
@@ -30,8 +32,20 @@ from typing import Optional
 from . import guide
 from .messages import SceneSnapshot
 
+log = logging.getLogger(__name__)
+
 FURNITURE = ("dining table", "chair", "couch", "bed", "tv", "bench", "sink", "refrigerator", "oven", "toilet")
 SURFACES = ("dining table", "chair", "couch", "bed", "bench", "sink", "refrigerator", "oven", "toilet")  # can hold things
+
+
+# The camera's network (COCO, 80 classes) names things a room does not have; it calls a shadow a skateboard. These never
+# become things at all (outdoors), and these need much more certainty (sports gear, animals that are not pets).
+IGNORED = ("bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light", "fire hydrant",
+           "stop sign", "parking meter", "horse", "sheep", "cow", "elephant", "bear", "zebra", "giraffe", "bird",
+           "kite", "surfboard", "skis", "snowboard")
+UNLIKELY = {"skateboard": 0.85, "sports ball": 0.8, "frisbee": 0.85, "baseball bat": 0.85, "baseball glove": 0.85,
+            "tennis racket": 0.85, "hot dog": 0.8, "donut": 0.75, "cake": 0.75, "banana": 0.7, "apple": 0.7, "orange": 0.7,
+            "broccoli": 0.8, "carrot": 0.8, "pizza": 0.8, "sandwich": 0.75, "teddy bear": 0.7, "hair drier": 0.8}
 
 
 @dataclass
@@ -44,6 +58,8 @@ class Track:
     first_ts: float
     ts: float                     # last seen
     hits: int = 1
+    conf: float = 0.0             # mean detection confidence over its sightings (the last 10 count most)
+    conf_n: int = 0               # how many sightings went into `conf`; 0 = remembered from an older file, unknown
     near: Optional[str] = None    # a piece of furniture next to it (or under it, see `on`)
     on: bool = False              # standing on `near` (the cup is ON the table), not just next to it
     box: Optional[tuple[float, float, float, float]] = None  # last image box, 0..1
@@ -64,7 +80,14 @@ class WorldEvent:
 @dataclass
 class WorldConfig:
     hfov_deg: float = guide.HFOV_DEG
-    min_conf: float = 0.5
+    min_conf: float = 0.5         # a detection below this is not looked at (the camera drops below 0.5 itself)
+    class_conf: dict = field(default_factory=lambda: dict(UNLIKELY))  # per kind: needs this much instead of min_conf
+    ignore: tuple = IGNORED       # kinds that never become things
+    show_conf: float = 0.6        # a thing is drawn and described only if its mean confidence is at least this ...
+    furniture_conf: float = 0.5   # ... (tables and chairs are big and reliable, so less)
+    instant_conf: float = 0.75    # seen once, in view right now: counts at once only when this sure
+    memory_conf: float = 0.7      # out of sight, it is remembered on the map only if it was this sure ...
+    memory_hits: int = 6          # ... or was seen this many times
     gate_m: float = 0.6           # a detection joins a track of the same label this close
     gate_x: float = 0.15          # ... or this close in image x, when there is no depth
     smooth: float = 0.6           # weight of the old position (0 = raw)
@@ -80,6 +103,33 @@ class WorldConfig:
     near_dd_m: float = 0.6
     on_dd_m: float = 0.8          # "on the table": boxes stacked in the image and depths this close
 
+    @classmethod
+    def from_env(cls, **kw) -> "WorldConfig":
+        """Defaults, then WORLD_SHOW_CONF, WORLD_FURNITURE_CONF, WORLD_INSTANT_CONF, WORLD_MEMORY_CONF, WORLD_MEMORY_HITS,
+        WORLD_CLASS_CONF ("skateboard=0.9,cup=0.55": added to the built-in per-kind list) and WORLD_IGNORE ("car,truck":
+        replaces the built-in list; "none" ignores nothing). A value that does not parse is skipped with a warning."""
+        cfg = cls(**kw)
+        for env, attr, kind in (("WORLD_SHOW_CONF", "show_conf", float), ("WORLD_FURNITURE_CONF", "furniture_conf", float),
+                                ("WORLD_INSTANT_CONF", "instant_conf", float), ("WORLD_MEMORY_CONF", "memory_conf", float),
+                                ("WORLD_MEMORY_HITS", "memory_hits", int)):
+            raw = os.environ.get(env, "").strip()
+            if raw:
+                try:
+                    setattr(cfg, attr, kind(raw))
+                except ValueError:
+                    log.warning("%s=%r is not a number, ignored", env, raw)
+        for part in os.environ.get("WORLD_CLASS_CONF", "").split(","):
+            if "=" in part:
+                name, _, val = part.partition("=")
+                try:
+                    cfg.class_conf[name.strip().lower()] = float(val)
+                except ValueError:
+                    log.warning("WORLD_CLASS_CONF entry %r is not kind=number, ignored", part.strip())
+        raw = os.environ.get("WORLD_IGNORE")
+        if raw is not None and raw.strip():
+            cfg.ignore = () if raw.strip().lower() == "none" else tuple(x.strip().lower() for x in raw.split(",") if x.strip())
+        return cfg
+
 
 class WorldModel:
     def __init__(self, cfg: Optional[WorldConfig] = None) -> None:
@@ -87,13 +137,14 @@ class WorldModel:
         self.tracks: list[Track] = []
         self._ids = itertools.count(1)
         self.last_ts: Optional[float] = None
+        self.dropped: collections.Counter = collections.Counter()  # kind -> detections thrown away by a threshold (tuning)
 
     # ---- input ----
     def update(self, snap: SceneSnapshot) -> list[WorldEvent]:
         c, now = self.cfg, snap.ts
         self.last_ts = now
         events: list[WorldEvent] = []
-        dets = [o for o in snap.objects if o.confidence >= c.min_conf]
+        dets = [o for o in snap.objects if self._wanted(o)]
         matched: set[int] = set()
         for label in {o.label for o in dets}:
             pairs = []
@@ -115,7 +166,7 @@ class WorldModel:
             for i, o in enumerate(mine):
                 if i in used_d:
                     continue
-                t = Track(next(self._ids), label, o.x, o.distance_m, self._lat(o), now, now)
+                t = Track(next(self._ids), label, o.x, o.distance_m, self._lat(o), now, now, conf=o.confidence, conf_n=1)
                 t._anchor = t.pos()
                 self.tracks.append(t)
                 matched.add(t.id)
@@ -124,6 +175,7 @@ class WorldModel:
             if old is not None:  # the same thing, picked up and put down elsewhere: keep its id and memory
                 old.x, old.distance_m, old.lat, old.ts = t.x, t.distance_m, t.lat, now
                 old.hits += t.hits
+                self._add_conf(old, t.conf)
                 old._anchor, old._away_since, old.moved_ts = old.pos(), None, now
                 self.tracks.remove(t)
                 matched.discard(t.id)
@@ -136,15 +188,40 @@ class WorldModel:
                 t.near, t.on = self._relation(t, furniture)
         for t in self.tracks:  # newly confirmed things
             if t.id in matched and t.hits == c.confirm_hits and t.label != "person":
+                log.info("thing confirmed: %s, confidence %.2f%s", t.label, t.conf,
+                         "" if self._credible(t) else " (too unsure to show)")
                 events.append(WorldEvent("appeared", t))
         return events
 
     # ---- queries ----
     def things(self, now: float, include_people: bool = False) -> list[Track]:
-        """Confirmed things plus whatever is in the latest snapshot, nearest first (unknown distance last)."""
-        out = [t for t in self.tracks if (t.hits >= self.cfg.confirm_hits or t.ts == self.last_ts)
-               and (include_people or t.label != "person")]  # in view right now counts at once
+        """The things worth showing, nearest first (unknown distance last): confirmed ones and what is in view right now,
+        but only if the camera was sure enough about them (`_credible`): a shadow called a skateboard is not a thing."""
+        out = [t for t in self.tracks if (include_people or t.label != "person") and self._credible(t)]
         return sorted(out, key=lambda t: (t.distance_m is None, t.distance_m or 0.0))
+
+    def _credible(self, t: Track) -> bool:
+        c = self.cfg
+        if t.label == "person":
+            return t.hits >= c.confirm_hits or t.ts == self.last_ts  # in view right now counts at once
+        if t.conf < (c.furniture_conf if t.label in FURNITURE else c.show_conf):
+            return False
+        if t.ts == self.last_ts:                  # in view right now: confirmed, or sure enough to trust one look
+            return t.hits >= c.confirm_hits or t.conf >= c.instant_conf
+        return t.hits >= c.confirm_hits and (t.conf >= c.memory_conf or t.hits >= c.memory_hits)  # remembered
+
+    def _wanted(self, o) -> bool:
+        """Is this detection sure enough for its kind? Counts what it throws away in `dropped`."""
+        c = self.cfg
+        if o.label in c.ignore or o.confidence < c.class_conf.get(o.label, c.min_conf):
+            self.dropped[o.label] += 1
+            return False
+        return True
+
+    @staticmethod
+    def _add_conf(t: Track, conf: float) -> None:
+        n = min(t.conf_n, 9)  # a running mean that forgets slowly: the last ten sightings count most
+        t.conf, t.conf_n = (t.conf * n + conf) / (n + 1), t.conf_n + 1
 
     def visible(self, t: Track, now: float) -> bool:
         return now - t.ts <= self.cfg.visible_s
@@ -209,7 +286,7 @@ class WorldModel:
         return max(-1.0, min(1.0, lat / (dep * math.tan(math.radians(self.cfg.hfov_deg) / 2))))
 
     # ---- memory on disk: where things were survives a restart of the station ----
-    _SAVED = ("id", "label", "x", "distance_m", "lat", "first_ts", "ts", "hits", "near", "on", "box")
+    _SAVED = ("id", "label", "x", "distance_m", "lat", "first_ts", "ts", "hits", "conf", "conf_n", "near", "on", "box")
 
     def to_json(self) -> str:
         """Confirmed things (not people) as JSON."""
@@ -256,6 +333,7 @@ class WorldModel:
     def _see(self, t: Track, o, now: float) -> list[WorldEvent]:
         self._place(t, o, now)
         t.hits += 1
+        self._add_conf(t, o.confidence)
         c, p = self.cfg, t.pos()
         if p is None or t._anchor is None:
             t._anchor = p
