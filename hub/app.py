@@ -229,8 +229,10 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
-    log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, "
-             "8 person walks in or out, 9 move the cup and the phone, 0 next reminder, b earphone button)", host, port)
+    log.info("screen: http://%s:%d", host, port)
+    if mock:
+        log.info("keys: 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, 8 person walks in or out, "
+                 "9 move the cup and the phone, 0 next reminder, b earphone button, t type a sentence")
 
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance,
                             HeadOrientation, EarableButton, LlmReply)
