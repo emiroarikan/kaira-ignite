@@ -1,37 +1,61 @@
-"""python -m hub --mock [--replay | --phone ws://<phone-ip>:8765/ws] [--oak] [--host 127.0.0.1] [--port 8080]"""
+"""Start the station.
+
+    python -m hub --mock                                   # everything fake, no hardware
+    python -m hub --mock --replay --oak                    # real camera, recorded heart rate, fake the rest
+    python -m hub --live --phone ws://<ip>:8765/ws --oak --voice piper    # the real station
+
+--mock fakes every part not given for real; --live uses only real parts. Settings come from .env
+(TTS_BACKEND, EARABLE_WS_URL, AUDIO_DEVICE, REMINDERS_FILE...), flags win over .env.
+"""
 from __future__ import annotations
 
 import argparse
 import asyncio
 import logging
 import os
+from pathlib import Path
 
 from .app import run
 from .brain import BrainConfig
 
 
+def _load_env() -> None:
+    """Read .env next to the repo root if python-dotenv is there; real environment variables win."""
+    try:
+        from dotenv import load_dotenv
+    except ImportError:
+        return
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env", override=False)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(prog="hub")
-    p.add_argument("--mock", action="store_true", help="fake earable, voice and call; needs no hardware or keys")
+    mode = p.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--mock", action="store_true", help="fake every part that is not given for real")
+    mode.add_argument("--live", action="store_true", help="only real parts (missing ones are absent, not faked)")
     p.add_argument("--replay", action="store_true",
                    help="with --mock: heart rate from a real recording run through the earable pipeline")
     p.add_argument("--phone", metavar="URL", default=None,
                    help="real OpenEarable through the phone relay, e.g. ws://<phone-ip>:8765/ws (env EARABLE_WS_URL)")
-    p.add_argument("--oak", action="store_true", help="with --mock: real OAK-D person detection (eyes follow you)")
+    p.add_argument("--oak", action="store_true", help="real OAK-D camera: eyes follow you, describe, find")
+    p.add_argument("--voice", choices=("mock", "piper", "espeak", "say"), default=None,
+                   help="speech: piper (Jetson default), espeak (fallback), say (Mac), mock (log only). Env TTS_BACKEND")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to show the screen on another device")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--slow", action="store_true", help="real timings (60 s baseline) instead of the short demo ones")
     a = p.parse_args()
+    _load_env()
     env_url = os.environ.get("EARABLE_WS_URL", "")
     a.phone = a.phone or (env_url if env_url and "<" not in env_url else None)  # ignore the .env.example placeholder
     if a.replay and a.phone:
         p.error("--replay and --phone exclude each other")
-    if (a.replay or a.phone or a.oak) and not a.mock:
-        p.error("--replay, --phone and --oak need --mock for now: the other parts are only mocked so far")
+    if a.replay and not a.mock:
+        p.error("--replay needs --mock (it replays a recording instead of a real earable)")
+    a.voice = a.voice or os.environ.get("TTS_BACKEND", "mock").lower()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
     try:
         asyncio.run(run(a.mock, a.host, a.port, BrainConfig() if a.slow else BrainConfig.demo(), a.replay, a.phone,
-                        a.oak))
+                        a.oak, a.voice))
     except KeyboardInterrupt:
         pass
 

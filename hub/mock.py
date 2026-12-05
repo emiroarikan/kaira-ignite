@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 import random
 import time
@@ -13,6 +14,8 @@ from earable.replay import FixturePlayer
 
 from .bus import Bus
 from .messages import FallEvent, PresenceEvent, SceneSnapshot, SeenObject, UiAction, UiState
+
+log = logging.getLogger(__name__)
 
 
 class MockEarable:
@@ -163,7 +166,10 @@ class MockInjector:
     async def __call__(self, name: str) -> None:
         now = time.time()
         if name == "stress":
-            self.earable.spike()
+            if hasattr(self.earable, "spike"):
+                self.earable.spike()
+            else:
+                log.info("key 2 (stress) only works with the fake or replayed earable; a real one needs a real pulse")
         elif name == "fall_alert":
             self.bus.publish(FallEvent(ts=now, confidence=0.9, source="camera"))
         elif name == "fall_imu":
@@ -171,7 +177,8 @@ class MockInjector:
         elif name == "calling":
             self.bus.publish(UiAction(ts=now, action="call"))
         elif name == "ok":
-            self.earable.calm()
+            if hasattr(self.earable, "calm"):
+                self.earable.calm()
             self.bus.publish(UiAction(ts=now, action="im_ok"))
         elif name == "presence" and self.presence:
             self.presence.toggle()
