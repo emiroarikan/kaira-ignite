@@ -125,10 +125,6 @@ def age_words(age_s: float) -> str:
     return f"{_number(max(2, round(age_s / 60)))} minutes ago"
 
 
-def _dist(d: Optional[float]) -> float:
-    return math.inf if d is None else d
-
-
 @dataclass
 class BrainConfig:
     heading_anchor_s: float = 600.0  # an earphone heading aligned to the room is trusted this long (gyro drift)
@@ -169,8 +165,6 @@ class BrainConfig:
     llm: bool = False                # a language model rewords describe answers and answers small talk (hub/llm.py)
     scene_max_objects: int = 10      # on the screen's map
     scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
-    near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
-    near_dd: float = 0.6
     hfov_deg: float = guide.HFOV_DEG  # OAK-D Lite colour camera, for the metric position of things
     step_m: float = guide.STEP_M      # "one small step"
     guide_every_s: float = 4.0        # find: how often the person gets a short update while they walk
