@@ -140,7 +140,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 
 ## D-017: The companion is a small cute robot, drawn in HTML/CSS (no React or WebGL on the station)
 - **Date:** 2026-12-05
-- **Status:** proposed (Emirhan owns `ui/`, please confirm)
+- **Status:** accepted (Emirhan, 2026-12-05)
 - **Extends:** D-013 (companion face), D-010 (UI is one local web page)
 - **Decision:** The face becomes a small robot instead of a human cartoon: warm shell, dark glass visor, two glowing capsule eyes, ear pods with antennas. No pupils, brows or tongue. Feelings show through lids that change the eye shape, the antennas and whole-body motion: happy domes, closed arcs when calm, a worried slant, heart eyes on touch. The look comes from a requested React Three Fiber "robot-hero" component, but it is ported to the existing page, not installed.
 - **Why:** Research on older users is mixed. In still-image studies they lean towards human faces, but the uncanny valley gets deeper with motion, and ElliQ (built for older adults) avoids a face on purpose so it feels neither childish nor creepy. Screen-eye robots (Vector, EMO) stay readable and cute with eye shape alone. The React component would need Node, React, three.js, Tailwind and shadcn on the Jetson. It loads its `Environment preset="studio"` HDR from a CDN at runtime, which fails offline at the venue. It renders WebGL shadows next to the OAK-D and Piper (T-17), and it is a shop landing page (nav, "Buy Now", mouse following) rather than a touch kiosk.
@@ -148,7 +148,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 
 ## D-018: A scoped cloud language model rewords two kinds of answers; everything else stays templates
 - **Date:** 2026-12-05
-- **Status:** proposed (both humans agree first; Emirhan owns `hub/`)
+- **Status:** accepted (Emirhan, 2026-12-05; Bahadır wrote it)
 - **Answers:** the open question "Which LLM, if any, writes the spoken sentences"; replaces the LLM part of D-014 item 4
 - **Decision:** `LLM_BACKEND=claude` sends two kinds of requests to Claude Haiku 5.5 (`claude-haiku-5-5`, effort low) through the Messages API: the describe answer, reworded warmly with the facts kept, and speech the rules do not understand (small talk). Help, falls, calls, find directions, reminders and heart-rate numbers never go to the model. Every request carries the template as its fallback, said when the model is off, slower than 1.5 s or fails. Default `templates`: nothing is sent anywhere. Standard library HTTPS (like `voice/cloud.py`), so no new package on the Jetson.
 - **Why:** ElevenLabs makes the voice sound human, but the words were fixed templates: the same sentence every time, and "Sorry, I didn't catch that" for anything outside about 12 intents. A local model on the Orin Nano would compete with Whisper, Piper and Chromium for the 8 GB and add seconds; a small cloud model answers in well under a second and the template covers every failure.
@@ -158,7 +158,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 
 ## Open questions
 
-- ~~Which LLM, if any, writes the spoken sentences and describes scenes?~~ Proposed in D-018.
+- ~~Which LLM, if any, writes the spoken sentences and describes scenes?~~ Answered in D-018.
 - Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?
 - How does the emergency "Call" button work (simulated alert, Android automation)? See `docs/hardware-scope.md` section 9.
 - Is n8n part of the build or only a nice-to-have?
