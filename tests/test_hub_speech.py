@@ -1,0 +1,68 @@
+from hub.brain import Brain, BrainConfig
+from hub.messages import CallRequest, SceneSnapshot, SeenObject, SpeakRequest, UiState, UserUtterance
+
+CFG = BrainConfig(fall_countdown_s=20, listen_window_s=12)
+
+
+def say(b, t, text):
+    return b.handle(UserUtterance(ts=t, text=text))
+
+
+def spoken(out):
+    return " ".join(m.text for m in out if isinstance(m, SpeakRequest))
+
+
+def mode(out):
+    return [m for m in out if isinstance(m, UiState)][-1].mode
+
+
+def test_room_talk_without_the_wake_word_is_ignored():
+    b = Brain(CFG)
+    assert say(b, 100, "where is my phone, I told him") == []
+    assert say(b, 101, "so what do you see in this") == []
+
+
+def test_wake_word_then_find_and_describe():
+    b = Brain(CFG)
+    for t in range(90, 93):
+        b.handle(SceneSnapshot(ts=t, objects=[SeenObject("cell phone", 0.9, 0.4, 1.5)]))
+    out = say(b, 93, "Kaira, where is my phone?")
+    assert mode(out) == "find" and "Your phone is" in spoken(out)
+    out = say(b, 95, "Kaira, what's around me")          # a new question replaces the open answer
+    assert mode(out) == "describe" and spoken(out).startswith("I can see a phone")
+    out = say(b, 97, "thank you")                         # a reply right after it spoke: no wake word needed
+    assert mode(out) == "ok"
+
+
+def test_wake_word_alone_opens_a_conversation():
+    b = Brain(CFG)
+    assert "I'm listening" in spoken(say(b, 100, "Kaira"))
+    assert "heart" in spoken(say(b, 105, "how am I"))     # within the window
+    assert say(b, 140, "how am I") == []                  # window closed
+
+
+def test_help_starts_the_fall_flow_and_yes_calls():
+    b = Brain(CFG)
+    out = say(b, 100, "Help!")                             # emergencies need no wake word
+    assert mode(out) == "fall_alert" and "Shall I call for help" in spoken(out)
+    out = say(b, 103, "yes")
+    assert mode(out) == "calling" and [m for m in out if isinstance(m, CallRequest)]
+
+
+def test_help_then_im_okay_cancels():
+    b = Brain(CFG)
+    say(b, 100, "I fell")
+    out = say(b, 104, "I'm okay")
+    assert mode(out) == "ok"
+
+
+def test_help_with_no_answer_calls_after_the_countdown():
+    b = Brain(CFG)
+    say(b, 100, "I can't get up")
+    out = b.tick(121)
+    assert [m for m in out if isinstance(m, CallRequest)]
+
+
+def test_unknown_request_gets_a_gentle_hint():
+    b = Brain(CFG)
+    assert "didn't catch that" in spoken(say(b, 100, "Kaira, what is the capital of France"))

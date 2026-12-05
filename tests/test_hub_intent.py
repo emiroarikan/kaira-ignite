@@ -1,0 +1,47 @@
+import pytest
+
+from hub.intent import parse
+
+CASES = [
+    # (what Whisper might write, kind, target, addressed)
+    ("Kaira, where is my phone?", "find", "phone", True),
+    ("Hey Kira, where are my glasses", "find", "glasses", True),
+    ("Keira where did I put the remote", "find", "remote", True),
+    ("Kaira, I can't find my keys", "find", "keys", True),
+    ("Kaira, have you seen my cup please?", "find", "cup", True),
+    ("Kaira what's around me", "describe", None, True),
+    ("Kaira, what can you see?", "describe", None, True),
+    ("Kaira, where am I?", "describe", None, True),
+    ("Kaira how am I", "check_in", None, True),
+    ("Kaira, how's my heart?", "check_in", None, True),
+    ("Kaira, I'm stressed", "relax", None, True),
+    ("Kaira, let's breathe", "relax", None, True),
+    ("Help!", "help", None, False),
+    ("Help me", "help", None, False),
+    ("I fell", "help", None, False),
+    ("I've fallen and I can't get up", "help", None, False),
+    ("I'm not okay", "help", None, False),
+    ("Call for help", "call", None, False),
+    ("Kaira call my daughter", "call", None, True),
+    ("I'm okay", "im_ok", None, False),
+    ("I'm fine, I don't need help", "im_ok", None, False),
+    ("Yes please", "yes", None, False),
+    ("No", "no", None, False),
+    ("Thank you.", "thanks", None, False),
+    ("Kaira", "wake", None, True),
+    ("Hey Kaira", "wake", None, True),
+    ("Kaira, good morning", "greeting", None, True),
+    ("Kaira, what is the capital of France", "unknown", None, True),
+    ("so I told him the meeting is at five", "unknown", None, False),
+    ("that was very helpful", "unknown", None, False),   # 'helpful' is not 'help'
+]
+
+
+@pytest.mark.parametrize("text,kind,target,addressed", CASES)
+def test_parse(text, kind, target, addressed):
+    i = parse(text)
+    assert (i.kind, i.target, i.addressed) == (kind, target, addressed), text
+
+
+def test_emergency_flag():
+    assert parse("help").emergency and parse("call an ambulance").emergency and not parse("Kaira, how am I").emergency

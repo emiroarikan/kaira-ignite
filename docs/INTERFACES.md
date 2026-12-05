@@ -111,7 +111,10 @@ class CallRequest:
     ts: float
     reason: str           # "no answer after a fall" | "call button"
 
-# voice (speech to text) -> hub
+# voice (speech to text) -> hub. The station microphone listens all the time (voice/listen.py, `--listen`);
+# hub/intent.py turns the text into an intent. The brain acts only on the wake word ("Kaira, ..."), a reply
+# within `listen_window_s` after the station spoke, or an emergency ("help", "I fell"), which starts the fall flow.
+# The earphone's own microphone cannot stream through the phone app (record-only), so it is not used.
 @dataclass
 class UserUtterance:
     ts: float
@@ -170,3 +173,17 @@ Backends: `piper` (default), `espeak`, `kokoro` (to try), `mock`. All run on the
 ## Mock rule
 
 Every module that produces messages must have a mock that emits realistic fake data, for example a heart rate drifting around 70 bpm with a spike on a key press. The full demo flow must be runnable with `python -m hub --mock`.
+
+## Screen WebSocket (`ui/server.py` <-> `ui/static/index.html`, path `/ws`)
+
+hub -> page:
+- `{"type": "state", ...UiState fields, "debug": bool}`: the current screen; sent on every change and to new clients.
+- `{"type": "speak", "text": str, "urgent": bool}`: a sentence starts playing (mouth moves, caption).
+- `{"type": "heard", "text": str}`: what the microphone understood (shown as "You said ...").
+- `{"type": "listening", "on": bool}`: someone is speaking right now (ear badge, listening face).
+
+page -> hub:
+- `{"type": "action", "action": UiAction.action, "target": str?}`: a button.
+- `{"type": "debug", "mode": str}`: debug keys (mock and live runs).
+- `{"type": "say", "text": str}`: typed text handled exactly like speech (key `t`; demo backup for a loud hall).
+

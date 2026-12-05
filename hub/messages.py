@@ -57,6 +57,12 @@ class PresenceEvent:
 
 
 @dataclass
+class UserUtterance:
+    ts: float
+    text: str  # what the station's microphone heard, already transcribed (voice/listen.py)
+
+
+@dataclass
 class SeenObject:
     label: str                 # COCO label, e.g. "cup", "cell phone", "chair"
     confidence: float          # 0..1

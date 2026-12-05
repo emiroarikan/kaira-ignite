@@ -23,8 +23,9 @@ from earable.messages import EarableFeatures
 from . import guide
 from .reminders import Reminder, ReminderSchedule
 from .world import Track, WorldConfig, WorldModel
+from . import intent
 from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SpeakRequest, StressEvent,
-                       UiAction, UiState)
+                       UiAction, UiState, UserUtterance)
 
 log = logging.getLogger(__name__)
 
@@ -129,6 +130,7 @@ def _dist(d: Optional[float]) -> float:
 
 @dataclass
 class BrainConfig:
+    listen_window_s: float = 12.0    # after the station spoke, a reply needs no wake word for this long
     baseline_s: float = 60.0         # time spent learning the resting heart rate
     baseline_min_samples: int = 20
     stress_ratio: float = 1.20       # heart rate over baseline x this counts as raised
@@ -204,6 +206,7 @@ class Brain:
         self._scene: Optional[SceneSnapshot] = None
         self.world = WorldModel(WorldConfig(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
         self._moved_said = 0.0
+        self._listen_until = 0.0  # replies without the wake word are accepted until then
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
@@ -225,6 +228,8 @@ class Brain:
             return self._presence(msg)
         if isinstance(msg, SceneSnapshot):
             return self._remember(msg)
+        if isinstance(msg, UserUtterance):
+            return self._heard(msg)
         return []
 
     def tick(self, now: float) -> list:
@@ -335,6 +340,51 @@ class Brain:
         self._deadline = now + total
         self._last_prompt = now
         return self._enter("fall_alert", now, "Oh! Are you alright? If you can, tap I'm okay.", urgent=True)
+
+    # ---- speech: what the person said (hub/intent.py) ----
+    def _heard(self, u: UserUtterance) -> list:
+        """Act on speech only when it is for us: wake word, a reply right after we spoke, or an emergency."""
+        now, i = u.ts, intent.parse(u.text)
+        alert = self.mode in ("fall_alert", "calling")
+        if not (i.addressed or i.emergency or alert or now <= self._listen_until):
+            return []
+        log.info("heard (%s): %s", i.kind, u.text)
+        k = i.kind
+        if k == "help":
+            return [] if alert else self._ask_for_help(now)
+        if k == "call" or (k == "yes" and self.mode == "fall_alert"):
+            return self._action(UiAction(ts=now, action="call"))
+        if k in ("no", "im_ok"):
+            if self.mode != "ok":
+                return self._action(UiAction(ts=now, action="im_ok"))
+            return self._say(now, "Good. I'm glad to hear it.", "happy") if k == "im_ok" else []
+        if alert:
+            return []  # during an alert only help, yes, no and "I'm okay" count
+        if k == "thanks":
+            if self.mode in ("describe", "find"):
+                return self._action(UiAction(ts=now, action="im_ok"))
+            return self._say(now, "You're welcome.", "happy")
+        if k in ("describe", "find", "check_in", "relax"):
+            if self.mode in ("describe", "find"):  # a new question replaces the open answer
+                self._enter_quietly("ok", now)
+            if self.mode != "ok":
+                return self._say(now, "Let's finish this first. Tap I'm okay when you're ready.", "listening")
+            return self._action(UiAction(ts=now, action=k, target=i.target))
+        if k == "wake":
+            return self._say(now, "Yes? I'm listening.", "listening")
+        if k == "greeting":
+            return self._say(now, f"{_greeting(now)}! How can I help?", "happy")
+        if k == "yes":
+            return []
+        return self._say(now, "Sorry, I didn't catch that. You can ask me what's around, or where your phone is.",
+                          "listening")
+
+    def _ask_for_help(self, now: float) -> list:
+        """'Help!' or 'I fell': the same safety flow as a fall. Without an answer it calls when the countdown ends."""
+        self._deadline = now + self.cfg.fall_countdown_s
+        self._last_prompt = now
+        return self._enter("fall_alert", now, "I'm here. Shall I call for help? Say yes, or tap I'm okay.",
+                           urgent=True)
 
     # ---- vision: presence and gaze ----
     def _presence(self, p: PresenceEvent) -> list:
@@ -571,6 +621,7 @@ class Brain:
         self._expr_until = 0.0
         if mode != "breathing":
             self._relax_until = None
+        self._listen_until = now + self.cfg.listen_window_s
         if expr:
             return self._say(now, say, expr, urgent)
         return [SpeakRequest(ts=now, text=say, priority="urgent" if urgent else "normal", interrupt=urgent),
@@ -579,6 +630,7 @@ class Brain:
     def _say(self, now: float, text: str, expr: str, urgent: bool = False) -> list:
         """Speak without changing the mode; the face shows `expr` for a few seconds."""
         self._expr, self._expr_until = expr, now + self.cfg.expression_s
+        self._listen_until = now + self.cfg.listen_window_s  # the person may answer without the wake word
         return [SpeakRequest(ts=now, text=text, priority="urgent" if urgent else "normal", interrupt=urgent),
                 self._ui(now)]
 
