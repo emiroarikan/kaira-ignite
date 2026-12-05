@@ -1,0 +1,88 @@
+import asyncio
+import io
+import time
+import wave
+
+from hub.messages import SpeakRequest
+from voice.player import Player, wav_seconds
+from voice.speaker import Speaker
+
+
+def tone(seconds: float) -> bytes:
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(8000)
+        w.writeframes(b"\x00\x00" * int(8000 * seconds))
+    return buf.getvalue()
+
+
+class FakeTTS:
+    """'long' sentences last 1 s, others 0.05 s; 'broken' raises."""
+
+    def __init__(self):
+        self.calls = []
+
+    def synth(self, text):
+        self.calls.append(text)
+        if "broken" in text:
+            raise RuntimeError("voice model missing")
+        return tone(1.0 if "long" in text else 0.05)
+
+
+async def run_speaker(requests, wait=0.4, gap=0.0):
+    started = []
+
+    async def on_start(text, urgent):
+        started.append((text, urgent))
+
+    tts = FakeTTS()
+    sp = Speaker(tts, Player("none"), on_start=on_start)
+    q: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(sp.run(q))
+    for r in requests:
+        q.put_nowait(r)
+        await asyncio.sleep(gap)
+    await asyncio.sleep(wait)
+    task.cancel()
+    return started, tts
+
+
+def req(text, urgent=False, ts=None):
+    return SpeakRequest(ts=time.time() if ts is None else ts, text=text,
+                        priority="urgent" if urgent else "normal", interrupt=urgent)
+
+
+def test_wav_seconds():
+    assert abs(wav_seconds(tone(0.5)) - 0.5) < 1e-6
+    assert wav_seconds(b"not a wav") == 0.0
+
+
+async def test_sentences_play_in_order():
+    started, _ = await run_speaker([req("one"), req("two"), req("three")])
+    assert [t for t, _ in started] == ["one", "two", "three"]
+
+
+async def test_urgent_interrupts_and_drops_the_queue():
+    started, _ = await run_speaker([req("long small talk"), req("queued chat")], wait=0.1)
+    assert [t for t, _ in started] == ["long small talk"]
+    started, _ = await run_speaker([req("long small talk"), req("queued chat"), req("Are you alright?", urgent=True)],
+                                   wait=0.3, gap=0.05)
+    assert [t for t, _ in started] == ["long small talk", "Are you alright?"]
+    assert started[-1][1] is True
+
+
+async def test_stale_sentence_is_skipped():
+    started, _ = await run_speaker([req("old news", ts=time.time() - 60), req("fresh")])
+    assert [t for t, _ in started] == ["fresh"]
+
+
+async def test_broken_voice_still_shows_the_caption_and_keeps_going():
+    started, _ = await run_speaker([req("broken sentence"), req("next one")])
+    assert [t for t, _ in started] == ["broken sentence", "next one"]
+
+
+async def test_repeated_sentences_come_from_the_cache():
+    started, tts = await run_speaker([req("hello"), req("hello"), req("hello")])
+    assert len(started) == 3 and tts.calls == ["hello"]
