@@ -65,16 +65,24 @@ class ReplayEarable(MockEarable):
     async def run(self) -> None:
         player = FixturePlayer.from_fixture(t0=time.time() - self.prime_s)
         proc = EarableProcessor()
-        for c in player.next_chunks(self.prime_s):
-            proc.push(c)
+        stream_t = self._push(proc, player.next_chunks(self.prime_s))
         speed = 1.0
         while True:
             self._follow_screen()
             speed += (self._target() / self.base - speed) * 0.25
-            for c in player.next_chunks(self.period_s, speed):
-                proc.push(c)
+            # Play up to the wall clock, not a fixed period_s: each loop takes period_s plus the compute
+            # time, so fixed steps fell ~15 ms behind per tick and the hub saw stale data after ~11 min.
+            stream_t = self._push(proc, player.next_chunks(max(0.0, time.time() - stream_t), speed), stream_t)
             self.bus.publish(proc.compute())
             await asyncio.sleep(self.period_s)
+
+    @staticmethod
+    def _push(proc: EarableProcessor, chunks: list, stream_t: float = 0.0) -> float:
+        """Push chunks into the pipeline; return the stream time right after the last sample."""
+        for c in chunks:
+            proc.push(c)
+            stream_t = c.ts_start + len(c.samples) / c.fs_hz
+        return stream_t
 
 
 class MockInjector:

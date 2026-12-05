@@ -37,3 +37,17 @@ async def test_replay_earable_publishes_pipeline_features():
     task.cancel()
     got = [feats.get_nowait() for _ in range(feats.qsize())]
     assert any(f.hr_bpm and 65 < f.hr_bpm < 82 and f.quality > 0.3 for f in got)
+
+
+async def test_replay_stays_on_the_wall_clock():
+    """The brain drops features more than 10 s old, so the replay must not fall behind over a long run."""
+    import time
+
+    bus = Bus()
+    feats = bus.subscribe(EarableFeatures)
+    task = asyncio.create_task(ReplayEarable(bus, period_s=0.01).run())
+    lags = []
+    for _ in range(100):  # 100 ticks; each tick used to lose its compute time
+        lags.append(time.time() - (await feats.get()).ts)
+    task.cancel()
+    assert max(lags[20:]) < 0.15
