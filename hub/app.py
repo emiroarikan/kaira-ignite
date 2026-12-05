@@ -15,6 +15,7 @@ from .brain import Brain, BrainConfig
 from .bus import Bus
 from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SpeakRequest, StressEvent, UiAction,
                        UiState)
+from .reminders import ReminderSchedule
 from .mock import MockEarable, MockInjector, MockPresence, MockScene, ReplayEarable
 
 log = logging.getLogger(__name__)
@@ -64,7 +65,8 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
               phone_url: str | None = None, oak: bool = False) -> None:
     if not mock:
         raise SystemExit("Only --mock exists so far: the real earable, vision and voice backends are not written yet.")
-    bus, brain = Bus(), Brain(cfg)
+    reminders = ReminderSchedule.from_file()
+    bus, brain = Bus(), Brain(cfg, reminders)
     if phone_url:
         earable = PhoneEarable(phone_url, bus.publish)
         log.info("earable: real OpenEarable through the phone relay at %s", phone_url)
@@ -88,12 +90,12 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         sources.append(detector.run())
         camera = lambda: detector.latest_jpeg  # noqa: E731
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
-    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene), camera=camera)
+    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene, reminders), camera=camera)
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, "
-             "8 person walks in or out, 9 move the cup and the phone)", host, port)
+             "8 person walks in or out, 9 move the cup and the phone, 0 next reminder)", host, port)
 
     tasks = [asyncio.create_task(c) for c in (
         _brain_loop(bus, brain), _ticker(bus, brain), _ui_adapter(bus, ui), _mock_voice(bus),

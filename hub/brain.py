@@ -21,6 +21,7 @@ from typing import Optional
 from earable.messages import EarableFeatures
 
 from . import guide
+from .reminders import Reminder, ReminderSchedule
 from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SeenObject, SpeakRequest, StressEvent,
                        UiAction, UiState)
 
@@ -147,6 +148,7 @@ class BrainConfig:
     greet_after_s: float = 120.0     # nobody seen for this long: greet the person when they come back
     gaze_stale_s: float = 2.0        # no PresenceEvent for this long: the eyes stop following
     expression_s: float = 6.0        # how long a short-lived expression (happy, listening) stays
+    reminder_s: float = 20.0         # a spoken reminder stays on the screen this long (mode ok)
     describe_s: float = 12.0         # how long the "what I see" screen stays
     find_s: float = 12.0             # ... and the "where is it" screen
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
@@ -171,8 +173,9 @@ class BrainConfig:
 
 
 class Brain:
-    def __init__(self, cfg: Optional[BrainConfig] = None) -> None:
+    def __init__(self, cfg: Optional[BrainConfig] = None, reminders: Optional[ReminderSchedule] = None) -> None:
         self.cfg = cfg or BrainConfig()
+        self.reminders = reminders
         self.mode = "ok"
         self.baseline: Optional[float] = None
         self._base_samples: list[tuple[float, float]] = []
@@ -198,6 +201,9 @@ class Brain:
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
         self._person: Optional[tuple[float, float, Optional[float]]] = None  # last PresenceEvent: ts, x, distance
+        self._reminders_due: list[Reminder] = []    # due but not spoken yet (not a good moment)
+        self._reminder_text: Optional[str] = None   # shown while a spoken reminder is up
+        self._reminder_until = 0.0
         self._guide: Optional[dict] = None          # find: the person is being walked to the object
 
     # ---- input ----
@@ -246,6 +252,15 @@ class Brain:
                 self._last_prompt = now
                 out.append(SpeakRequest(ts=now, text="Can you hear me? If you're alright, tap I'm okay.",
                                         priority="urgent"))
+        if self.reminders is not None:
+            self._reminders_due += self.reminders.due(now)
+        if self._reminder_text is not None and now >= self._reminder_until:
+            self._reminder_text = None
+        if self.mode == "ok" and self._reminders_due and self._reminder_text is None:
+            r = self._reminders_due.pop(0)
+            log.info("reminder: %s", r.text)
+            self._reminder_text, self._reminder_until = r.text, now + c.reminder_s
+            out += self._say(now, r.spoken(), "happy")
         return out + [self._ui(now)]
 
     # ---- earable: stress (T-05) ----
@@ -345,7 +360,11 @@ class Brain:
                 CallRequest(ts=now, reason="call button")]
         if self.mode != "ok":
             return []  # the companion buttons only work when nothing else is going on
+        if a.action == "im_ok" and self._reminder_text is not None:
+            self._reminder_text = None
+            return self._say(now, "Lovely, thank you.", "happy")
         if a.action == "check_in":
+            self._reminder_text = None
             return self._say(now, self._check_in_text(now), "listening")
         if a.action == "relax":
             self._relax_until = now + self.cfg.relax_s
@@ -522,6 +541,7 @@ class Brain:
         self.mode, self._mode_since = mode, now
         self._answer, self._scene_ui, self._pointer_ui = answer, scene, pointer
         self._guide = None
+        self._reminder_text = None  # a reminder is only shown in mode ok
         self._above_since = self._below_since = None
         self._expr_until = 0.0
         if mode != "breathing":
@@ -548,7 +568,9 @@ class Brain:
         seen = self._seen_ts is not None and now - self._seen_ts <= self.cfg.gaze_stale_s
         expr = self._expr if now < self._expr_until else EXPRESSIONS[self.mode]
         looking = self.mode in ("describe", "find") and self._answer
-        return UiState(ts=now, mode=self.mode, message=self._answer if looking else MESSAGES[self.mode],
+        reminding = self.mode == "ok" and self._reminder_text is not None and now < self._reminder_until
+        message = self._answer if looking else self._reminder_text if reminding else MESSAGES[self.mode]
+        return UiState(ts=now, mode=self.mode, message=message,
                        hr_bpm=round(self._hr) if self._hr_fresh(now) else None, countdown_s=countdown,
                        expression=expr, gaze_x=round(self._gaze, 2) if seen else None,
                        scene=self._scene_ui if self.mode == "describe" else None,
