@@ -408,7 +408,9 @@ class Brain:
             return self._say(now, "I'm sorry, my eyes aren't ready yet. Ask me again a little later.", "listening")
         seen = [o for o in snap.objects if o.confidence >= self.cfg.scene_min_conf]
         seen.sort(key=lambda o: _dist(o.distance_m))
-        seen = seen[:self.cfg.scene_max_objects]
+        # The nearest person is almost always the one asking: don't describe them to themselves.
+        me = next((o for o in seen if o.label == "person"), None)
+        seen = [o for o in seen if o is not me][:self.cfg.scene_max_objects]
         scene = [{"label": o.label, "x": round(-o.x, 2), "distance_m": o.distance_m} for o in seen]
         if not seen:
             text = "I can't see anything I recognise right now."

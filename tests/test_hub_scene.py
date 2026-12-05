@@ -54,15 +54,16 @@ def test_describe_speaks_in_viewer_coordinates_nearest_first_and_times_out():
     b = Brain(CFG)
     b.handle(SceneSnapshot(ts=100, objects=[
         obj("chair", 0.0, 2.0), obj("cup", 0.2, 0.6), obj("tv", -0.7, 3.0), obj("person", 0.0, 1.8),
+        obj("person", 0.5, 2.5),  # the nearest person is the one asking and is left out; this one is not
         obj("cell phone", 0.1, 1.0, conf=0.3)]))  # the phone is not sure enough
     out = b.handle(UiAction(ts=101, action="describe"))
     ui = last_ui(out)
     assert b.mode == "describe" and ui.mode == "describe" and ui.expression == "listening"
-    assert [o["label"] for o in ui.scene] == ["cup", "person", "chair", "tv"]
+    assert [o["label"] for o in ui.scene] == ["cup", "chair", "person", "tv"]
     assert ui.scene[0]["x"] == -0.2 and ui.scene[3]["x"] == 0.7  # mirrored
     text = spoken(out)
-    assert text == ("I can see a cup a little to your left within arm's reach, someone in front of you about "
-                    "two metres away, a chair in front of you about two metres away, and a television "
+    assert text == ("I can see a cup a little to your left within arm's reach, a chair in front of you about "
+                    "two metres away, someone on your left about two and a half metres away, and a television "
                     "on your right about three metres away.")
     assert ui.message == text
     assert b.tick(105)[-1].mode == "describe"
