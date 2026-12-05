@@ -1,6 +1,6 @@
 """Scoped language model (T-34, D-018): makes two kinds of answers sound less like a recording.
 
-    LLM_BACKEND = templates (default: nothing is sent anywhere) | claude | mock
+    LLM_BACKEND = templates (default: nothing is sent anywhere) | claude | elevenlabs | mock
 
 Used for exactly two things, never more:
 - "describe": the template answer about the room is reworded warmly. The facts (things, directions, distances) come
@@ -13,6 +13,11 @@ never waits for the network. Every request has a fallback sentence; if the model
 
 ClaudeLLM calls the Messages API with the standard library only (same pattern as voice/cloud.py: no new package on the
 Jetson, a kept-open HTTPS connection on one worker thread). Key: LLM_API_KEY or ANTHROPIC_API_KEY in .env, never logged.
+
+ElevenLabsLLM needs no Anthropic key: it talks to an ElevenLabs agent (created in their dashboard with the Kaira system
+prompt, `SYSTEM` below, and a Claude model chosen there) through the text conversation API (alpha). It uses the
+ELEVENLABS_API_KEY we already have plus ELEVENLABS_AGENT_ID. Each answer gets a fresh conversation, made in advance
+after the previous answer, so one question never sees the history of another.
 """
 from __future__ import annotations
 
@@ -141,6 +146,81 @@ class ClaudeLLM:
         return clean(text)
 
 
+class ElevenLabsLLM:
+    """Text-only conversation with an ElevenLabs agent (POST /v1/convai/conversations, then .../{id}/messages)."""
+
+    def __init__(self, api_key: Optional[str] = None, agent_id: Optional[str] = None, timeout_s: float = 1.5,
+                 connection_factory=None) -> None:
+        self.api_key = api_key or os.environ.get("ELEVENLABS_API_KEY", "")
+        self.agent_id = agent_id or os.environ.get("ELEVENLABS_AGENT_ID", "")
+        if not self.api_key:
+            raise ValueError("ELEVENLABS_API_KEY is not set (.env)")
+        if not self.agent_id:
+            raise ValueError("ELEVENLABS_AGENT_ID is not set (.env): create an agent in the ElevenLabs dashboard")
+        self.model = f"ElevenLabs agent {self.agent_id[:8]}..."
+        self.timeout_s = timeout_s
+        self._factory = connection_factory or self._https
+        self._conn: Optional[http.client.HTTPConnection] = None  # used from one worker thread only
+        self._conversation: Optional[str] = None
+
+    def _https(self) -> http.client.HTTPConnection:
+        from voice.cloud import HOST as ELEVEN_HOST
+        from voice.cloud import tls_context
+
+        return http.client.HTTPSConnection(ELEVEN_HOST, timeout=self.timeout_s, context=tls_context())
+
+    def _post(self, path: str, payload: dict) -> tuple[int, dict]:
+        body = json.dumps(payload).encode()
+        headers = {"xi-api-key": self.api_key, "content-type": "application/json"}
+        for attempt in (0, 1):
+            fresh = self._conn is None
+            if fresh:
+                self._conn = self._factory()
+            try:
+                self._conn.request("POST", path, body=body, headers=headers)
+                r = self._conn.getresponse()
+                raw = r.read()
+                try:
+                    return r.status, json.loads(raw) if raw else {}
+                except ValueError:
+                    return r.status, {"raw": raw[:200].decode(errors="replace")}
+            except (http.client.HTTPException, OSError):
+                conn, self._conn = self._conn, None
+                conn.close()
+                if fresh or attempt:
+                    raise
+        raise RuntimeError("unreachable")
+
+    def prepare(self) -> None:
+        """Make the next conversation now (the serve loop calls it after each answer, off the critical path)."""
+        if self._conversation is not None:
+            return
+        status, data = self._post("/v1/convai/conversations",
+                                  {"agent": {"type": "persisted", "agent_id": self.agent_id}})
+        if status >= 400 or not data.get("conversation_id"):
+            raise RuntimeError(f"ElevenLabs conversation HTTP {status}: {str(data)[:160]}")
+        self._conversation = data["conversation_id"]
+
+    warm_up = prepare
+
+    def reply(self, req: LlmRequest) -> Optional[str]:
+        self.prepare()
+        conversation, self._conversation = self._conversation, None  # one conversation per answer
+        prompt = (DESCRIBE.format(text=req.text) if req.kind == "describe"
+                  else CHAT.format(text=req.text, context=req.context or ""))
+        status, data = self._post(f"/v1/convai/conversations/{conversation}/messages", {
+            "input": [{"type": "user_message", "content": [{"type": "text", "text": prompt}]}],
+            "background": False})
+        if status >= 400:
+            log.warning("ElevenLabs agent HTTP %s: %s", status, str(data)[:200])
+            return None
+        if data.get("status") not in (None, "completed"):
+            log.info("ElevenLabs agent turn %s: using the fallback", data.get("status"))
+            return None
+        text = " ".join(o.get("text", "") for o in data.get("output", []) if o.get("role") == "agent")
+        return clean(text)
+
+
 def get_llm(backend: Optional[str] = None) -> Optional[LLM]:
     """None for "templates" (the brain then never asks)."""
     backend = (backend or os.environ.get("LLM_BACKEND", "templates")).lower()
@@ -150,7 +230,9 @@ def get_llm(backend: Optional[str] = None) -> Optional[LLM]:
         return MockLLM()
     if backend == "claude":
         return ClaudeLLM(timeout_s=float(os.environ.get("LLM_TIMEOUT_S", "1.5")))
-    raise ValueError(f"unknown LLM_BACKEND {backend!r} (templates | claude | mock)")
+    if backend == "elevenlabs":
+        return ElevenLabsLLM(timeout_s=float(os.environ.get("LLM_TIMEOUT_S", "1.5")))
+    raise ValueError(f"unknown LLM_BACKEND {backend!r} (templates | claude | elevenlabs | mock)")
 
 
 async def serve(llm: LLM, requests: "asyncio.Queue[LlmRequest]", publish, timeout_s: float = 1.5) -> None:
@@ -176,5 +258,10 @@ async def serve(llm: LLM, requests: "asyncio.Queue[LlmRequest]", publish, timeou
             log.info("language model %s: %.2f s, %s", req.kind, time.monotonic() - t0, "ok" if text else "fallback")
             publish(LlmReply(ts=time.time(), ref=req.ref, kind=req.kind, text=text or req.fallback,
                              from_model=bool(text)))
+            if hasattr(llm, "prepare"):  # e.g. the next ElevenLabs conversation, made while the answer is spoken
+                try:
+                    await asyncio.wait_for(loop.run_in_executor(pool, llm.prepare), 5.0)
+                except Exception as e:  # noqa: BLE001
+                    log.debug("language model prepare failed: %s", e)
     finally:
         pool.shutdown(wait=False, cancel_futures=True)

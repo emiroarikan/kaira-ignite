@@ -46,9 +46,9 @@ def main() -> None:
                         "speaker) or both. Env AUDIO_OUTPUT")
     p.add_argument("--listen", nargs="?", const="whisper", default=None, choices=("whisper", "mock"),
                    help="always-on station microphone with speech to text (env STT_BACKEND); say 'Kaira, ...'")
-    p.add_argument("--llm", choices=("templates", "claude", "mock"), default=None,
+    p.add_argument("--llm", choices=("templates", "claude", "elevenlabs", "mock"), default=None,
                    help="words: fixed templates, or a language model that rewords describe answers and answers small "
-                        "talk (claude needs LLM_API_KEY; mock is offline). Env LLM_BACKEND")
+                        "talk (claude needs LLM_API_KEY; elevenlabs needs ELEVENLABS_AGENT_ID; mock is offline). Env LLM_BACKEND")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to show the screen on another device")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--slow", action="store_true", help="real timings (60 s baseline) instead of the short demo ones")

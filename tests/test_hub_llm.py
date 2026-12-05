@@ -119,3 +119,47 @@ def test_the_model_is_told_not_to_say_the_voice_commands():
     for word in ("stop", "quiet", "enough"):    # "stop", "be quiet", "that's enough" cut the station off (barge-in)
         assert f'"{word}"' in SYSTEM
     assert intent.parse("stop").kind == intent.parse("be quiet").kind == intent.parse("that's enough").kind == "stop"
+
+
+# ---- ElevenLabs agent backend
+def eleven(conn_answers):
+    conns = []
+
+    def factory():
+        conns.append(FakeConn(conn_answers))
+        return conns[-1]
+
+    return conns, factory
+
+
+def test_elevenlabs_makes_a_conversation_then_asks_and_reads_the_agent_text():
+    from hub.llm import ElevenLabsLLM
+
+    answers = [(200, {"conversation_id": "conv_1"}),
+               (200, {"status": "completed", "output": [{"role": "agent", "type": "text", "text": "It's Sunday."}]}),
+               (200, {"conversation_id": "conv_2"})]
+    conns, factory = eleven(answers)
+    llm = ElevenLabsLLM(api_key="k", agent_id="agent_abc123456", connection_factory=factory)
+    assert llm.reply(req()) == "It's Sunday."
+    sent = conns[0].sent
+    assert sent[0][1] == "/v1/convai/conversations" and sent[0][2]["agent"] == {"type": "persisted",
+                                                                               "agent_id": "agent_abc123456"}
+    assert sent[1][1] == "/v1/convai/conversations/conv_1/messages" and sent[1][3]["xi-api-key"] == "k"
+    assert sent[1][2]["input"][0]["content"][0]["text"].count("what day is it") == 1
+    llm.prepare()                                                      # the next answer gets a fresh conversation
+    assert conns[0].sent[2][1] == "/v1/convai/conversations" and llm._conversation == "conv_2"
+    llm.prepare()                                                      # already prepared: nothing sent
+    assert len(conns[0].sent) == 3
+
+
+def test_elevenlabs_failed_turns_mean_fallback_and_config_errors_are_clear(monkeypatch):
+    from hub.llm import ElevenLabsLLM
+
+    for turn in ((200, {"status": "timed_out", "output": []}), (404, {"detail": "no agent"}),
+                 (200, {"status": "completed", "output": []})):
+        _, factory = eleven([(200, {"conversation_id": "c"}), turn])
+        assert ElevenLabsLLM(api_key="k", agent_id="a", connection_factory=factory).reply(req()) is None
+    monkeypatch.delenv("ELEVENLABS_AGENT_ID", raising=False)
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    with pytest.raises(ValueError, match="AGENT_ID"):
+        get_llm("elevenlabs")
