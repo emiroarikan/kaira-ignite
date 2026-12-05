@@ -59,6 +59,17 @@ ALIASES = {"phone": "cell phone", "mobile": "cell phone", "mobile phone": "cell 
            "plant": "potted plant", "sofa": "couch", "mug": "cup", "glass": "wine glass",
            "controller": "remote", "remote control": "remote", "tv remote": "remote"}
 FURNITURE = ("dining table", "chair", "couch", "bed", "tv")
+# What the detector (YOLO, COCO classes) can recognise at all. Anything else (keys, glasses, tablets) it can
+# never see, so "find" must not promise to remember it.
+COCO = {"person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
+        "fire hydrant", "stop sign", "parking meter", "bench", "bird", "cat", "dog", "horse", "sheep", "cow",
+        "elephant", "bear", "zebra", "giraffe", "backpack", "umbrella", "handbag", "tie", "suitcase", "frisbee",
+        "skis", "snowboard", "sports ball", "kite", "baseball bat", "baseball glove", "skateboard", "surfboard",
+        "tennis racket", "bottle", "wine glass", "cup", "fork", "knife", "spoon", "bowl", "banana", "apple",
+        "sandwich", "orange", "broccoli", "carrot", "hot dog", "pizza", "donut", "cake", "chair", "couch",
+        "potted plant", "bed", "dining table", "toilet", "tv", "laptop", "mouse", "remote", "keyboard",
+        "cell phone", "microwave", "oven", "toaster", "sink", "refrigerator", "book", "clock", "vase", "scissors",
+        "teddy bear", "hair drier", "toothbrush"}
 NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
                 "twelve"]
 
@@ -149,6 +160,7 @@ class BrainConfig:
     gaze_stale_s: float = 2.0        # no PresenceEvent for this long: the eyes stop following
     expression_s: float = 6.0        # how long a short-lived expression (happy, listening) stays
     reminder_s: float = 20.0         # a spoken reminder stays on the screen this long (mode ok)
+    reminder_away_s: float = 300.0   # the camera has seen nobody for this long: hold reminders until someone is back
     describe_s: float = 12.0         # how long the "what I see" screen stays
     find_s: float = 12.0             # ... and the "where is it" screen
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
@@ -256,7 +268,9 @@ class Brain:
             self._reminders_due += self.reminders.due(now)
         if self._reminder_text is not None and now >= self._reminder_until:
             self._reminder_text = None
-        if self.mode == "ok" and self._reminders_due and self._reminder_text is None:
+        # No camera (never saw anyone): we cannot tell, so speak. With a camera: only when someone is around.
+        someone_here = self._seen_ts is None or now - self._seen_ts <= c.reminder_away_s
+        if self.mode == "ok" and self._reminders_due and self._reminder_text is None and someone_here:
             r = self._reminders_due.pop(0)
             log.info("reminder: %s", r.text)
             self._reminder_text, self._reminder_until = r.text, now + c.reminder_s
@@ -347,7 +361,9 @@ class Brain:
                 self._fall_ignore_until = now + self.cfg.fall_ignore_after_ok_s
                 self._fall_seen.clear()
             # Also after a fall: the pulse is still up from the scare, and that is not a stress episode.
-            self._cooldown_until = now + self.cfg.cooldown_s
+            # Closing a describe / find screen ("Thanks") is not an episode and must not block a stress alert.
+            if self.mode not in ("describe", "find"):
+                self._cooldown_until = now + self.cfg.cooldown_s
             self._deadline = None
             self._relax_until = None
             if fell:
@@ -434,6 +450,9 @@ class Brain:
             return self._say(now, "I can't look for people yet, but I can tell you what I see.", "listening")
         name = friendly(label)
         mem = self._memory.get(label)
+        if mem is None and label not in COCO:
+            text = f"I'm sorry, I can't recognise your {name} yet. I can look for things like a phone, a cup or a remote."
+            return self._say(now, text, "listening")
         if mem is None:
             text = (f"I haven't seen your {name} yet. If you hold it up in front of me, "
                     "I'll remember where it is.")

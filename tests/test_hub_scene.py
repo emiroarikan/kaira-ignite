@@ -260,3 +260,17 @@ def test_find_without_the_person_or_depth_keeps_the_station_answer():
     b.handle(SceneSnapshot(ts=100, objects=[obj("cell phone", -0.4, 1.0)]))
     b.handle(PresenceEvent(ts=101, x=0.0, distance_m=2.0))  # stale by the time of the question
     assert spoken(b.handle(UiAction(ts=110, action="find", target="phone"))).startswith("Your phone is on your right")
+
+
+def test_find_is_honest_about_things_the_camera_cannot_recognise():
+    b = Brain(CFG)
+    out = b.handle(UiAction(ts=100, action="find", target="keys"))
+    assert "can't recognise your keys" in spoken(out) and b.mode == "ok"
+
+
+def test_thanks_on_a_describe_screen_does_not_block_a_stress_alert():
+    b = Brain(CFG)
+    b.handle(SceneSnapshot(ts=100, objects=[obj("cup", 0.0, 1.0)]))
+    b.handle(UiAction(ts=101, action="describe"))
+    b.handle(UiAction(ts=102, action="im_ok"))
+    assert b._cooldown_until <= 102

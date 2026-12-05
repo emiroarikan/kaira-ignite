@@ -119,3 +119,19 @@ def test_two_due_together_come_one_after_the_other():
     assert said == ["first"]
     said = [m.text for m in kinds(b.tick(at(9, 0, 21)), SpeakRequest)]
     assert said == ["second"]
+
+
+def test_reminder_waits_until_someone_is_around():
+    from hub.brain import Brain, BrainConfig
+    from hub.messages import PresenceEvent, SpeakRequest
+    from hub.reminders import Reminder, ReminderSchedule
+
+    sched = ReminderSchedule([Reminder("Time for a glass of water.", every_s=60)])
+    b = Brain(BrainConfig(), sched)
+    b.tick(0)                                  # the interval starts counting here
+    b.handle(PresenceEvent(ts=1, x=0.0))       # the camera saw someone once
+    out = b.tick(1000)                         # due, but nobody seen for 999 s
+    assert not [m for m in out if isinstance(m, SpeakRequest)]
+    b.handle(PresenceEvent(ts=1001, x=0.0))    # back (the greeting is spoken here)
+    out = b.tick(1002)
+    assert any("water" in m.text for m in out if isinstance(m, SpeakRequest))
