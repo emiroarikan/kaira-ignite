@@ -6,13 +6,14 @@
 #   scripts/run_station.sh --no-oak --phone ws://...                # without the camera
 #   scripts/run_station.sh --mock                                   # no hardware at all (fake parts)
 #   scripts/run_station.sh --camera-window                          # also open the camera debug view
+#   scripts/run_station.sh --listen --phone ws://...                # also listen: "Kaira, where is my phone?"
 #
-# Options: --phone URL (or EARABLE_WS_URL in .env), --no-oak, --voice piper|espeak|say|mock,
+# Options: --phone URL (or EARABLE_WS_URL in .env), --no-oak, --voice piper|espeak|say|mock, --listen,
 #          --mock (fake what is missing instead of leaving it out), --port N, --no-browser, --camera-window
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PY="${PY:-.venv/bin/python}"
-MODE="--live"; OAK="--oak"; VOICE=""; PHONE=""; PORT=8080; BROWSER=1; CAMWIN=0
+MODE="--live"; OAK="--oak"; VOICE=""; PHONE=""; PORT=8080; BROWSER=1; CAMWIN=0; LISTEN=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --phone) PHONE="$2"; shift 2 ;;
@@ -22,6 +23,7 @@ while [[ $# -gt 0 ]]; do
     --port) PORT="$2"; shift 2 ;;
     --no-browser) BROWSER=0; shift ;;
     --camera-window) CAMWIN=1; shift ;;
+    --listen) LISTEN=1; shift ;;
     -h|--help) sed -n 2,13p "$0"; exit 0 ;;
     *) echo "unknown option $1 (see --help)"; exit 2 ;;
   esac
@@ -45,6 +47,7 @@ TTS_BACKEND="$VOICE" "$PY" -m hub.doctor --port "$PORT" ${PHONE:+--phone "$PHONE
 ARGS=("$MODE" --port "$PORT" --voice "$VOICE")
 [[ -n "$OAK" ]] && ARGS+=("$OAK")
 [[ -n "$PHONE" ]] && ARGS+=(--phone "$PHONE")
+[[ "$LISTEN" == 1 ]] && ARGS+=(--listen whisper)
 echo "== starting: python -m hub ${ARGS[*]}"
 "$PY" -m hub "${ARGS[@]}" &
 HUB=$!

@@ -165,7 +165,7 @@ class TTS(Protocol):
         """Return WAV bytes."""
 
 class STT(Protocol):
-    def transcribe(self, wav: bytes) -> str: ...
+    def transcribe(self, pcm: "np.ndarray") -> str: ...   # mono float32 -1..1 at 16 kHz -> text ("" for nothing)
 ```
 
 Backends: `piper` (default), `espeak`, `kokoro` (to try), `mock`. All run on the Jetson. The backend is chosen by `TTS_BACKEND` / `STT_BACKEND` in `.env`; see DECISIONS.md D-007. Playback stays separate from synthesis, so any backend can play through the station speaker.

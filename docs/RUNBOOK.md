@@ -33,7 +33,7 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
    python -m hub.doctor --deep --phone ws://<phone-ip>:8765/ws
    ```
    Every line should be `ok`. `OAK boot ... USB SUPER` is best; `HIGH` (USB 2) works but is slower.
-5. **Start:** `scripts/run_station.sh --phone ws://<phone-ip>:8765/ws --camera-window`
+5. **Start:** `scripts/run_station.sh --phone ws://<phone-ip>:8765/ws --camera-window --listen`
    The voice is macOS `say` (Piper is for the Jetson). Two windows open: the face (1024x600) and the camera view with person boxes.
 6. **Test, in this order** (each line: what you do → what must happen):
 
@@ -49,6 +49,10 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
 | 8 | Fall in front of the camera (lie down on a mat, stay still 2 s) **or** press key `4` | "Oh! Are you alright?" and a 20 s countdown; **I'm okay** cancels; otherwise it goes to "calling" (simulated) |
 | 9 | Take the earphone out and put it on the table | No fall alarm (an IMU fall needs the earphone in the ear) |
 | 10 | Press `0` | A reminder ("Time for your morning tablets.") |
+| 11 | (with `--listen`) Say "Kaira, where is my phone?" | "Listening…" badge, "You said …" bubble, then the answer |
+| 12 | (with `--listen`) Say "Help!" (no wake word needed) | "Shall I call for help?"; say "yes" (calls) or "I'm okay" (cancels) |
+
+Speech: start with `--listen`. The station's microphone listens all the time but only acts on "Kaira, …", on a reply right after it spoke, or on an emergency word. The earphone's own microphone cannot stream through the phone app. If the hall is too loud, press `t` and type the sentence instead. First run downloads the Whisper model (`bash scripts/download_whisper.sh` beforehand).
 
 Keys on the keyboard (mock and live): `1` I'm okay, `2` stress (fake earable only), `4` fall by camera, `5` call, `7` fall by IMU, `8` fake person in/out (mock), `9` move the fake cup and phone (mock), `0` next reminder.
 
