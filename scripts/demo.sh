@@ -38,6 +38,10 @@ bad()  { echo "  [FAIL] $*"; BAD=$((BAD+1)); }
 todo() { TODO+=("$*"); }
 envval() { local v="${!1:-}"; [[ -z "$v" ]] && v="$(grep -E "^$1=" .env 2>/dev/null | tail -1 | cut -d= -f2-)"; echo "$v"; }  # never printed for keys
 IS_MAC=0; [[ "$(uname)" == "Darwin" ]] && IS_MAC=1
+if [[ "$IS_MAC" == 0 ]]; then  # over ssh these are unset: the screen and PulseAudio (the speaker, AUDIO_DEVICE=kaira) live in the desktop session
+  export DISPLAY="${DISPLAY:-:0}"
+  export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+fi
 
 echo "=== KAIRA demo start $(date '+%a %d %b %H:%M:%S') ==="
 
@@ -96,12 +100,16 @@ if [[ "$MOCK" == 0 ]]; then
   echo "$DOC" | grep -q "FAIL.*speaker" && todo "Speaker: Hama plug in the screen's 3.5 mm headphone jack, USB-A of the Hama into a Jetson USB port for power, volume up"
   echo "$DOC" | grep -qi "FAIL.*microphone" && todo "Microphone: open https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ on the phone, tap Start microphone (first time: Advanced, Proceed)"
 fi
-[[ "$IS_MAC" == 0 ]] && { xrandr 2>/dev/null | grep -q " connected" && ok "screen connected" || { warn "no screen found by xrandr"; todo "Screen: DisplayPort-to-HDMI cable into the Jetson, power to the screen, USB cable for touch"; }; }
+if [[ "$IS_MAC" == 0 ]] && command -v xrandr >/dev/null; then
+  if xrandr 2>/dev/null | grep -q " connected"; then ok "screen connected"
+  else warn "no screen found (is the desktop logged in on the Jetson?)"; todo "Screen: DisplayPort-to-HDMI cable into the Jetson, power to the screen, USB cable for touch"; fi
+fi
 
 echo "== 5. sound"
 if [[ "$NOSOUND" == 0 && "$MOCK" == 0 ]]; then
   if TTS_BACKEND="${TTS:-mock}" "$PY" -m voice "The station is getting ready." -o /tmp/kaira_check.wav >/dev/null 2>&1; then
     if [[ "$IS_MAC" == 1 ]]; then afplay /tmp/kaira_check.wav; PLAYED=$?
+    elif ! command -v aplay >/dev/null; then PLAYED=1; echo "  aplay missing: sudo apt install alsa-utils"
     else AD="$(envval AUDIO_DEVICE)"; aplay -q ${AD:+-D "$AD"} /tmp/kaira_check.wav 2>/dev/null; PLAYED=$?; fi
     [[ "$PLAYED" == 0 ]] && ok "played a test sentence: did you HEAR it? (if not: Hama volume, plug in the screen's jack)" || bad "could not play sound (AUDIO_DEVICE in .env, aplay -l)"
   else warn "could not make the test sentence (voice backend); the hub falls back to the log"; fi
