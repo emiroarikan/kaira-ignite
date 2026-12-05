@@ -92,7 +92,9 @@ Fed second by second (`tests/test_earable.py`), the pipeline reports HR from the
 
 - **The stream drops.** In the 60 s recording all streams stopped together at 27.6 s. The IMU came back after 8.4 s and ran to 47 s; PPG and temperature never came back. The first 15 s recording was clean. Cause unknown: a BLE drop, or the phone app going to the background or the screen locking. Tracked as T-21.
 - **We have no multi-minute recording yet.** Needed for respiration (30 s window), for tuning and for the dropout rate.
+  Update 2026-12-05: a 5 min hotspot run ran without a drop (section 8), with the phone screen on and the app in front. Raw data of that run was not saved.
 - **The phone IP changes** with each hotspot session. Use an env var for the URL, never a constant.
+- **The heart rate depends strongly on the earphone fit** (section 8). In one 3 min run at rest, on the same network and code, the pipeline gave a heart rate in only 20% of seconds: a slow wave of about 42 to 50 per minute dominated all PPG colours, so the frequency estimate and the beat count disagreed and the pipeline refused (quality 0.20). The next run, earphone pushed in firmly, gave 99%. That recording was deleted; the finding stays for T-14 (ignore spectral peaks at the low band edge, prefer the green beat count).
 
 ## 7. Recordings
 
@@ -101,4 +103,32 @@ Raw recordings live in `data/` (gitignored, AGENTS.md rule 11):
 - `data/earable_stream_test.jsonl`: 15 s, clean.
 - `data/earable_hr_60s.jsonl`: 60 s requested, 27.6 s of PPG.
 
+Recorded on 2026-12-05 with `python -m earable.record_live` (the hub's own reader, T-23; format in its docstring). Only runs where the test steps were followed are kept:
+
+| Files (`data/`) | Network | What was done | Result |
+|---|---|---|---|
+| `eduroam_rest_2min_{raw.jsonl,features.csv,ping.txt}` | eduroam, phone and laptop | 02:03, seated at rest, earphone in, nothing touched | Connected after 23 s (first try timed out). Heart rate in 99% of seconds after warm-up, 62 to 69 bpm, quality 0.99. 0 samples lost |
+| `eduroam_dropout_{raw.jsonl,features.csv,ping.txt}` | eduroam | 02:12:00 to 02:14:50. Earphone out 02:12:45 to 02:13:00; laptop Wi-Fi off 02:13:30 to 02:13:45 | See section 8 |
+| `hotspot_rest_5min_screen_hr.txt` | phone hotspot | 01:16, 5 min seated at rest, nothing touched | Screen heart rate per second and the hub log only, no raw samples. No drop in 5 min; heart rate on 79% of seconds, 65 to 78 bpm |
+
+`*_ping.txt` is a ping to the phone once per second during the run, with a Unix time in front of each line.
+
 The committed test fixture `tests/fixtures/earable_rest_{ppg,acc}.csv` (80 KB) is the first 25 s of the 60 s recording, PPG and accelerometer only.
+
+## 8. Live tests of the hub reader (T-23)
+
+`earable/phone_ws.py` (`PhoneEarable`) on a MacBook, OpenEarable-5F99, Android phone with the OpenWearables relay. Same results through `python -m hub --mock --phone <url>`.
+
+| Test | Result |
+|---|---|
+| 5 min at rest, phone hotspot | No disconnect. Screen heart rate 65 to 78 bpm, shown in 79% of seconds; the gaps were pipeline refusals at rest, not data loss |
+| 2 min at rest, eduroam | 0 samples lost, heart rate in 99% of seconds (section 7) |
+| Slow first connect, eduroam | First connect timed out after 10 s (ping 0.4 to 1.8 s while the phone's Wi-Fi woke up); the 2 s retry connected by itself |
+| Earphone out for 15 s | Heart rate gone within seconds (quality 0.20, never a wrong value), back 9 s after reinserting. Quality does not drop to 0, the pipeline only sees "no reliable pulse" |
+| Laptop Wi-Fi off for 15 s | Data stopped; no heart rate after 3 s; watchdog reconnect at 5 s; "network unreachable" retries every 2 s while the laptop rejoined eduroam; streaming again by itself 36 s after the cut (15 s off plus about 20 s to rejoin). Samples during the outage are lost, the relay does not buffer |
+
+Network notes:
+
+- **eduroam works** if both devices are on it: the relay was reachable (no client isolation). Data delay median 0.05 s, 95% under 0.19 s, in a good run. In another run the samples came in bursts with up to 3.8 s of nothing, then a catch-up (no loss). Ping loses about 11% even while the stream loses nothing (TCP resends).
+- **Phone hotspot** works locally even when its cellular internet is poor, but then the laptop has no internet. Recording needs no internet: run `record_live` or `probe.py record` in a terminal, analyse later on another network.
+- **For the demo**, start the hub a minute early: the first connect can take up to about 25 s, the first heart rate about 10 s more. Push the earphone in firmly and check that a heart rate shows within 20 s.
