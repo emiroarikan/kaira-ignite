@@ -6,6 +6,7 @@ import math
 import random
 import time
 
+from earable.fall import FallWatcher
 from earable.messages import EarableFeatures
 from earable.pipeline import EarableProcessor
 from earable.replay import FixturePlayer
@@ -65,7 +66,7 @@ class ReplayEarable(MockEarable):
 
     async def run(self) -> None:
         player = FixturePlayer.from_fixture(t0=time.time() - self.prime_s)
-        proc = EarableProcessor()
+        proc, watcher = EarableProcessor(), FallWatcher()
         stream_t = self._push(proc, player.next_chunks(self.prime_s))
         speed = 1.0
         while True:
@@ -75,6 +76,9 @@ class ReplayEarable(MockEarable):
             # time, so fixed steps fell ~15 ms behind per tick and the hub saw stale data after ~11 min.
             stream_t = self._push(proc, player.next_chunks(max(0.0, time.time() - stream_t), speed), stream_t)
             self.bus.publish(proc.compute())
+            det = watcher.check(proc)  # T-15: the same IMU fall detector as the live reader
+            if det is not None:
+                self.bus.publish(FallEvent(ts=time.time(), confidence=det.confidence, source="imu"))
             await asyncio.sleep(self.period_s)
 
     @staticmethod

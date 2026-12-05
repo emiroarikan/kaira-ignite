@@ -132,3 +132,35 @@ Network notes:
 - **eduroam works** if both devices are on it: the relay was reachable (no client isolation). Data delay median 0.05 s, 95% under 0.19 s, in a good run. In another run the samples came in bursts with up to 3.8 s of nothing, then a catch-up (no loss). Ping loses about 11% even while the stream loses nothing (TCP resends).
 - **Phone hotspot** works locally even when its cellular internet is poor, but then the laptop has no internet. Recording needs no internet: run `record_live` or `probe.py record` in a terminal, analyse later on another network.
 - **For the demo**, start the hub a minute early: the first connect can take up to about 25 s, the first heart rate about 10 s more. Push the earphone in firmly and check that a heart rate shows within 20 s.
+
+## 9. Dropout analysis from the recordings (T-21)
+
+Analysed 2026-12-05 from `data/eduroam_dropout_*`, `data/eduroam_rest_2min_*` and the T-02 recording `data/earable_hr_60s.jsonl` (raw `rx` arrival times against the device timestamps, plus the ping files). "rx" is the laptop's arrival time, "device" the earphone's own clock.
+
+**Two kinds of stall, only one loses data.**
+
+| | Short stalls (bursts) | Long outage |
+|---|---|---|
+| Seen in | `eduroam_dropout`, first 84 s: 40 stalls of 0.5 to 1.3 s. `eduroam_rest_2min`: 1 stall of 0.5 s in 101 s | `eduroam_dropout`: one outage of 35.9 s. `earable_hr_60s` (T-02): 8.4 s on the IMU, permanent for PPG |
+| Device timestamps | Continuous (20 ms steps): the samples arrive late, in a burst, none are lost | Jump by the length of the gap: the earphone kept sampling, the samples were never delivered and never replayed |
+| Effect | Data delay up to 1.6 s (95% under 0.65 s) in the `eduroam_dropout` run | 1780 PPG samples lost (35.6 s at 50 Hz), exactly the gap |
+
+**The long outage in `eduroam_dropout`.** The laptop's Wi-Fi was switched off on purpose (02:13:30, unix 1796433210).
+- **Both sensors stop together.** PPG and accelerometer both stopped at rx 84.3 s (unix 1796433210.1) and both resumed at 120.2 s (1796433246.0). Only these two were recorded in this file, so gyro, magnetometer and temperature are unknown here. The device clock ran on (gap in device time 35.9 s PPG, 35.8 s accelerometer), so the earphone itself was not interrupted by this.
+- **Ping.** Last reply 1796433209 (49.8 ms), timeouts from 1796433211 to 1796433243 (33 in a row), first reply 1796433244 (240 ms), then 67 to 360 ms. The data resumed 2 s after the first reply: one retry period of the reader. The laptop was back on the network 19 s later than planned (planned 02:13:45, ping back at 02:14:04); the data outage is that rejoin time, not the 15 s.
+- **Reader.** Features file: quality 0 and no heart rate from 3 s after the last sample (the 3 s freshness rule), correct. The `connected` flag stayed 1 until 25.5 s after the last sample, although the watchdog fires after 5 s of silence; 9 s of `connected=0`, then streaming again. The log was not saved, so the reason is not proven; the most likely wait is closing the dead socket. Fixed by bounding the close to 2 s (commit "bound the socket close", test with a client whose close never returns). The reader is not slower to come back in this run because the network returned later than the 25 s, but a shorter outage would have waited for it.
+- **After the data came back**, the first heart rate came 13 s later (a new pipeline needs a 10 s window; then 87 bpm, a rise that the brain took for stress, see `docs/earable-signal-processing.md` section 7).
+
+**Ping loss is not data loss.** In `eduroam_rest_2min` 14 of 125 pings were lost (11%, RTT median 28 ms but up to 1.8 s) while the stream had one 0.5 s stall and lost nothing; none of the 8 ping timeouts inside the stream lined up with a stall. In `eduroam_dropout` the 6 isolated ping timeouts before the outage were all within 2 s of a data stall of 0.5 to 1.3 s, so there a ping timeout did go with a stall; with 40 stalls in 84 s that is not much evidence. The pings say little about the stream. TCP resends cover short loss; the bursts are that delay. Why the `eduroam_dropout` run had 40 stalls and the rest run only 1 on the same network is **not known** from these files.
+
+**The T-02 stall (`earable_hr_60s`)** is a different pattern: at rx 27.4 s all five streams stopped together, the three IMU streams resumed after 8.4 s and ran to 47 s, PPG and temperature never came back. The link and the relay were therefore alive at the end, and the cause (BLE, the app, the phone screen) cannot be told from the file. What the reader does about it: its watchdog watches PPG only, so it reconnects after 5 s and sends the sensor configuration again, which is the right response to "IMU alive, PPG gone". That exact case is covered by a fake-relay test (`tests/test_earable_phone_ws.py`) but has not happened again on the real device.
+
+**What to do (mitigations, in order of effect for the demo).**
+1. **One fixed network that nobody has to rejoin.** The long outage was a Wi-Fi rejoin (about 34 s unreachable), and the 5 min phone-hotspot run had no drop at all. For the demo: phone hotspot, Jetson or laptop joined to it beforehand, phone screen on and the app in front, hotspot not set to switch itself off. Keep eduroam as the fallback only.
+2. **Treat a gap as lost, not as late.** The relay does not buffer and the earphone does not replay (device clock jumps, samples never come). The reader already starts a fresh pipeline after a reconnect. Expect gap length plus about 13 s until the heart rate is back, so a demo cut-away should allow 20 s.
+3. **Reader timing** (as implemented): watchdog 5 s, retry 2 s, close bounded to 2 s. Recovery then costs the outage plus up to 2 s plus the first connect time. Do not lower the 3 s heart-rate freshness below 2 s: arrival bursts of up to 1.3 s were seen with no loss.
+4. **Show the person that data is missing.** The hub only drops the heart rate after 10 s (`stale_s` in the brain); there is no "earphone not connected" state on the screen, and the IMU fall detector is blind during an outage. Worth a line on the screen (hub task, not written).
+5. **Phone settings to test (not tested):** battery optimisation off for the OpenWearables app, screen kept on or screen lock timeout long, Wi-Fi "keep on during sleep" / high-performance Wi-Fi mode, and the app's relay port reachable after the phone's screen turns off. T-21 still needs a 5 min run with the screen locked to see whether that is what stopped the stream in T-02.
+6. **If the stream must survive an outage for analysis**, record on the earphone's SD card (`stream&record`, `docs/earable-device.md` section 3) next to streaming. Not needed for the demo.
+
+The numbers come from a short ad-hoc script over the raw files named above (arrival time against device timestamp, ping lines against stall times); `python -m earable.eval_rest` covers the heart-rate side.

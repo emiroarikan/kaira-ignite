@@ -11,7 +11,12 @@ from __future__ import annotations
 import numpy as np
 from scipy import signal as sps
 
-HR_BAND_HZ = (0.7, 3.3)  # 42..198 bpm
+# 54..198 bpm. The lower edge was 0.7 Hz (42 bpm). Real recordings (data/eduroam_dropout_raw.jsonl) show a slow
+# wave at about 0.77 Hz (46 per minute) that beat the pulse in the spectrum on all PPG colours, and once the beat
+# count agreed with it: 46 bpm at quality 1.0 while the pulse was about 73. At 0.9 Hz coverage rose on all
+# three recordings and the wrong value is gone. Cost: a real pulse below 54 bpm is not reported (the pipeline
+# refuses, it does not guess). Revisit if a wearer's resting rate is below that.
+HR_BAND_HZ = (0.9, 3.3)
 BEAT_BAND_HZ = (0.5, 4.0)
 RESP_BAND_HZ = (0.1, 0.5)  # 6..30 breaths per minute
 

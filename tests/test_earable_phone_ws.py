@@ -106,3 +106,27 @@ async def test_heart_rate_then_dropout_then_reconnect():
     assert any(h and 65 < h < 82 for h in hrs[gap:])  # back after the reconnect
     assert src.sessions == 2 and relay.sessions >= 2
     assert sum(1 for n, *_ in relay.configured if n == 2) == 3  # sensors switched on again
+
+
+class HangingExitClient(FakeClient):
+    """A socket whose network is gone: closing it never returns (eduroam_dropout: 'connected' for 25 s after the cut)."""
+
+    async def __aexit__(self, *a):
+        await asyncio.Event().wait()
+
+
+class HangingExitRelay(FakeRelay):
+    def __call__(self, url):
+        self.sessions += 1
+        return HangingExitClient(self, self.sessions)
+
+
+async def test_reconnects_even_if_closing_the_dead_socket_hangs():
+    relay, feats = HangingExitRelay(), []
+    src = PhoneEarable("ws://fake", feats.append, period_s=0.05, stall_s=0.4, stale_s=0.2, retry_s=0.05,
+                       close_s=0.2, client_factory=relay)
+    task = asyncio.create_task(src.run())
+    await asyncio.sleep(3.0)
+    task.cancel()
+    assert src.sessions == 2 and relay.sessions >= 2  # without the bounded close it stays in session 1
+    assert any(f.hr_bpm for f in feats[len(feats) // 2 :])  # and the heart rate is back

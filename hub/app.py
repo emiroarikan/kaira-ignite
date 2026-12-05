@@ -66,7 +66,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         raise SystemExit("Only --mock exists so far: the real earable, vision and voice backends are not written yet.")
     bus, brain = Bus(), Brain(cfg)
     if phone_url:
-        earable = PhoneEarable(phone_url, bus.publish)
+        earable = PhoneEarable(phone_url, bus.publish, publish_fall=bus.publish)
         log.info("earable: real OpenEarable through the phone relay at %s", phone_url)
     elif replay:
         earable = ReplayEarable(bus)
