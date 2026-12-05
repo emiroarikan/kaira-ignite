@@ -94,6 +94,8 @@ Exec=bash -c "cd ~/kaira-ignite && scripts/run_station.sh >> ~/kaira.log 2>&1"
 
 On the Jetson: `scripts/demo.sh --phone ws://<phone-ip>:8765/ws`. It checks the network, the phone relay, the OAK, the screen, the speaker (plays a test sentence), prebakes the voice, stops an old hub, turns the reminders off, lists which cable or phone step is still yours, then starts `run_station.sh` with listening on. `--check` only checks, `--mock` rehearses with fake parts, `--update` pulls first. Output is also in `~/kaira-demo.log`.
 
+From the Mac, without logging in first: `scripts/test_jetson.sh --phone ws://<phone-ip>:8765/ws` (`--check` only checks, `--phone-mic` uses the phone microphone, `--no-whisper` skips speech setup). It finds the Jetson on the network, copies the code (git pull, or rsync from the Mac if the Jetson has no GitHub login), sets up Whisper and runs `demo.sh`. Login: `JETSON_USER` (default `emirhan`). With the phone microphone, keep the OpenWearables app and the Chrome mic page side by side (split screen), or one of them stops.
+
 ## When something does not work
 
 | Symptom | Fix |

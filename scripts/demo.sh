@@ -98,6 +98,7 @@ echo "$DOC" | grep -E "FAIL|warn" | sed 's/^/  /'
 if [[ "$MOCK" == 0 ]]; then
   echo "$DOC" | grep -q "FAIL.*OAK" && { bad "OAK camera not found"; todo "Camera: OAK-D Lite in a USB 3 port with the SHORT original cable (USB-C end into the camera)"; }
   echo "$DOC" | grep -q "FAIL.*speaker" && todo "Speaker: Hama plug in the screen's 3.5 mm headphone jack, USB-A of the Hama into a Jetson USB port for power, volume up"
+  echo "$DOC" | grep -qi "FAIL.*phone relay" && todo "Phone: the OpenWearables app must be IN FRONT with the screen on (Android pauses it in the background, the relay then times out). With the microphone page in Chrome too, use split screen so both are visible"
   echo "$DOC" | grep -qi "FAIL.*microphone" && todo "Microphone: open https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ on the phone, tap Start microphone (first time: Advanced, Proceed)"
 fi
 if [[ "$IS_MAC" == 0 ]] && command -v xrandr >/dev/null; then
@@ -136,7 +137,7 @@ Always (people and gear):
   - Earphone in the ear, snug (the pulse needs skin contact), battery charged. Wear it ~60 s before the stress beat so the baseline is learned.
   - 19 V supply on the Jetson, screen powered, enclosure not covering the camera.
   - Camera sees the demo spot and a floor mat for the fall beat; room lit; one clear spot to stand.
-  - Phone: hotspot on, screen on and unlocked, app in the foreground. Mic page: https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ (tap Start microphone).
+  - Phone: hotspot on, screen on and unlocked, app in the foreground. If you use the phone microphone, put the app and Chrome side by side (split screen): a backgrounded app stops the heart rate, a backgrounded page stops the microphone. Mic page: https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ (tap Start microphone).
   - Say "Kaira, ..." to talk. Wait ~30 s after a fall rehearsal before the next one (re-arm delay).
 EOF
 [[ "$CHECK" == 1 ]] && { echo "(--check: nothing started)"; exit "$BAD"; }
