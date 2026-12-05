@@ -153,6 +153,7 @@ class BrainConfig:
     min_quality: float = 0.3         # ignore heart rate below this signal quality
     max_motion: float = 0.5          # ... or above this motion level
     stale_s: float = 10.0            # no valid heart rate for this long: show "--", reset the hold timer
+    resp_stale_s: float = 60.0       # a breathing rate older than this is not mentioned
     fall_min_conf: float = 0.5
     fall_countdown_s: int = 20
     fall_countdown_both_s: int = 10  # camera and IMU both saw it
@@ -201,6 +202,7 @@ class Brain:
         self._base_samples: list[tuple[float, float]] = []
         self._hr: Optional[float] = None
         self._hr_ts = 0.0
+        self._resp: Optional[tuple[float, float]] = None  # (ts, breaths a minute) from the earphone, at rest only
         self._above_since: Optional[float] = None
         self._below_since: Optional[float] = None
         self._cooldown_until = 0.0
@@ -314,6 +316,8 @@ class Brain:
         if not valid:
             return []  # the earphone is out, or the person moves: ignore the vitals
         self._hr, self._hr_ts = f.hr_bpm, now
+        if f.resp_rate_bpm is not None and 6 <= f.resp_rate_bpm <= 40:  # outside: not a breathing rhythm
+            self._resp = (now, f.resp_rate_bpm)
         if self.baseline is None:
             self._base_samples.append((now, f.hr_bpm))
             if now - self._base_samples[0][0] >= c.baseline_s and len(self._base_samples) >= c.baseline_min_samples:
@@ -531,7 +535,7 @@ class Brain:
             return self._say(now, "Lovely, thank you.", "happy")
         if a.action == "check_in":
             self._reminder_text = None
-            quick = self._hr_quick(now)
+            quick = self._hr_quick(now) or (self._breaths(now) or 0) > 20
             out = self._say(now, self._check_in_text(now) + (" Shall we breathe together?" if quick else ""),
                             "listening")
             self._asked = ("breathe", None) if quick else None
@@ -792,7 +796,18 @@ class Brain:
         if not self._hr_fresh(now):
             return "I'm here with you. I can't feel your heartbeat right now. Is the earphone in?"
         how = "a little quick" if self._hr_quick(now) else "nice and steady"
-        return f"I'm here with you. Your heart is {how}, at {round(self._hr)} beats a minute."
+        text = f"I'm here with you. Your heart is {how}, at {round(self._hr)} beats a minute"
+        r = self._breaths(now)
+        if r is not None:
+            calm = "a little fast" if r > 20 else "slow and calm" if r < 12 else "calm"
+            text += f", and your breathing is {calm}"  # no number: the in-ear estimate is rough (T-33)
+        return text + "."
+
+    def _breaths(self, now: float) -> Optional[float]:
+        """Breaths a minute from the earphone, if measured recently (it needs 30 s of rest)."""
+        if self._resp is None or now - self._resp[0] > self.cfg.resp_stale_s:
+            return None
+        return self._resp[1]
 
     def _hr_quick(self, now: float) -> bool:
         return self._hr_fresh(now) and self.baseline is not None and self._hr / self.baseline >= self.cfg.stress_ratio

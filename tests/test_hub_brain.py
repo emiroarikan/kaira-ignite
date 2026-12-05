@@ -215,3 +215,16 @@ def test_frequent_sentences_vary_and_greetings_use_the_name():
     c = kinds(b.handle(UserUtterance(ts=101, text="thank you")), SpeakRequest)[0].text
     assert a != c
     assert ", Anna! It's lovely to see you." in kinds(b.handle(PresenceEvent(ts=200, x=0.0)), SpeakRequest)[0].text
+
+
+def test_check_in_mentions_the_breathing_when_the_earphone_measured_it():
+    b = with_baseline()
+    b.handle(EarableFeatures(ts=14, hr_bpm=70, quality=0.95, motion_level=0.03, resp_rate_bpm=14))
+    said = kinds(b.handle(UiAction(ts=15, action="check_in")), SpeakRequest)[0].text
+    assert "nice and steady" in said and "your breathing is calm" in said
+    b.handle(EarableFeatures(ts=20, hr_bpm=70, quality=0.95, motion_level=0.03, resp_rate_bpm=26))
+    said = kinds(b.handle(UiAction(ts=21, action="check_in")), SpeakRequest)[0].text
+    assert "breathing is a little fast" in said and "Shall we breathe together?" in said
+    b.handle(feats(199, 70))                                 # a fresh heart rate, but no breathing rate since 20
+    said = kinds(b.handle(UiAction(ts=200, action="check_in")), SpeakRequest)[0].text
+    assert "nice and steady" in said and "breathing" not in said   # an old breathing rate is not mentioned
