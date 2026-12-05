@@ -203,6 +203,13 @@ class OakPresence:
             return False
         return True
 
+    def note_frame_shape(self, width: int, height: int) -> None:
+        """The network's input frame (passthrough): the boxes are normalised to it, so the fall detector needs its
+        width / height to tell a standing box from a lying one (16:9 inputs read 1.33x too tall at 4:3)."""
+        if width > 0 and height > 0 and abs(self.fall.aspect - width / height) > 0.01:
+            self.fall.aspect = width / height
+            log.info("OAK camera: network input %dx%d, fall detector aspect %.2f", width, height, self.fall.aspect)
+
     def _draw(self, frames, msg, person: int) -> None:
         """Pair the detections with the frame they came from (same sequence number) and draw the boxes."""
         import cv2
@@ -214,6 +221,7 @@ class OakPresence:
         self._frames = {k: v for k, v in self._frames.items() if k > seq}
         if f is None:
             return
+        self.note_frame_shape(f.getWidth(), f.getHeight())
         img = f.getCvFrame()
         h, w = img.shape[:2]
         best = self._biggest_person(msg.detections, person)

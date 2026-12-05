@@ -25,3 +25,11 @@ def test_no_camera_does_not_switch_off_the_depth_pipeline(monkeypatch):
     with pytest.raises(RuntimeError, match="no OAK camera"):
         oak._detect(lambda ev: None)
     assert oak.spatial  # a camera plugged in later still gets stereo depth
+
+
+def test_the_fall_detector_takes_the_networks_frame_shape():
+    oak = OakPresence(lambda ev: None)
+    oak.note_frame_shape(512, 288)            # a 16:9 network input
+    assert abs(oak.fall.aspect - 512 / 288) < 1e-9
+    oak.note_frame_shape(0, 0)                # nonsense is ignored
+    assert abs(oak.fall.aspect - 512 / 288) < 1e-9
