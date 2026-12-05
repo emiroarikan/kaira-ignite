@@ -20,6 +20,7 @@ from dataclasses import dataclass, replace
 from typing import Optional
 
 from earable.messages import EarableFeatures
+from ui.server import MESSAGES  # the line on the screen for each mode
 
 from . import guide
 from .reminders import Reminder, ReminderSchedule
@@ -29,17 +30,6 @@ from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, L
                        SceneSnapshot, SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
 
 log = logging.getLogger(__name__)
-
-MESSAGES = {
-    "ok": "I'm right here with you",
-    "stress": "Let's take a slow breath together",
-    "breathing": "Breathe with me",
-    "fall_alert": "Are you alright?",
-    "calling": "I'm getting someone to help you",
-    "guiding": "Come back to me, I'm over here",
-    "describe": "Let me look around",
-    "find": "Let me think where it was",
-}
 
 # The face when nothing special is going on in a mode; a short-lived expression can override it.
 EXPRESSIONS = {
