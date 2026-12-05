@@ -293,7 +293,8 @@ def resolve_backend(backend: Optional[str] = None) -> str:
     return "none"
 
 
-def get_mic(backend: Optional[str] = None, device: Optional[str] = None) -> MicSource:
+def get_mic(backend: Optional[str] = None, device: Optional[str] = None,
+            phone_ips: Optional[list[str]] = None) -> MicSource:
     b = resolve_backend(backend)
     device = device or os.environ.get("MIC_DEVICE") or None
     if b == "sounddevice":
@@ -303,7 +304,9 @@ def get_mic(backend: Optional[str] = None, device: Optional[str] = None) -> MicS
     if b == "phone":  # the phone's microphone over a WebSocket (D-019)
         from .phonemic import PhoneMic
 
-        return PhoneMic(int(os.environ["PHONE_MIC_PORT"]) if os.environ.get("PHONE_MIC_PORT") else None)
+        extra = [x.strip() for x in os.environ.get("PHONE_MIC_ALLOW", "").split(",")]
+        return PhoneMic(int(os.environ["PHONE_MIC_PORT"]) if os.environ.get("PHONE_MIC_PORT") else None,
+                        allow_from=list(phone_ips or []) + extra)
     return NullMic()
 
 

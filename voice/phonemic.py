@@ -2,8 +2,9 @@
 
     phone browser (getUserMedia) --WebSocket, 16 kHz int16--> PhoneMic (a MicSource) --> Segmenter -> Whisper
 
-The person opens `https://<station-ip>:8443/` on the phone, taps "Start microphone" and leaves the page open
-(screen on: the page asks for a wake lock). Everything after the socket is the normal `Listener` path, so the
+The person opens `https://<station-ip>:8443/` on the phone, taps "Start microphone" once and leaves the page open
+(screen on: the page asks for a wake lock). Later visits start by themselves (the browser remembers the
+permission); pin the page to the home screen. Only the phone the earphone relay uses may send audio (`allow_from`). Everything after the socket is the normal `Listener` path, so the
 mute while the station speaks, barge-in and the segmenter work unchanged.
 
 Why HTTPS: a browser only gives a page the microphone on a secure origin, and a plain `http://192.168...` is
@@ -114,22 +115,37 @@ async function keepAwake() {
 }
 document.addEventListener('visibilitychange', () => { if (running && document.visibilityState === 'visible') keepAwake(); });
 
+async function go() {
+  try {
+    running = true; queue = []; acc = accN = pos = 0;
+    await start(); await keepAwake(); connect();
+    btn.textContent = 'Stop'; btn.classList.add('on'); say('Starting...');
+    try { localStorage.setItem('kaira-mic', '1'); } catch (e) {}
+  } catch (e) {
+    running = false;
+    say(window.isSecureContext ? 'Tap Start microphone to allow it. (' + e.message + ')' : 'This page must be opened with https:// to use the microphone.');
+  }
+}
+
 btn.onclick = async () => {
   if (running) {
     running = false; if (ws) ws.close(); if (stream) stream.getTracks().forEach(t => t.stop());
     if (ctx) ctx.close(); if (wake) wake.release().catch(() => {});
     btn.textContent = 'Start microphone'; btn.classList.remove('on'); lvl.style.width = '0'; say('Stopped.');
+    try { localStorage.removeItem('kaira-mic'); } catch (e) {}
     return;
   }
-  try {
-    running = true; queue = []; acc = accN = pos = 0;
-    await start(); await keepAwake(); connect();
-    btn.textContent = 'Stop'; btn.classList.add('on'); say('Starting...');
-  } catch (e) {
-    running = false;
-    say(window.isSecureContext ? 'No microphone: ' + e.message : 'This page must be opened with https:// to use the microphone.');
-  }
+  go();
 };
+
+// After the first tap the page starts by itself every time it is opened (or reloaded after a drop).
+(async () => {
+  let was = false;
+  try { was = localStorage.getItem('kaira-mic') === '1'; } catch (e) {}
+  let granted = false;
+  try { granted = (await navigator.permissions.query({name: 'microphone'})).state === 'granted'; } catch (e) {}
+  if (was || granted) go();
+})();
 </script></body></html>"""
 
 
@@ -177,8 +193,12 @@ def resample(pcm: np.ndarray, rate: int) -> np.ndarray:
 class PhoneMic(MicSource):
     name = "phone"
 
-    def __init__(self, port: Optional[int] = None, tls: bool = True, cert_dir: Path = CERT_DIR) -> None:
+    def __init__(self, port: Optional[int] = None, tls: bool = True, cert_dir: Path = CERT_DIR,
+                 allow_from: Optional[list[str]] = None) -> None:
         super().__init__()
+        # Only these IPs may send audio (the phone the earphone relay already talks to). Empty: any device.
+        # This machine itself is always allowed (tests, a laptop browser).
+        self.allow_from = {ip for ip in (allow_from or []) if ip}
         self.port = DEFAULT_PORT if port is None else port
         self.tls, self.cert_dir = tls, cert_dir
         self.connected = False
@@ -218,10 +238,21 @@ class PhoneMic(MicSource):
                 await self._runner.cleanup()
             self._runner = None
 
+    def _allowed(self, request: web.Request) -> bool:
+        ip = request.remote or ""
+        ok = not self.allow_from or ip in self.allow_from or ip in ("127.0.0.1", "::1")
+        if not ok:
+            log.warning("phone microphone: refused %s (only %s may send audio)", ip, ", ".join(sorted(self.allow_from)))
+        return ok
+
     async def _page(self, request: web.Request) -> web.Response:
+        if not self._allowed(request):
+            raise web.HTTPForbidden(text="This station only listens to its own phone.")
         return web.Response(text=PAGE, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def _socket(self, request: web.Request) -> web.WebSocketResponse:
+        if not self._allowed(request):
+            raise web.HTTPForbidden(text="This station only listens to its own phone.")
         ws = web.WebSocketResponse(heartbeat=10, max_msg_size=1 << 20)
         await ws.prepare(request)
         if self._ws is not None and not self._ws.closed:

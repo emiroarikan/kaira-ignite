@@ -115,3 +115,28 @@ def test_certificate_is_made_once(tmp_path):
     first = cert.read_bytes()
     assert key.exists() and b"BEGIN CERTIFICATE" in first
     assert ensure_cert(tmp_path)[0].read_bytes() == first
+
+
+class _Req:
+    def __init__(self, ip):
+        self.remote = ip
+
+
+def test_only_the_earphone_phone_may_send_audio():
+    mic = PhoneMic(tls=False, allow_from=["192.168.43.7"])
+    assert mic._allowed(_Req("192.168.43.7"))
+    assert mic._allowed(_Req("127.0.0.1"))        # this machine itself
+    assert not mic._allowed(_Req("192.168.43.99"))  # another device on the hotspot
+    assert PhoneMic(tls=False)._allowed(_Req("10.0.0.5"))  # nothing configured: any device
+
+
+def test_the_relay_phone_ip_reaches_the_microphone(monkeypatch):
+    monkeypatch.delenv("PHONE_MIC_ALLOW", raising=False)
+    mic = get_mic("phone", phone_ips=["192.168.43.7"])
+    assert mic.allow_from == {"192.168.43.7"}
+    monkeypatch.setenv("PHONE_MIC_ALLOW", "10.0.0.2, 10.0.0.3")
+    assert get_mic("phone", phone_ips=["192.168.43.7"]).allow_from == {"192.168.43.7", "10.0.0.2", "10.0.0.3"}
+
+
+def test_page_starts_by_itself_after_the_first_tap():
+    assert "kaira-mic" in PAGE and "permissions.query" in PAGE
