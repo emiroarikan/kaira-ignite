@@ -368,6 +368,8 @@ class Brain:
             return [] if alert else self._ask_for_help(now)
         if k == "call" or (k == "yes" and self.mode == "fall_alert"):
             return self._act(UiAction(ts=now, action="call"))
+        if k == "stop":
+            return self._hush(now)
         if k in ("no", "im_ok"):
             if self.mode != "ok":
                 return self._act(UiAction(ts=now, action="im_ok"))
@@ -392,6 +394,26 @@ class Brain:
             return []
         return self._say(now, "Sorry, I didn't catch that. You can ask me what's around, or where your phone is.",
                           "listening")
+
+    def _hush(self, now: float) -> list:
+        """'Stop' / 'be quiet': the speech stops at once. A looking screen or the breathing exercise ends with it
+        (quietly); during a fall alert or a call it means "I'm okay", as before."""
+        if self.mode in ("fall_alert", "calling"):
+            return self._act(UiAction(ts=now, action="im_ok"))
+        if self.mode == "breathing":
+            self._relax_until = None
+            self._cooldown_until = now + self.cfg.cooldown_s
+        if self.mode in ("describe", "find", "breathing"):
+            self._enter_quietly("ok", now)
+        self._listen_until = 0.0  # the conversation is over: back to the wake word
+        self._expr_until = 0.0
+        return [SpeakRequest(ts=now, text="", priority="urgent", interrupt=True), self._ui(now)]
+
+    def speech_finished(self, now: float) -> None:
+        """The speaker finished a sentence: the reply window starts now, not when the sentence was asked for
+        (a long answer, or one that waited behind another, would otherwise use up the window while playing)."""
+        if self._listen_until:
+            self._listen_until = max(self._listen_until, now + self.cfg.listen_window_s)
 
     def _ask_for_help(self, now: float) -> list:
         """'Help!' or 'I fell': the same safety flow as a fall. Without an answer it calls when the countdown ends."""

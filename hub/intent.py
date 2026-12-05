@@ -18,8 +18,11 @@ _NOT_OK = r"\b(i'?m|i am) not (okay|ok|fine|alright|all right|good)\b"
 _NO_HELP = r"\b(don'?t|do not|no) need (any )?help\b|\bno help\b"
 _CALL = r"\b(call|phone|ring) (for help|someone|somebody|an ambulance|the ambulance|my \w+|help)\b|\bemergency\b|\bambulance\b"
 _HELP = r"\bhelp\b|\bi('?ve| have)? fall(en)?\b|\bi fell\b|\bi can'?t get up\b|\bi'?m hurt\b|\bit hurts\b|\bi'?m in pain\b"
-_OK = (r"\b(i'?m|i am|i feel) (okay|ok|fine|alright|all right|good|better)\b|\bcancel\b|\bnever ?mind\b|\bstop\b"
+_OK = (r"\b(i'?m|i am|i feel) (okay|ok|fine|alright|all right|good|better)\b|\bcancel\b|\bnever ?mind\b"
        r"|\ball good\b|\bno thanks\b")
+# "Stop" means "stop talking" (the speech stops at once), not "I'm okay"
+_STOP = (r"^(please )?(stop|shush|hush|quiet|silence)\b|\b(stop (it|talking|speaking|now|please)|be quiet|quiet please"
+         r"|shut up|that'?s enough|enough now|okay stop|ok stop)\b")
 _YES = r"^(yes|yeah|yep|please|yes please|do it|go ahead)\b"
 _NO = r"^(no|nope|no no|not now)\b"
 _DESCRIBE = (r"\bwhat'?s? (is )?(around|in front|near|here|there)\b|\bwhat (do|can) you see\b|\bdescribe\b"
@@ -36,7 +39,7 @@ _ARTICLES = r"^(my|the|a|an|our|his|her)\s+"
 
 @dataclass
 class Intent:
-    kind: str                  # help | call | im_ok | yes | no | describe | find | check_in | relax | thanks |
+    kind: str                  # help | call | im_ok | stop | yes | no | describe | find | check_in | relax | thanks |
                                # greeting | wake (only the wake word) | unknown
     target: Optional[str] = None   # find: what to look for, as said ("phone", "glasses"); the brain maps it
     addressed: bool = False        # the wake word was said
@@ -85,6 +88,8 @@ def parse(text: str) -> Intent:
         return it("call")
     if re.search(_HELP, t):
         return it("help")
+    if re.search(_STOP, t):
+        return it("stop")
     if re.search(_YES, t):
         return it("yes")
     if re.search(_NO, t):
