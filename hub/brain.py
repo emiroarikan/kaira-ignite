@@ -150,7 +150,8 @@ class BrainConfig:
     find_s: float = 12.0             # ... and the "where is it" screen
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
     scene_min_conf: float = 0.5
-    scene_max_objects: int = 6
+    scene_max_objects: int = 6       # on the screen's map
+    scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
     near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
     near_dd: float = 0.6
 
@@ -380,7 +381,7 @@ class Brain:
             text = "I can't see anything I recognise right now."
         else:
             parts = []
-            for o in seen:
+            for o in seen[:self.cfg.scene_say_max]:
                 part = f"{_with_article(friendly(o.label))} {direction_words(-o.x)}"
                 dist = distance_words(o.distance_m)
                 if dist:
