@@ -5,11 +5,13 @@ No neck, no separate head: one rounded shell holds everything and one back cover
     shell : face with the screen window, the OAK-D Lite slot above the screen, sides, top and a flat floor.
             Leans back by TILT degrees. Prints face down on the bed with no supports.
     cover : flat plate in the back opening, 4 M3 screws into heat inserts. Two posts press the screen
-            against the face; a notch at the bottom lets the Jetson's ports and cables out.
+            against the face; a notch at the bottom left lets the 19 V cable out.
 
-The Jetson sits on the floor behind the screen (ports to the back) between two rails; nothing is screwed
-to the borrowed hardware. The OAK-D Lite slides into its slot from the front and is held by its own 1/4"
-tripod screw through the slot's floor. Speakers stay outside (the Hama E80 stand next to it).
+The screen is centred; 90-degree adapters turn its HDMI and USB cables to the back. The Jetson stands in the
+back right corner with its ports facing left, so all cables stay inside; nothing is screwed to the borrowed
+hardware. The OAK-D Lite goes into its slot from inside (the slot is open at the back) and looks out through
+an opening with a 1.5 mm lip; its 90-degree USB-C plug sits in a pocket on the port's edge.
+Speakers stay outside (the Hama E80 stand next to it).
 
 Parametric: every size is a variable below (mm). Rebuild:
 
@@ -67,8 +69,13 @@ WINDOW_DX, WINDOW_DZ = 0.0, 0.0                   # if the active area is off-ce
 JET_X, JET_Y, JET_H = 90.0, 100.0, 35.0
 CABLE_GAP = 6.0                   # between the screen's back and the Jetson's front
 
-# OAK-D Lite, measured 9 x 2.6 x 1.7 cm (width, height, depth)
+# OAK-D Lite, measured 9 x 2.6 x 1.7 cm (width, height, depth incl. the fins)
 OAK_W, OAK_H, OAK_D = 90.0, 26.0, 17.0
+# Its USB-C port is on a long edge, ~28 mm from one end. A 90-degree USB-C cable turns the plug to the back
+# inside a pocket on that edge. The pocket spans the middle 60 mm, so the port fits whichever end it is near.
+OAK_PORT = "bottom"               # "bottom" or "top": the edge with the port, lenses facing the room. VERIFY
+POCKET_W, POCKET_H = 60.0, 14.0   # room for the angled plug's head
+LIP = 1.5                         # the face overlaps the camera's front by this much all round
 
 # The screen's HDMI and USB plugs stick out 65 mm from its left side (measured). Straight plugs would need a
 # 70 mm left bezel. With 90-degree adapters that turn the cables to the back they need about 20 mm, and the
@@ -84,9 +91,11 @@ EDGE = 7.0                        # rounding of the face's rim
 IN_W = SCREEN_W + LEFT_GAP + RIGHT_GAP
 SX = -IN_W / 2 + LEFT_GAP + SCREEN_W / 2         # the screen's centre in x (right of the box's centre)
 SCREEN_Z0 = WALL + CHIN                         # screen bottom, body frame
-OAK_Z0 = SCREEN_Z0 + SCREEN_H + FIT + WALL      # floor of the camera slot
+PB = POCKET_H if OAK_PORT == "bottom" else 0.0
+PT = POCKET_H if OAK_PORT == "top" else 0.0
+OAK_Z0 = SCREEN_Z0 + SCREEN_H + FIT + WALL + PB  # bottom of the camera slot
 BODY_W = IN_W + 2 * WALL
-BODY_H = OAK_Z0 + OAK_H + FIT + WALL
+BODY_H = OAK_Z0 + OAK_H + FIT + PT + WALL
 T = math.radians(TILT)
 # deep enough that the Jetson fits behind the screen in the leaning box (see the check in the report)
 DEPTH = math.ceil((JET_Y + CABLE_GAP + 3 + JET_H * math.tan(T)) * math.cos(T) + 2 * WALL + SCREEN_D + 2)
@@ -135,8 +144,10 @@ def build():
     add = Multi()
     # camera slot block above the screen (grows from the face, so it prints without supports)
     blk_w = OAK_W + 2 * FIT + 2 * w
-    blk_d, blk_h = OAK_D + FIT + w - w / 2, OAK_H + FIT + 1.5 * w  # starts inside the face and top walls
-    add.box((blk_w, blk_d, blk_h), (SX, w / 2 + blk_d / 2, OAK_Z0 - w + blk_h / 2), matrix=B)
+    blk_d = OAK_D + FIT + w / 2                       # starts inside the face wall, open at the back
+    blk_z0 = OAK_Z0 - PB - w
+    blk_h = BODY_H - w / 2 - blk_z0                   # up into the top wall
+    add.box((blk_w, blk_d, blk_h), (SX, w / 2 + blk_d / 2, blk_z0 + blk_h / 2), matrix=B)
     # two ribs the screen's bottom edge rests on
     for sx in (-1, 1):
         add.box((w, SCREEN_D + w / 2, SCREEN_Z0 - EDGE), (SX + sx * (SCREEN_W / 2 - 15), (SCREEN_D + w / 2) / 2 + w / 2,
@@ -176,13 +187,18 @@ def build():
     win = body_slab(WINDOW_W, WINDOW_H, -5, w + 0.5, WINDOW_R, SCREEN_Z0 + (SCREEN_H - WINDOW_H) / 2 + WINDOW_DZ)
     win["matrix"] = Matrix.Translation(B.to_3x3() @ Vector((SX + WINDOW_DX, 0, 0))) @ win["matrix"]
     cut.slab(**win)
-    cut.box((OAK_W + 2 * FIT, OAK_D + FIT + 5, OAK_H + FIT), (SX, (OAK_D + FIT - 5) / 2, OAK_Z0 + (OAK_H + FIT) / 2), matrix=B)
+    # camera slot behind the face wall, open at the back; the face keeps a LIP around the camera's front
+    slot_d = OAK_D + FIT + 5
+    cut.box((OAK_W + 2 * FIT, slot_d, OAK_H + FIT), (SX, w + slot_d / 2, OAK_Z0 + (OAK_H + FIT) / 2), matrix=B)
     boolean(shell, cut.obj("slot_cut"))
     cut = Multi()  # cutters that overlap each other go in separate passes (the exact solver needs that)
-    cut.cyl(3.4, 3 * w, (SX, OAK_D / 2, OAK_Z0 - w / 2), seg=24, matrix=B)          # 1/4" tripod screw
-    boolean(shell, cut.obj("tripod_cut"))
+    cut.box((OAK_W - 2 * LIP, 3 * w, OAK_H - 2 * LIP), (SX, w / 2, OAK_Z0 + FIT / 2 + OAK_H / 2), matrix=B)
+    boolean(shell, cut.obj("camera_window"))
+    cut = Multi()  # pocket for the angled USB-C plug, on the port's edge, open at the back like the slot
+    pz = OAK_Z0 - PB / 2 + 0.25 if OAK_PORT == "bottom" else OAK_Z0 + OAK_H + FIT + PT / 2 - 0.25
+    cut.box((POCKET_W, slot_d, POCKET_H + 0.5), (SX, w + slot_d / 2, pz), matrix=B)
+    boolean(shell, cut.obj("plug_pocket"))
     cut = Multi()
-    cut.box((60, 3 * w, 14), (SX, OAK_D + FIT + w, OAK_Z0 + 11), matrix=B)          # cable out of the slot
     # air: a smile of holes in the chin, low side slots (intake), top slots behind the camera (exhaust)
     for i in range(-7, 8):
         t = i / 7
@@ -231,7 +247,7 @@ def build():
     r.box((SCREEN_W, SCREEN_D, SCREEN_H), (SX, w + 0.05 + SCREEN_D / 2, SCREEN_Z0 + 0.05 + SCREEN_H / 2), matrix=B)
     refs["ref_screen"] = r.obj("ref_screen")
     r = Multi()
-    r.box((OAK_W, OAK_D, OAK_H), (SX, OAK_D / 2 + 0.05, OAK_Z0 + 0.05 + OAK_H / 2), matrix=B)
+    r.box((OAK_W, OAK_D, OAK_H), (SX, w + OAK_D / 2 + 0.05, OAK_Z0 + 0.05 + OAK_H / 2), matrix=B)
     refs["ref_oak_d_lite"] = r.obj("ref_oak_d_lite")
     extra = {"jetson_gap_to_screen_mm": round(jet_y0 - world_y(w + SCREEN_D, w + JET_H), 1),
              "cable_bay_mm": {"left_of_screen": LEFT_GAP, "left_of_jetson": round(jet_x0 + IN_W / 2, 1)}}

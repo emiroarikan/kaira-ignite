@@ -16,10 +16,10 @@ It writes `hardware/enclosure/duo/`: `enclosure_duo.blend`, `stl/shell.stl`, `st
 
 | File | What | Size | Plastic |
 |---|---|---|---|
-| `shell.stl` | Face with screen window and camera slot, sides, top, flat floor, Jetson rails, 2 screen ribs, 4 screw bosses | 239 x 176 on the bed, 136 tall | 305 cm³ |
-| `cover.stl` | Back plate with vents, a cable notch at the bottom left and 2 posts that press the screen forward | 233 x 145 flat | 86 cm³ |
+| `shell.stl` | Face with screen window and camera slot, sides, top, flat floor, Jetson rails, 2 screen ribs, 4 screw bosses | 239 x 190 on the bed, 136 tall | 328 cm³ |
+| `cover.stl` | Back plate with vents, a cable notch at the bottom left and 2 posts that press the screen forward | 233 x 158 flat | 94 cm³ |
 
-That is about 390 cm³ (about 480 g PLA).
+That is about 420 cm³ (about 520 g PLA). The station stands 187 mm tall.
 
 ## Layout (measured sizes, 2026-12-05)
 
@@ -35,7 +35,7 @@ Screen 190 x 115 x 15, Jetson 90 x 100 x 35, OAK-D Lite 90 x 26 x 17 mm.
 
 1. **Screen:** plug its HDMI and USB cables in first, then slide it in from the back, face against the window, with its bottom edge on the two ribs.
 2. **Jetson:** stand it on the floor in the back right corner, between the short rails, ports facing left. Nothing is screwed to it.
-3. **Camera:** slide the OAK-D Lite into the slot above the screen from the front. A 1/4"-20 screw goes up through the slot's floor into its tripod hole, from inside through the open back. The cable leaves through the slot's back wall.
+3. **Camera:** plug a **90° USB-C cable** into the OAK-D Lite, with the cable pointing backward. From inside the box, slide the camera forward into the slot above the screen until it touches the lip; the face overlaps its front by 1.5 mm all round. The angled plug sits in a 60 x 14 mm pocket on the port's edge, and the cable runs back into the box. The slot is open at the back, and the box leans back, so put a bit of Blu-Tack or a foam strip on the slot's floor to stop the camera sliding back. The pocket spans the middle 60 mm, so it fits wherever the port sits along the edge.
 4. **Cover:** put 4 M3 heat inserts in the bosses, then fit the cover with 4 M3 x 8 screws. Its posts hold the screen. The 19 V cable goes out through the notch at the bottom left.
 
 Speakers are not in the enclosure. The Hama E80 stand next to it.
@@ -44,7 +44,7 @@ Speakers are not in the enclosure. The Hama E80 stand next to it.
 
 - **Shell:** face down on the bed, open back facing up. It needs no supports: the camera slot, ribs and rails all grow up from the face, and the bosses have cones under them. The floor and the side vents are at 80° because of the tilt, which prints fine.
 - **Cover:** flat, posts up.
-- The shell is 239 x 176 mm on the bed and 136 mm tall. That needs a bed of at least 245 x 180 mm (Bambu and Prusa MK4 fit; an Ender 3 at 220 x 220 does not). For a smaller bed, lower `LEFT_GAP` and `RIGHT_GAP` (each 1 mm saves 2 mm), if the adapters allow it. The time is not known yet; load the STLs in a slicer.
+- The shell is 239 x 190 mm on the bed and 136 mm tall. That needs a bed of at least 245 x 195 mm (Bambu and Prusa MK4 fit; an Ender 3 at 220 x 220 does not). For a smaller bed, lower `LEFT_GAP` and `RIGHT_GAP` (each 1 mm saves 2 mm), if the adapters allow it. The time is not known yet; load the STLs in a slicer.
 
 ## Sizes: change them, then rebuild
 
@@ -55,7 +55,9 @@ All sizes are variables at the top of `enclosure_duo.py`. `DEPTH` is computed so
 | `SCREEN_W, SCREEN_H, SCREEN_D` | 190, 115, 15 (measured) | Waveshare 7" in its case |
 | `WINDOW_W, WINDOW_H`, `WINDOW_DX, WINDOW_DZ` | 159, 94, 0, 0 (from the measured borders: 15 mm sides, 10 mm top and bottom) | face opening, 0.5 mm inside the picture area |
 | `JET_X, JET_Y, JET_H` | 90, 100, 35 (measured) | Jetson; `JET_Y` is the port edge |
-| `OAK_W, OAK_H, OAK_D` | 90, 26, 17 (measured) | OAK-D Lite |
+| `OAK_W, OAK_H, OAK_D` | 90, 26, 17 (measured, depth includes the fins) | OAK-D Lite |
+| `OAK_PORT` | "bottom" (**check**) | the edge with the USB-C port, lenses facing the room; "top" puts the pocket above the camera |
+| `POCKET_W, POCKET_H` | 60, 14 | room for the angled plug's head |
 | `ANGLED_ADAPTERS` | True | 22 / 22 mm beside the screen; False gives 70 / 3 for straight plugs |
 | `CABLE_GAP` | 6 | between the screen's back and the Jetson |
 | `TILT` | 10° | lean back |
@@ -66,5 +68,6 @@ Measure with a ruler. (`hardware/depth_scan.py` can measure parts with the OAK-D
 ## Not modelled yet
 
 - How far the angled adapters stick out from the screen's side, once bought. If it is more than about 20 mm, raise the gaps.
-- The OAK-D Lite's USB-C plug direction (the slot's back wall has a 60 x 14 mm opening).
+- Which edge of the camera has the USB-C port (`OAK_PORT`), and the angled cable's head size once bought.
+- The camera looks 10° up, because the face leans back. If fall detection needs to see more of the floor, the slot can be tilted down inside the face.
 - Rubber feet: stick 4 on the floor.
