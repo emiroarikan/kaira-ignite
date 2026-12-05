@@ -2,6 +2,8 @@
 
 `STT_BACKEND`: "whisper" (faster-whisper, CPU int8, on-device) or "mock". `STT_MODEL` picks the Whisper
 model (default tiny.en; base.en is better on a Mac). Models are cached in models/whisper/ (gitignored).
+`STT_VAD` (default 1): Whisper's own Silero voice detector drops the non-speech parts of a segment first, so
+noise does not turn into made-up words; 0 turns it off.
 faster-whisper is imported lazily, so the hub runs without it.
 """
 from __future__ import annotations
@@ -59,6 +61,7 @@ class WhisperSTT:
         self.model_dir = Path(model_dir or MODEL_DIR)
         self._model = None
         self.expecting_reply: Callable[[], bool] = lambda: False  # the hub sets it: is the station waiting for a reply?
+        self.vad = os.environ.get("STT_VAD", "1").strip() != "0"
 
     def _load(self):
         if self._model is None:
@@ -76,7 +79,7 @@ class WhisperSTT:
         audio = np.asarray(pcm, dtype=np.float32)
         if audio.size < 1600:  # < 0.1 s
             return ""
-        segments, _ = self._load().transcribe(audio, language="en", beam_size=1, vad_filter=False,
+        segments, _ = self._load().transcribe(audio, language="en", beam_size=1, vad_filter=self.vad,
                                               initial_prompt=PROMPT, condition_on_previous_text=False,
                                               no_speech_threshold=0.6)
         return clean(" ".join(s.text.strip() for s in segments), expecting_reply=self.expecting_reply())

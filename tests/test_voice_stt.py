@@ -55,3 +55,21 @@ def test_whisper_on_synthesised_speech(tmp_path):
     print(f"whisper {stt.model_name}: {text!r} in {time.time() - t:.2f} s (incl. model load)")
     assert "phone" in text.lower()
     assert stt.transcribe(np.zeros(16000, np.float32)) == ""
+
+
+def test_whisper_uses_its_voice_detector_unless_turned_off(monkeypatch):
+    import numpy as np
+
+    from voice.stt import WhisperSTT
+
+    class Model:
+        def transcribe(self, audio, **kw):
+            self.kw = kw
+            return [type("S", (), {"text": " where is my phone"})()], None
+
+    for env, want in (("", True), ("0", False)):
+        monkeypatch.setenv("STT_VAD", env or "1")
+        stt = WhisperSTT()
+        stt._model = Model()
+        assert stt.transcribe(np.zeros(16000, np.float32)) == "where is my phone"
+        assert stt._model.kw["vad_filter"] is want
