@@ -14,6 +14,21 @@ speech model to the GPU frees the CPU and is the biggest speed-up we can get wit
 
 Memory is shared (8 GB for CPU and GPU together). Whisper `small.en` in 16-bit needs about 1 GB, `base.en` about 0.5 GB.
 
+## What the Jetson reported (probe, 2026-12-06)
+
+JetPack R36.4.4, **CUDA 12.6.11 with `nvcc`**, power mode 25 W, 5.8 GB RAM free. `ctranslate2` 4.9.2 is the **CPU-only** wheel
+(0 CUDA devices), `onnxruntime` 1.23.2 has only the CPU provider, no torch, no llama-cpp-python, no whisper.cpp.
+So nothing uses the GPU today, but building CUDA code here is possible.
+
+What the Jetson AI Lab package index (`pypi.jetson-ai-lab.io/jp6/cu126`) offers for Python 3.10, checked 2026-12-06:
+`onnxruntime-gpu` 1.23 and 1.24, `torch`, `torchaudio`, `torch-tensorrt`, `llama-cpp-python` 0.3.14 (all aarch64 wheels).
+Its `ctranslate2` entries are only mirrors of the CPU wheels from PyPI: **there is no ready CUDA CTranslate2**.
+No `sherpa-onnx`, Whisper or Moonshine package there either.
+
+So route 1 (build CTranslate2 with CUDA) is a build, and `scripts/build_ctranslate2_cuda.sh` does it (not run yet: it
+needs an hour or more of CPU, so not while the station is needed). The shortest ready-made routes are `onnxruntime-gpu`
+(then a model that runs on onnxruntime) and `llama-cpp-python` with its GPU build for `INTENT_BACKEND=gemma`.
+
 ## First: measure what is there
 
 ```bash
