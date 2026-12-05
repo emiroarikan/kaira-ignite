@@ -105,6 +105,8 @@ class PhoneEarable:
             now = time.time()
             fresh = self._last_ppg is not None and time.monotonic() - self._last_ppg < self.stale_s
             if fresh:
+                # No `now` here: the chunks carry the earphone's own clock, which is not synchronized with
+                # this computer. Staleness is checked above on the receiver clock instead.
                 f = self.proc.compute()
                 f.ts = now  # the pipeline works in device time; the hub wants receiver time
             else:

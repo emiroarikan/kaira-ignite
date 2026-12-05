@@ -94,7 +94,7 @@ Fed second by second (`tests/test_earable.py`), the pipeline reports HR from the
 - **We have no multi-minute recording yet.** Needed for respiration (30 s window), for tuning and for the dropout rate.
   Update 2026-12-05: a 5 min hotspot run ran without a drop (section 8), with the phone screen on and the app in front. Raw data of that run was not saved.
 - **The phone IP changes** with each hotspot session. Use an env var for the URL, never a constant.
-- **The heart rate depends strongly on the earphone fit** (section 8). In one 3 min run at rest, on the same network and code, the pipeline gave a heart rate in only 20% of seconds: a slow wave of about 42 to 50 per minute dominated all PPG colours, so the frequency estimate and the beat count disagreed and the pipeline refused (quality 0.20). The next run, earphone pushed in firmly, gave 99%. That recording was deleted; the finding stays for T-14 (ignore spectral peaks at the low band edge, prefer the green beat count).
+- **The heart rate depends strongly on the earphone fit** (section 8). In one 3 min run at rest, on the same network and code, the pipeline gave a heart rate in only 20% of seconds: a slow wave of about 42 to 50 per minute dominated all PPG colours, so the frequency estimate and the beat count disagreed and the pipeline refused (quality 0.20). The next run, earphone pushed in firmly, gave 99%. That recording was deleted; the finding stays for a pipeline follow-up to T-14 (ignore spectral peaks at the low band edge, prefer the green beat count).
 
 ## 7. Recordings
 
