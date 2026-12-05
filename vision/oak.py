@@ -9,6 +9,7 @@ Depth: a SpatialDetectionNetwork plus StereoDepth (CAM_B / CAM_C) gives every bo
 
     python -m hub --mock --oak          # the companion's eyes follow you; camera view at /camera
     python -m vision.oak                # just print what the camera sees
+    python -m vision.oak --debug-fall   # also print the box ratio per frame, for tuning vision/fall.py
 
 With `preview=True` the frame the network saw is kept as a JPEG with the boxes drawn on (`latest_jpeg`):
 grey for every person, green for the one the eyes follow. The hub serves it at /camera.
@@ -22,7 +23,9 @@ import logging
 import time
 from typing import Callable, Optional
 
-from hub.messages import PresenceEvent, SceneSnapshot, SeenObject
+from hub.messages import FallEvent, PresenceEvent, SceneSnapshot, SeenObject
+
+from .fall import CameraFallDetector
 
 log = logging.getLogger(__name__)
 
@@ -77,9 +80,12 @@ class Throttle:
 
 class OakPresence:
     def __init__(self, publish: Callable[[object], None], model: str = MODEL, min_conf: float = 0.5,
-                 fps: float = 10.0, smooth: float = 0.5, preview: bool = False) -> None:
+                 fps: float = 10.0, smooth: float = 0.5, preview: bool = False,
+                 fall: Optional[CameraFallDetector] = None, debug_fall: bool = False) -> None:
         self.publish, self.model, self.min_conf, self.fps = publish, model, min_conf, fps
         self.preview = preview
+        self.fall = fall or CameraFallDetector()  # T-07: the followed person goes down and stays down
+        self.debug_fall = debug_fall
         self.latest_jpeg: bytes | None = None  # preview frame, replaced (never mutated) by the camera thread
         self._frames: dict[int, object] = {}
         self.smooth = smooth  # 0: raw position, closer to 1: steadier but slower eyes
@@ -158,6 +164,13 @@ class OakPresence:
         """One frame of detections in: a PresenceEvent for the followed person, a SceneSnapshot once a second."""
         now = time.time()
         best = self._biggest_person(detections, person)
+        conf = self.fall.update(now, None if best is None else (best.xmin, best.ymin, best.xmax, best.ymax),
+                                None if best is None else distance_m(best))
+        if self.debug_fall and best is not None:
+            print(f"fall: ratio {self.fall.last_ratio:.2f}  height {best.ymax - best.ymin:.2f}  "
+                  f"centre y {(best.ymin + best.ymax) / 2:.2f}  state {self.fall.state}")
+        if conf is not None:
+            emit(FallEvent(ts=now, confidence=conf, source="camera"))
         if best is None:
             self._x = None
         else:
@@ -239,7 +252,9 @@ if __name__ == "__main__":
             print(f"person at x={ev.x:+.2f}{far}  "
                   + "".join("#" if i == round((ev.x + 1) * 20) else "." for i in range(41)))
 
+    import sys
+
     try:
-        asyncio.run(OakPresence(show).run())
+        asyncio.run(OakPresence(show, debug_fall="--debug-fall" in sys.argv).run())
     except KeyboardInterrupt:
         pass

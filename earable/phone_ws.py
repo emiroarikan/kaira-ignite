@@ -20,7 +20,7 @@ from typing import Any, Callable, Optional
 
 from hub.messages import FallEvent
 
-from .fall import FallWatcher
+from .fall import FallWatcher, WornHistory
 from .messages import EarableFeatures, SignalChunk
 from .pipeline import EarableProcessor
 
@@ -67,13 +67,17 @@ class PhoneEarable:
         close_s: float = 2.0,
         client_factory: Callable[[str], Any] = _default_client,
         publish_fall: Optional[Callable[[FallEvent], None]] = None,
+        worn_kwargs: Optional[dict] = None,
     ) -> None:
         self.url, self.publish = url, publish
         self.period_s, self.stall_s, self.stale_s, self.retry_s = period_s, stall_s, stale_s, retry_s
         self.close_s = close_s  # longest wait for the socket to close before reconnecting
         self.client_factory = client_factory
         self.publish_fall = publish_fall  # FallEvent(source="imu") goes here (T-15); None: IMU falls are not reported
+        self.impact_lag_s = 3.0  # recognition time minus impact time, see FallWatcher
         self.fall = FallWatcher()
+        self.worn_kwargs = worn_kwargs or {}  # WornHistory settings; tests shrink them (the fake relay is fast)
+        self.worn = WornHistory(**self.worn_kwargs)  # IMU falls only count while the earphone sits in the ear
         self._last_acc: Optional[float] = None  # monotonic time of the last accelerometer sample
         self.proc = EarableProcessor()
         self.connected = False
@@ -121,6 +125,7 @@ class PhoneEarable:
             else:
                 f = EarableFeatures(ts=now)  # no data: no heart rate, quality 0
             self.publish(f)
+            self.worn.add(time.monotonic(), f.hr_bpm is not None or f.quality >= self.proc.min_quality)
             self._check_fall(now)
             if n % max(1, round(self.log_every_s / self.period_s)) == 0:  # enough to see why HR is missing
                 log.info("hr=%s quality=%.2f motion=%s ppg_rate=%.0f/s%s",
@@ -135,6 +140,10 @@ class PhoneEarable:
             return
         det = self.fall.check(self.proc)
         if det is not None:
+            # The fall is recognised about `still_s + 0.5` s after the impact; look at the PPG before the impact.
+            if not self.worn.worn_before(time.monotonic() - self.impact_lag_s):
+                log.info("IMU fall pattern ignored: the earphone was not in the ear (no usable PPG before it)")
+                return
             log.warning("IMU fall: %.1f g impact, then stillness (confidence %.2f)", det.peak_g, det.confidence)
             # Stamped when it is recognised (about 3 s after the impact), so the hub's countdown starts now.
             self.publish_fall(FallEvent(ts=now, confidence=det.confidence, source="imu"))
@@ -167,7 +176,8 @@ class PhoneEarable:
             return
         subs = [(await wearable.streams.sensor_values(sensor_id=sid), chans) for sid, chans in chosen.values()]
         self.proc = EarableProcessor()  # fresh pipeline per session
-        self.fall = FallWatcher()  # the device clock and the data before the gap are of no use
+        self.fall = FallWatcher()
+        self.worn = WornHistory(**self.worn_kwargs)  # the device clock and the data before the gap are of no use
         self._session_ppg = time.monotonic()  # watchdog clock: last PPG sample of this session
         self._ppg_this_session = 0
         self.connected = True
