@@ -24,8 +24,9 @@ class FallEvent:
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find"]
+    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find", "touch"]
     target: Optional[str] = None  # "find": what to look for, a COCO label such as "cup" or "cell phone"
+    # "touch": the face was tapped; nothing happens except that the person faces the station (heading aligned)
 
 
 @dataclass

@@ -402,3 +402,12 @@ def test_you_are_on_the_map_from_the_camera_before_the_room_model_catches_up():
     b.handle(PresenceEvent(ts=101.5, x=0.5, distance_m=2.0))  # walked in between two snapshots
     you = b._map(101.6)[0]
     assert you["you"] and you["distance_m"] == 2.0 and you["x"] == -0.5   # mirrored for the viewer
+
+
+def test_touching_the_face_aligns_the_heading_and_says_nothing():
+    from hub.messages import HeadOrientation
+    b = Brain(CFG)
+    b.handle(PresenceEvent(ts=100, x=0.0, distance_m=2.0))
+    b.handle(HeadOrientation(ts=100.2, yaw_deg=30.0))
+    out = b.handle(UiAction(ts=100.5, action="touch"))
+    assert b.heading_aligned(100.6) and not [o for o in out if isinstance(o, SpeakRequest)]

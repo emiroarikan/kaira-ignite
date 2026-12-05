@@ -756,6 +756,7 @@ function speak(text, urgent) {
 /* ---------- touch the face: heart eyes and a happy nuzzle, local only ---------- */
 $("stage").addEventListener("pointerdown", () => {
   if (mode === "fall_alert" || mode === "calling") return;
+  send({ type: "action", action: "touch" });  // the hub aligns the earphone heading: whoever taps faces the station
   giggleUntil = Date.now() + 2000; applyExpr();
   play("nuzzle", 2000); talk(900);
   setTimeout(() => { if (Date.now() >= giggleUntil) applyExpr(); }, 2050);

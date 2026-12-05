@@ -21,7 +21,7 @@ log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 MODES = ("ok", "stress", "breathing", "fall_alert", "calling", "guiding", "describe", "find")
 FALL_COUNTDOWN_S = 20  # debug/mock only; in the real system the hub owns this timer
-ACTIONS = ("im_ok", "call", "check_in", "relax", "describe", "find")
+ACTIONS = ("im_ok", "call", "check_in", "relax", "describe", "find", "touch")
 MAX_TARGET = 40
 
 ActionHandler = Callable[[dict], Awaitable[None]]

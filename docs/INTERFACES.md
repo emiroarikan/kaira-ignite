@@ -111,8 +111,10 @@ class SceneSnapshot:
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find"]
+    action: Literal["im_ok", "call", "check_in", "relax", "describe", "find", "touch"]
     target: Optional[str] = None   # "find": COCO label to look for, e.g. "cup", "cell phone", "remote"
+    # "touch": the robot face was tapped (the page plays its own reaction); the hub only aligns the earphone heading,
+    # since whoever taps the screen faces the station.
     # "call" is sent after a 2 s press-and-hold; "im_ok" also cancels a call or ends a breathing session.
     # "check_in": the person asks how they are doing; "relax": starts a breathing session (T-26, D-013).
     # "describe" (T-19): what does the camera see right now; the hub answers from the latest SceneSnapshot.
