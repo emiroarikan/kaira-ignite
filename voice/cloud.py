@@ -29,7 +29,6 @@ log = logging.getLogger(__name__)
 
 HOST = "api.elevenlabs.io"
 PATH = "/v1/text-to-speech/{voice}?output_format=pcm_{rate}"
-API = "https://" + HOST + PATH
 DEFAULT_VOICE = "21m00Tcm4TlvDq8ikWAM"   # "Rachel", a calm premade voice; set ELEVENLABS_VOICE_ID for another
 DEFAULT_MODEL = "eleven_flash_v2_5"      # the low-latency model
 

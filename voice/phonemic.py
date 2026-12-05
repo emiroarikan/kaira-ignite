@@ -17,7 +17,6 @@ a new connection replaces the old one.
 """
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import json
 import logging
@@ -26,7 +25,6 @@ import shutil
 import socket
 import ssl
 import subprocess
-import time
 from pathlib import Path
 from typing import Optional
 
@@ -202,7 +200,6 @@ class PhoneMic(MicSource):
         self.port = DEFAULT_PORT if port is None else port
         self.tls, self.cert_dir = tls, cert_dir
         self.connected = False
-        self.last_audio = 0.0   # wall clock of the last frame
         self._pending = np.zeros(0, np.float32)
         self._ws: Optional[web.WebSocketResponse] = None
         self._runner: Optional[web.AppRunner] = None
@@ -281,7 +278,6 @@ class PhoneMic(MicSource):
         data = data[: len(data) // 2 * 2]
         if not data:
             return
-        self.last_audio = time.time()
         pcm = np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0
         buf = np.concatenate([self._pending, resample(pcm, rate)])
         n = len(buf) // BLOCK * BLOCK
