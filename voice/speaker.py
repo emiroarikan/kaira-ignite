@@ -8,7 +8,7 @@
 - Pipelining: a long answer that is not cached yet (describe, find) is cut into sentences; the first one plays
   as soon as it is ready while the next is synthesised. Cached text (the prebaked fixed sentences) plays whole.
 - Filler: when a normal answer is not ready after `filler_after_s` (slow Wi-Fi, Piper on the Jetson), a
-  prebaked "One moment." plays while it is made, so the person knows they were heard.
+  prebaked "One moment." plays while it is made, so the person knows they were heard (not right after speech).
 - `on_start(text, urgent)` is called when a sentence starts playing, so the screen can move the mouth.
 - `on_end(text)` is called when a sentence has played to the end (not when it was cut off), so the brain can
   start the reply window then.
@@ -48,6 +48,7 @@ class Speaker:
         self.fillers, self.filler_after_s = fillers, filler_after_s
         self._filler_wavs: dict[str, bytes] = {}  # only fillers in the main voice (made in warm_up)
         self._filler_turn = 0
+        self._last_end = 0.0  # when the station last stopped speaking
         self.stale_s, self.clock = stale_s, clock
         self._cache: OrderedDict[str, bytes] = OrderedDict()
         self._playing = False
@@ -83,7 +84,8 @@ class Speaker:
             await self.player.play(wav)
         finally:
             self._playing = False
-            self._quiet_until = time.time() + 0.6  # the room echo dies down
+            self._last_end = time.time()
+            self._quiet_until = self._last_end + 0.6  # the room echo dies down
 
     async def _filler(self) -> None:
         names = [f for f in self.fillers if f in self._filler_wavs]
@@ -118,7 +120,8 @@ class Speaker:
         nxt: Optional[asyncio.Future] = asyncio.ensure_future(self.synth(parts[0]))
         started = False
         try:
-            if not urgent and self.filler_after_s > 0 and self._filler_wavs:
+            # not right after speech ("Let me have a look." then "One moment." sounds silly)
+            if not urgent and self.filler_after_s > 0 and self._filler_wavs and time.time() - self._last_end > 2.0:
                 done, _ = await asyncio.wait({nxt}, timeout=self.filler_after_s)
                 if not done:
                     await self._filler()

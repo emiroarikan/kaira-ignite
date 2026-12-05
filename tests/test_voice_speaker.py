@@ -209,3 +209,26 @@ async def test_no_filler_in_the_fallback_voice_or_for_a_quick_answer():
     await asyncio.sleep(0.3)
     task.cancel()
     assert started == ["quick answer"]
+
+
+async def test_no_filler_right_after_the_station_spoke():
+    class SlowForNew(FakeTTS):
+        def synth(self, text):
+            if text not in FILLERS and text != "Let me have a look.":
+                time.sleep(0.3)
+            return super().synth(text)
+
+    started = []
+
+    async def on_start(text, urgent):
+        started.append(text)
+
+    sp = Speaker(SlowForNew(), Player("none"), on_start=on_start, filler_after_s=0.1)
+    await sp.warm_up(["Let me have a look."])
+    q: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(sp.run(q))
+    q.put_nowait(req("Let me have a look."))        # the lead-in, then the slow reworded answer right after it
+    q.put_nowait(req("I can see your cup."))
+    await asyncio.sleep(0.8)
+    task.cancel()
+    assert started == ["Let me have a look.", "I can see your cup."]
