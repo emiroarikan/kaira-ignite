@@ -1,7 +1,7 @@
 # Progress
 
 **Status:** `python -m hub --mock` runs the whole demo story on a Mac (also with a real earable recording, `--replay`). The earable relay works on a laptop. Not yet on the Jetson; real earable reader, voice and camera are not plugged in.
-**Last updated:** 2026-12-05 12:30
+**Last updated:** 2026-12-05 13:10
 
 ## Demo goal
 
@@ -36,7 +36,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-10 | Base station enclosure in Blender (Jetson and 7" screen), print. Current pick: two-part `hardware/enclosure_duo.py` (shell + back cover, no neck); waiting for measured sizes (`hardware/depth_scan.py` can measure parts) | hardware | Emirhan | doing |
 | T-11 | Create the repo, add the remote, push. Done on GitHub: `emiroarikan/kaira-ignite` (private), Bahadır invited | infra | Emirhan | done |
 | T-12 | Final demo script and rehearsal (no pitch deck needed, submission is a live demo) | docs | | todo |
-| T-16 | Phone relay: pick the phone, put phone and Jetson on one network (hotspot), test `store_sound` / `play_sound` for speech in the earable | earable | | todo |
+| T-16 | Phone relay: pick the phone, put phone and Jetson on one network (hotspot), test `store_sound` / `play_sound` for speech in the earable. Built: `voice/earphone.py`, `AUDIO_OUTPUT=earphone|both` (or `--audio-out`), station speaker as fallback; unit-tested with a fake relay only, RUNBOOK pass A row 14 | earable | Bahadır | doing |
 | T-17 | Load test: OAK-D pose detection, Piper and the status screen together for 10 minutes; note RAM and CPU (`tegrastats`) | hub | | todo |
 | T-18 | Emergency "Call" button: demo version with a simulated call screen and an alert to a teammate's phone (see hardware-scope section 9). Built: `hub/notify.py` posts to an n8n webhook (D-016, proposed), all-clear on cancel, screen shows 'Anna has been notified'; setup in docs/alerts-and-cloud-voice.md. Needs the n8n workflow and a Telegram bot to test for real | ui | Claude | doing |
 | T-13 | Ask the organisers whether the submission must be on GitLab. Answered: live demo only, no GitLab, no pitch deck | infra | Emirhan | done |
@@ -115,6 +115,9 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
 - **2026-12-05 12:30 (Claude, repo check for Bahadır):** Full check of `main`: 206 of 206 pytest (2 skipped: no `node`, no `faster_whisper`; the page script parses under macOS `jsc` instead), pyflakes clean, `--mock`, `--mock --replay`, `--live` and `--listen mock` start, every flow driven over the WebSocket and the screen checked in headless Chrome.
   Fixed: on the describe / find screens the "Look again" and "Find something else" buttons did nothing (`Brain._act` ignored companion actions outside mode `ok`); a new question now replaces the open answer, as by voice. Minimal change in `hub/brain.py`, regression test in `tests/test_hub_speech.py`.
   Noted, not changed: `python -m vision.oak --help` ignores `--help` and starts the camera retry loop; `--live` still prints the debug-key hint. Next: RUNBOOK pass B on the Jetson.
+- **2026-12-05 13:05 (Claude, for Bahadır):** T-16 code: speech can play in the earphone. `voice/earphone.py` (`EarphonePlayer`) uploads each sentence once per connection with `store_sound` and then sends `play_sound`, through the relay client `PhoneEarable` already has open (`PhoneEarable.client`, minimal change); any failure or 4 s timeout plays it on the station speaker instead. Choose with `AUDIO_OUTPUT=speaker|earphone|both` or `--audio-out`; works with every voice, including ElevenLabs.
+  Tested: 216 pytest after rebasing on the T-10 commits (new `tests/test_voice_earphone.py`, plus a `PhoneEarable.client` test); hub with `--audio-out earphone` and no earphone warns once and speaks on the station speaker. Not tested: a real earphone. Unknown until then: whether `play_sound` (it takes no device id) plays in the earphone or on the phone, upload time for a 3 s WAV, and which formats it accepts.
+  Known limit: the relay has no stop call, so an urgent sentence waits for the one playing in the ear. Next: RUNBOOK pass A row 14 with the earphone; then accept or drop D-009.
 - **2026-12-05 13:10 (Claude, for Emirhan):** T-10. New `hardware/depth_scan.py`: point the OAK-D Lite down at a part on a table and it fits the table plane, shows W x D x H live, and on space saves a watertight height-field `model.stl`, `cloud.ply` and `dims.json` to `hardware/scans/` (gitignored). New `hardware/enclosure_duo.py` (`enclosure-duo.md`): two printed parts, no neck. The shell has the face, the camera slot and a flat floor, leans back 10° and prints face down with no supports; the back cover is held by 4 M3 screws into inserts. About 316 cm³.
   Tested: `--mock` scans of synthetic boxes measure within 1 mm; 5 new pytest (213 of 213 pass); both enclosure parts are watertight with no overlaps in Blender. Not tested: the scan on the real OAK-D (no camera plugged in; the depth intrinsics are the right mono camera's, which is an approximation) and any print. All enclosure sizes are still vendor numbers.
   Next: measure the screen, Jetson and OAK (ruler for the screen window), put the numbers in `enclosure_duo.py`, rebuild, print the cover as a test.

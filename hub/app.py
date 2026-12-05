@@ -61,8 +61,10 @@ async def _mock_voice(q: asyncio.Queue, ui: UiServer) -> None:
         await ui.push_speech(s.text, s.priority == "urgent")
 
 
-def _make_speaker(ui: UiServer, backend: str):
-    """The real voice (voice/speaker.py), or None for the log-only mock voice."""
+def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "speaker"):
+    """The real voice (voice/speaker.py), or None for the log-only mock voice.
+
+    audio_out: speaker (station), earphone (through the phone relay, station speaker as fallback) or both."""
     if backend == "mock":
         return None
     from voice import get_tts
@@ -81,6 +83,13 @@ def _make_speaker(ui: UiServer, backend: str):
             return None
         log.error("voice %r not available (%s); using the on-device voice %s instead", backend, e, type(tts).__name__)
     player = get_player()
+    if audio_out in ("earphone", "both"):
+        if isinstance(earable, PhoneEarable):
+            from voice.earphone import EarphonePlayer
+
+            player = EarphonePlayer(lambda: earable.client, fallback=player, both=audio_out == "both")
+        else:
+            log.warning("speech in the earphone needs the real earphone (--phone); using the station speaker")
     log.info("voice: %s (%s) through %s", backend, type(tts).__name__, player.kind)
     return Speaker(tts, player, on_start=ui.push_speech)
 
@@ -128,7 +137,8 @@ async def _supervise(name: str, factory) -> None:
 
 
 async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool = False,
-              phone_url: str | None = None, oak: bool = False, voice: str = "mock", listen: str | None = None) -> None:
+              phone_url: str | None = None, oak: bool = False, voice: str = "mock", listen: str | None = None,
+              audio_out: str = "speaker") -> None:
     reminders = ReminderSchedule.from_file()
     bus, brain = Bus(), Brain(cfg, reminders)
     if phone_url:
@@ -175,7 +185,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
 
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance,
                             HeadOrientation)
-    speaker = _make_speaker(ui, voice)
+    speaker = _make_speaker(ui, voice, earable, audio_out)
     listener = _make_listener(bus, ui, speaker, listen) if listen else None
     q_screen, q_voice = bus.subscribe(UiState), bus.subscribe(SpeakRequest)
     q_note = bus.subscribe(CallRequest, StressEvent, UiState)

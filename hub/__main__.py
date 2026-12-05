@@ -41,6 +41,9 @@ def main() -> None:
     p.add_argument("--voice", choices=("mock", "piper", "espeak", "say", "elevenlabs"), default=None,
                    help="speech: elevenlabs (cloud, falls back to on-device), piper (Jetson), espeak, say (Mac), "
                         "mock (log only). Env TTS_BACKEND")
+    p.add_argument("--audio-out", choices=("speaker", "earphone", "both"), default=None,
+                   help="where speech plays: station speaker, the earphone (needs --phone; falls back to the "
+                        "speaker) or both. Env AUDIO_OUTPUT")
     p.add_argument("--listen", nargs="?", const="whisper", default=None, choices=("whisper", "mock"),
                    help="always-on station microphone with speech to text (env STT_BACKEND); say 'Kaira, ...'")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to show the screen on another device")
@@ -55,12 +58,15 @@ def main() -> None:
     if a.replay and not a.mock:
         p.error("--replay needs --mock (it replays a recording instead of a real earable)")
     a.voice = a.voice or os.environ.get("TTS_BACKEND", "mock").lower()
+    a.audio_out = a.audio_out or os.environ.get("AUDIO_OUTPUT", "speaker").lower()
+    if a.audio_out not in ("speaker", "earphone", "both"):
+        p.error(f"AUDIO_OUTPUT must be speaker, earphone or both, not {a.audio_out!r}")
     env_stt = os.environ.get("STT_BACKEND", "").lower()
     a.listen = a.listen or (env_stt if env_stt in ("whisper",) else None)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
     try:
         asyncio.run(run(a.mock, a.host, a.port, BrainConfig() if a.slow else BrainConfig.demo(), a.replay, a.phone,
-                        a.oak, a.voice, a.listen))
+                        a.oak, a.voice, a.listen, a.audio_out))
     except KeyboardInterrupt:
         pass
 

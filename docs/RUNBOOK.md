@@ -52,6 +52,7 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
 | 11 | (with `--listen`) Say "Kaira, where is my phone?" | "Listening…" badge, "You said …" bubble, then the answer |
 | 12 | (with `--listen`) Say "Help!" (no wake word needed) | "Shall I call for help?"; say "yes" (calls) or "I'm okay" (cancels) |
 | 13 | Tap any button (you face the station), turn your head 90° right, say "Kaira, what's around me?" | Directions change with your head: what was on your left is now behind you; the arrow on "You" turns (keys `[` `]` fake it) |
+| 14 | Set `AUDIO_OUTPUT=earphone` (or `both`) in `.env`, restart, tap **How am I?** | The sentence plays **in the earphone** (log: `voice: ... through earphone`). Note where you hear it and the delay; if the relay fails, the log says so once and the station speaker takes over (D-009, T-16) |
 
 Speech: start with `--listen`. The station's microphone listens all the time but only acts on "Kaira, …", on a reply right after it spoke, or on an emergency word. The earphone's own microphone cannot stream through the phone app. If the hall is too loud, press `t` and type the sentence instead. First run downloads the Whisper model (`bash scripts/download_whisper.sh` beforehand).
 
