@@ -91,11 +91,13 @@ class WornHistory:
     One entry per feature tick: `add(t, good)` with good = the PPG gave a usable pulse (quality over the pipeline's
     minimum, or a heart rate). No PPG samples at all counts as not good. `worn_before(impact_t)` looks at the
     `span_s` seconds before the impact (the last `guard_s` before it are skipped: the motion of the fall itself lowers
-    the quality). Not worn when fewer than `min_good` of the ticks there were good. No ticks in that span (just
-    connected): unknown, so worn, because a missed fall is worse than one needless countdown that can be cancelled.
+    the quality). Not worn when fewer than `min_good` of the ticks there were good; the default means "not a single
+    good tick", i.e. clearly out of the ear: a loosely fitted earphone (some runs give a pulse in only 20% of the
+    seconds) must still report a real fall. No ticks in that span (just connected): unknown, so worn, because a
+    missed fall is worse than one needless countdown that can be cancelled.
     """
 
-    def __init__(self, span_s: float = 5.0, guard_s: float = 0.5, min_good: float = 0.5, keep_s: float = 30.0) -> None:
+    def __init__(self, span_s: float = 5.0, guard_s: float = 0.5, min_good: float = 0.01, keep_s: float = 30.0) -> None:
         self.span_s, self.guard_s, self.min_good, self.keep_s = span_s, guard_s, min_good, keep_s
         self._h: list[tuple[float, bool]] = []
 

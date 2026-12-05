@@ -170,3 +170,16 @@ class NotWornRelay(FallRelay):
 async def test_phone_earable_ignores_an_imu_fall_when_not_worn():
     # the fake relay is fast: shrink the look-back to the 1.5 s of the test, there is no 3 s recognition lag
     assert await _run_phone(NotWornRelay(), worn_kwargs=dict(span_s=1.4, guard_s=0.0)) == []
+
+
+def test_loose_fit_with_a_pulse_now_and_then_still_counts_as_worn():
+    from earable.fall import WornHistory
+
+    h = WornHistory()
+    for i in range(20):  # one good tick in five, like a loosely fitted earphone
+        h.add(float(i), good=(i % 5 == 0))
+    assert h.worn_before(20.0)
+    h2 = WornHistory()
+    for i in range(20):  # out of the ear: never a usable pulse
+        h2.add(float(i), good=False)
+    assert not h2.worn_before(20.0)
