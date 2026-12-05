@@ -47,9 +47,9 @@ Speakers are not in the enclosure. The Hama E80 stand next to it.
 
 ## Sizes: change them, then rebuild
 
-All sizes are variables at the top of `enclosure_duo.py`. `DEPTH` is computed so the Jetson fits behind the screen. Change these when the measurements come in:
+All sizes are variables at the top of `enclosure_duo.py`. `DEPTH` is computed so the Jetson fits behind the screen.
 
-| Variable | Now (vendor or guess) | What |
+| Variable | Now | What |
 |---|---|---|
 | `SCREEN_W, SCREEN_H, SCREEN_D` | 190, 115, 15 (measured) | Waveshare 7" in its case |
 | `WINDOW_W, WINDOW_H`, `WINDOW_DX, WINDOW_DZ` | 160, 92, 0, 0 (**not measured**) | visible area, and its offset if it is off-centre |
@@ -60,7 +60,7 @@ All sizes are variables at the top of `enclosure_duo.py`. `DEPTH` is computed so
 | `TILT` | 10° | lean back |
 | `FIT` | 0.4 | gap around parts; raise it to 0.6 if the test print is tight |
 
-To measure a part with the camera, run `python hardware/depth_scan.py --name jetson`. It prints W x D x H and saves `dims.json` plus a rough `model.stl` that you can import next to the enclosure in Blender. This is accurate to a few mm, so check the fit-critical sizes (screen case, window) with a ruler.
+Measure with a ruler. (`hardware/depth_scan.py` can measure parts with the OAK-D, but it is parked for now.)
 
 ## Not modelled yet
 
