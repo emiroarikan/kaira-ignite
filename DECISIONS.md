@@ -164,6 +164,15 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** the first version looked generated (cream shell, pastel tiles, coloured background per mode). One accent on black reads calmer, looks closer to a real product, and keeps the text large and high contrast for people with low vision.
 - **Consequence:** only `ui/static/index.html` changed, plus a bundled font file (`ui/static/fonts/Inter-latin-variable.woff2`, 48 KB, SIL Open Font License) so the screen needs no internet. No contract change: the same `UiState`, `UiAction` and expressions as before.
 
+## D-022: Speech the rules do not understand goes to a router; safety stays rules-only
+- **Date:** 2026-12-05
+- **Status:** proposed (branch `emirhan/voice-intent-v2`, not merged; Emirhan decides after measuring on the Jetson)
+- **Extends:** D-007 (on-device voice), D-018 (scoped cloud model)
+- **Decision:** `hub/intent.py` (regular expressions) stays the first and only judge of help, call, stop, yes, no and "I'm okay". When it says `unknown`, `hub/intent_router.py` may repair the sentence into a plain command (`INTENT_BACKEND=rules|fuzzy|gemma`): `fuzzy` picks the closest example sentence by letter similarity (no model); `gemma` asks a small function-calling model (FunctionGemma 270M, GGUF, llama-cpp-python) which of four functions to call. The router can only produce describe, find, check_in or relax, and its answer is parsed again before the brain sees it. Default `rules`: nothing changes. Also: a sentence that asks nothing (greeting, "you're welcome", "sorry") no longer opens the reply window, and "Help, am I?" (what Whisper tiny made of "How am I?") is a check-in, not a call for help.
+- **Why:** the live run on the Jetson (Whisper tiny.en, phone microphone) turned "How am I?" into "Help, am I?" and started a fall alert, answered room talk with "Sorry, I didn't catch that" for as long as anyone spoke, and mis-heard other commands. The rules are right to be strict about safety, so the repair step sits behind them, not instead of them.
+- **Not decided (needs a person):** a wake-word model in front of Whisper. It would cut the CPU load, but then an unaddressed "Help!" is never transcribed, so it needs its own trained keyword for help (and a trained "Kaira"). A bigger or different speech model (`base.en`, `small.en`, `distil-small.en`, Moonshine, Parakeet): measure with `scripts/bench_stt.py` on the Jetson first.
+- **Consequence:** FunctionGemma is gated on Hugging Face and not in `requirements.txt` (rule 7); the `gemma` backend is tested with a fake model only. `fuzzy` needs no new package.
+
 ---
 
 ## Open questions
