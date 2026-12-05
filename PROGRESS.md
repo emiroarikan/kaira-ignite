@@ -28,7 +28,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-02 | OpenEarable live through the phone relay. Done: specs and rates in `docs/earable-device.md` | earable | Bahadır | done |
 | T-03 | On-device and cloud voice. Done 05 Dec: `voice/` with Piper, ElevenLabs (cached in `models/tts_cache/`), say, mock; `scripts/run_station.sh`. Both heard through the Hama on the Jetson | voice | Emirhan | done |
 | T-04 | Hub skeleton. Done: `python -m hub --mock` and live on the Jetson, every backend plugged in | hub | Emirhan | done |
-| T-05 | Stress heuristic (`hub/brain.py`). Left: tune the thresholds on a real stress rise (squats, stairs); every recording so far is at rest (`docs/earable-signal-processing.md` section 7) | hub | Emirhan | doing |
+| T-05 | Stress heuristic (`hub/brain.py`). Left: tune the thresholds on a real stress rise (squats, stairs); every recording so far is at rest (`docs/earable-signal-processing.md` section 6) | hub | Emirhan | doing |
 | T-06 | OAK-D Lite person detection plus stereo depth. Done 05 Dec on the Jetson (`vision/oak.py`). The link is USB 2 in the Jetson's USB-C port; a C→A adapter into USB-A gives USB 3 | vision | Claude (overnight) | done |
 | T-07 | Camera fall detection (`vision/fall.py`, box shape). Left: thresholds on a real fall on a mat (`python -m vision.oak --debug-fall`) | vision | Claude (overnight) | doing |
 | T-08 | Touchscreen UI (`ui/`). Done | ui | Emirhan | done |
