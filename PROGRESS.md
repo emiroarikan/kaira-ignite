@@ -1,7 +1,7 @@
 # Progress
 
 **Status:** The station runs live on the Jetson: 7" touchscreen in kiosk mode, ElevenLabs voice (Piper as fallback) through the Hama on the screen's jack, the phone's microphone (D-019), OAK-D Lite detection with stereo depth, a room map, and the earphone's heart rate through the phone relay (`scripts/run_station.sh --phone ws://<phone-ip>:8765/ws`). `python -m hub --mock` still runs on a Mac with no hardware or keys. Next: RUNBOOK pass B on the Jetson, prebake the voice (T-29), print the enclosure (T-10).
-**Last updated:** 2026-12-05 20:00
+**Last updated:** 2026-12-05 19:43
 
 ## Demo goal
 
@@ -103,3 +103,5 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
 - **2026-12-05 19:15 (Claude, for Emirhan):** T-36 simpler: after the first tap the phone page starts the microphone by itself every time it is opened (home-screen shortcut), and the station accepts audio only from the phone's IP it already uses for the earphone relay (`--phone` URL, extra IPs in `PHONE_MIC_ALLOW`). 299 pytest. Not tested on a real phone: that Chrome really auto-starts after reload, and the locked-screen case.
 - **2026-12-05 19:27 (Claude, for Emirhan):** T-26/T-28 follow-up: the station screen is restyled from the mockup (D-021): black ground, light Inter, plain text buttons, a dark glass robot with glowing gradient eyes, mood colours per mode, the fall countdown inside the head, a quiet outlined "Hold to call". Only `ui/static/index.html` changed (plus the bundled font). Tested: 299 pytest; hub `--mock --replay` driven over its WebSocket with real-time Chrome screenshots at 1024x600 for waiting, fall, calling, breathing, describe and find, no JS errors. Not seen: the listening and sleepy states, the Find overlay after the restyle, the 7" panel and the Jetson's Chromium.
 - **2026-12-05 19:36 (Emirhan, noted by Claude):** Parked a new idea as T-37 (exercise coach: fill a pose outline on the camera view). Not started; after the demo.
+- **2026-12-05 19:43 (Claude (Sonnet worker), repo check for Emirhan):** Docs pass. PROGRESS: board rows cut to what exists and what is left, log before 12:00 moved to `docs/archive/progress-log.md`, log times set to commit times (19:07 to 19:27, 18:18). DECISIONS: D-003 and D-009 text moved to `docs/archive/decisions-superseded.md` (stubs left), answered open questions marked. README, RUNBOOK, setup-schematic, hardware-scope and the earable notes checked against the code and cut.
+  Removed the dropped mvp and buddy enclosures and their generated files (last commit that had them: fba1d0a). `enclosure_buddy.py` and `enclosure/buddy/screen_face.png` stay because `enclosure_duo.py` imports them. Docs only, 298 pytest pass. Not checked: anything on hardware.
