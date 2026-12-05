@@ -1,0 +1,35 @@
+{
+  "name": "KAIRA alert to family (Telegram)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "kaira-alert",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "3b0c3f1e-0001-4a6e-9a51-6b1a2c3d4e01",
+      "name": "KAIRA webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "kaira-alert"
+    },
+    {
+      "parameters": {
+        "chatId": "PUT_THE_FAMILY_CHAT_ID_HERE",
+        "text": "={{ $json.body.text }}",
+        "additionalFields": {}
+      },
+      "id": "3b0c3f1e-0002-4a6e-9a51-6b1a2c3d4e02",
+      "name": "Message the family",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [260, 0]
+    }
+  ],
+  "connections": {
+    "KAIRA webhook": { "main": [[{ "node": "Message the family", "type": "main", "index": 0 }]] }
+  },
+  "settings": {}
+}

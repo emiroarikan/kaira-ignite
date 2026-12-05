@@ -123,6 +123,21 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** Judges evaluate the Personal Companion track on human warmth, everyday usefulness, and emotional connection—not just raw sensor/edge-AI pipelines. We keep all existing engineering (`earable/`, `hub/`, `OAK-D`, `piper`) and reframe the experience around human moments.
 - **Consequence:** `T-26` tracks implementing the UI + warm-copy/presence updates; `T-10` enclosure styling follows the desk-companion form factor.
 
+## D-015: ElevenLabs voice, cached, with the on-device voice as the safety net
+- **Date:** 2026-12-05
+- **Status:** proposed (both humans agree first)
+- **Amends:** D-007 (we now have an ElevenLabs key)
+- **Decision:** `--voice elevenlabs` speaks through ElevenLabs. Every sentence is cached on disk once said, the fixed sentences are pre-rendered before the demo (`scripts/prebake_voice.py`), and when the API fails or is slow the sentence is spoken by the on-device voice (Piper on the Jetson). Speech input stays on-device (Whisper).
+- **Why:** a warmer voice matters for the Personal Companion judging; the cache and the fallback keep D-007's reasons (venue Wi-Fi, latency, privacy) for everything safety-related.
+- **Consequence:** `ELEVENLABS_API_KEY` in `.env` only. Sentences with live numbers (heart rate, distances) go to the cloud when online, otherwise Piper.
+
+## D-016: Family alerts go through an n8n webhook
+- **Date:** 2026-12-05
+- **Status:** proposed (both humans agree first)
+- **Decision:** a `CallRequest` (fall with no answer, call button, "help" then "yes") is posted as JSON to `N8N_WEBHOOK_URL`; the n8n workflow sends it to the family (Telegram first, `docs/n8n-alert-workflow.json`). Cancelling sends an all-clear. Without the URL the call stays simulated and the screen says so.
+- **Why:** closes T-18 with a real message instead of a fake call, and the channel (Telegram, WhatsApp, SMS) can change in n8n without touching the station.
+- **Consequence:** needs internet at the moment of the alert; three retries, and the screen says honestly when nobody could be reached.
+
 ---
 
 ## Open questions
