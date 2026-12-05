@@ -101,6 +101,28 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Open:** (1) Compute: the Raspberry Pi 5 was never picked up (README), so the device needs a Pi we can get, or a Pico 2 W with a small SPI screen (available from the desk). (2) Arrows conflict with D-004 (zone-level only, no turn-by-turn): RSSI gives near or far, not a direction. Arrows need a heading and a position, for example the earable IMU for the heading plus the camera for where the person is. Showing arrows needs a new entry that supersedes D-004. (3) It would be a new UI client of the hub, so it takes `UiState` over the same WebSocket (D-010).
 - **Consequence:** Not started. Comes after the station demo works (AGENTS.md rule 13).
 
+## D-013: Companion-first UI on the 7" station screen
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Decision:** Pivot the 7" touchscreen UI (`ui/static/index.html`, extending D-010) from a clinical vitals dashboard to an expressive personal companion:
+  1. **Centerpiece companion face:** Replace the giant `hr_bpm` readout and sparkline hero with a warm, animated companion face (blinking eyes, subtle idle breathing, attentive/listening expression, calming expression during `breathing`, concerned look during `fall_alert`).
+  2. **Subtle telemetry:** Move live heart rate (`hr_bpm`) and connection status into a small, unobtrusive corner pill (always visible so judges see real OpenEarable data, without making the screen look like a hospital monitor). Keep the existing `ok`, `stress`, `breathing`, `fall_alert`, `calling`, `guiding` (and optional `describe`) modes and high-contrast accessible typography.
+  3. **Gaze / presence (when OAK-D runs):** Optionally feed normalized horizontal person position from the OAK-D detector so the companion's eyes subtly follow the person in the room.
+  4. **Friendly interactive triggers:** Alongside `"I'm okay"` and `"Call for help"`, provide approachable companion actions (e.g., check-in / relax / `"What's in front of me?"` for T-19) so the user can initiate interaction rather than only reacting to alarms.
+- **Why:** The current `96px` heart-rate readout + sparkline + `"No events yet"` layout reads like an Edge AI patient monitor, which hurts evaluation in the **Personal Companion** track. Putting the companion character on the 7" station screen delivers warmth immediately without waiting for secondary hardware (D-012 stays deferred until after the station demo works).
+- **Consequence:** Reuses the existing `hub` <-> `ui` WebSocket architecture (D-010). Any new `UiState` fields (e.g., gaze `x`, face expression) or `UiAction` values must be added to `docs/INTERFACES.md` and `hub/messages.py` in the same commit (`AGENTS.md` rule 4). `python -m hub --mock` and `pytest` must continue passing.
+
+## D-014: Proactive, warm companion voice and demo framing
+- **Date:** 2026-12-05
+- **Status:** accepted
+- **Decision:** Shift spoken copy, interaction triggers, and hardware presentation from a passive alarm box to a warm, proactive companion:
+  1. **Conversational copy (`hub/brain.py`, `ui/server.py`):** Replace clinical/system strings (`"All good"`, `"I notice your heart is beating fast..."`) with warm, personal companion phrasing and a calm, reassuring tone.
+  2. **Proactive presence moments:** Add non-emergency companion beats—e.g., greeting the person when the OAK-D detects arrival after absence, and user-initiated check-ins or breathing sessions—while keeping fall and stress rules deterministic and fast (`hub/brain.py`).
+  3. **In-ear intimacy (D-009 / T-16):** Prioritize testing speech inside the OpenEarable via `store_sound` / `play_sound` as a signature companion experience (with the station speaker D-006 as default/fallback).
+  4. **Skip unnecessary hardware complexity:** Keep the 2 MP WowRobo USB camera as an unused backup (OAK-D Lite handles vision on-device), skip <1B LLM tool-calling unless everything else is finished (use deterministic rules/templates first), and angle the `T-10` desk enclosure like a friendly smart-display buddy that hides the Jetson board and wiring.
+- **Why:** Judges evaluate the Personal Companion track on human warmth, everyday usefulness, and emotional connection—not just raw sensor/edge-AI pipelines. We keep all existing engineering (`earable/`, `hub/`, `OAK-D`, `piper`) and reframe the experience around human moments.
+- **Consequence:** `T-26` tracks implementing the UI + warm-copy/presence updates; `T-10` enclosure styling follows the desk-companion form factor.
+
 ---
 
 ## Open questions
