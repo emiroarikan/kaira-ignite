@@ -77,3 +77,31 @@ Still open:
 ## 6. Dependencies
 
 `numpy`, `scipy` and `open-wearables` are in `requirements.txt`. `open-wearables` also pulls in `pandas`, `ipython` and `websockets`. All are pure Python or ship aarch64 wheels, but check on the Jetson that `pip install -r requirements.txt` gets wheels and does not compile.
+
+## 7. Stress rule on the real rest recordings (T-05)
+
+`python -m earable.eval_rest` replays every raw recording in `data/` the way `PhoneEarable` sees it (device timestamps, one `compute()` per second of receiver time, no heart rate after 3 s without PPG, a fresh pipeline after a gap of more than 5 s) and feeds the result to `hub.brain.Brain`, once with `BrainConfig()` and once with `BrainConfig.demo()`. All recordings are **at rest**, so every StressEvent is a false alarm. Results of 2026-12-05:
+
+| Recording | Config | Seconds | HR (all / after 20 s) | Quality 0 / <0.3 / 0.3-0.6 / >=0.6 | HR median (IQR) | Baseline | Stress events | Rejected: no HR / quality / motion |
+|---|---|---|---|---|---|---|---|---|
+| eduroam_rest_2min | default | 101 | 90% / 98% | 8 / 2 / 0 / 91 | 65.7 (64.3 to 66.5) | 65.0 | 0 | 10 / 0 / 0 |
+| eduroam_rest_2min | demo | 101 | 90% / 98% | 8 / 2 / 0 / 91 | 65.7 (64.3 to 66.5) | 62.4 | 0 | 10 / 0 / 0 |
+| eduroam_dropout | default | 166 | 32% / 29% | 51 / 62 / 0 / 53 | 67.3 (65.8 to 70.3) | 66.3 | 0 | 113 / 0 / 0 |
+| eduroam_dropout | demo | 166 | 32% / 29% | 51 / 62 / 0 / 53 | 67.3 (65.8 to 70.3) | 67.2 | **1** | 113 / 0 / 0 |
+| earable_hr_60s | default | 48 | 40% / 25% | 26 / 3 / 0 / 19 | 72.5 (71.2 to 75.5) | none | 0 | 29 / 0 / 0 |
+| earable_hr_60s | demo | 48 | 40% / 25% | 26 / 3 / 0 / 19 | 72.5 (71.2 to 75.5) | 75.5 | 0 | 29 / 0 / 0 |
+| earable_stream_test (15 s) | both | 15 | 0% | 8 / 7 / 0 / 0 | none | none | 0 | 15 / 0 / 0 |
+
+Motion level (median / max) over the whole recording: rest 2 min 0.009 / 0.012; dropout run 0.039 / 0.090 (earphone taken out and put back, laptop handled); 60 s run 0.023 / 0.032; 15 s run 0.096 / 0.114 (the first seconds, while the earphone was being settled).
+
+What it means:
+
+- **Coverage.** Clean rest (2 min): a heart rate in 98% of seconds after the 20 s warm-up. The quality has two peaks: about 1.0 for a good pulse and exactly 0.2 where the pipeline refuses (beats irregular or the two estimates disagree). Nothing lands between 0.3 and 0.6, so `min_quality=0.3` splits the two cleanly. The dropout run is low on purpose (earphone out, then 36 s without data).
+- **The rule's input is rejected only because there is no heart rate** (last column). No second was rejected for quality below 0.3 or for motion above 0.5. At rest the motion level is 0.01 to 0.11, 4 to 50 times below `max_motion=0.5`, so that gate has not been tested on real movement.
+- **False alarms.** Default config: 0 in all four recordings. Demo config: 1, in the dropout run: "HR 27% over baseline for 4 s", a pulse of 85 to 87 bpm for 6 s (baseline 67) right after the earphone had been out of the ear and the laptop's Wi-Fi had been cut and restored (quality 0.97, motion 0.03 to 0.04). The recording cannot tell a real pulse rise (the wearer was handling the laptop) from an artifact. The default config would not fire because it needs 10 s above the threshold.
+- **The demo config's 8 s baseline is low.** In the 2 min recording it learned 62.4 bpm while the rest of the recording sat at 64 to 69 (default config, 60 s: 65.0). The highest ratio was 1.10 against a threshold of 1.20. It did not fire, but the margin is thin, so do the baseline step seated and still.
+- **Outliers.** The dropout run has one single second of 46 bpm at quality 0.96, right after a refused stretch. It matches the low-band-edge peak from `docs/earable-device.md` section 6 (a slow wave of about 45 per minute). Too low to cause a stress alert, but it would distort a baseline learned from few samples. The pipeline follow-up (ignore the band edge) is still open.
+- **No `BrainConfig` default was changed.** The data shows no problem with the defaults, and the one demo-config alarm cannot be shown to be an artifact.
+- **Not covered.** There is no recording with real stress or movement, so the 1.2 ratio and the 10 s hold are not validated on the positive side. The 60 s and 15 s recordings are too short for a default-config baseline. Next recordings (T-21): a walk, stairs, and a minute after exercise.
+
+Reproduce: `python -m earable.eval_rest` (about 2 s for all four files). Regression: `tests/test_earable_eval_rest.py` (a calm fixture and a 50 s slice of the 2 min recording must give no StressEvent).
