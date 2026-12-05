@@ -72,9 +72,9 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** The relay is documented and has an official Python client. Direct BLE has no ready client and depends on the Jetson's Bluetooth.
 - **Consequence:** We need one phone, and a network both devices share (phone hotspot is the safe choice). `earable/` has a `phone_ws` backend (real), plus `mock`. Accept once T-02 and T-16 pass.
 
-## D-009: Voice can play in the earphone through the phone relay
+## D-009: Voice can play in the earphone through the phone relay (superseded by D-020)
 - **Date:** 2026-12-04
-- **Status:** proposed
+- **Status:** superseded by D-020
 - **Decision:** Besides the station speaker (D-006), the hub can send synthesized speech to the earable with the WebSocket `store_sound` and `play_sound` calls. The station speaker stays as the fallback.
 - **Why:** Speech in the ear suits visually impaired users better and needs no LE Audio phone. Limits on size and latency are unknown.
 - **Consequence:** Accept after T-16 shows it works. Does not replace D-006 until then.
@@ -161,6 +161,14 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Decision:** `MIC_BACKEND=phone`. The station serves a small page at `https://<station-ip>:8443/`. The phone opens it, taps "Start microphone", and the browser streams 16 kHz mono audio over a WebSocket (`voice/phonemic.py`). From there it is an ordinary `MicSource`, so mute while the station speaks, barge-in and Whisper are unchanged. The SEN0487 and the USB/arecord backends stay as options.
 - **Why:** the earphone's own microphone cannot stream through the phone app (it records to SD only), the SEN0487's wiring is still open (T-01), and the phone is in the demo anyway. A web page needs no app and no new package (aiohttp and numpy are already in).
 - **Consequence:** the page must stay open with the screen on (it asks for a wake lock); a phone in the pocket with a locked screen stops sending. The browser only allows the microphone on HTTPS, so the station makes a self-signed certificate (`openssl`, `models/phone_mic/`) and the phone shows a warning once: Advanced, Proceed. The audio travels over the local network unencrypted by anything but that certificate and goes nowhere else. The phone's echo cancellation and noise suppression are on. Adds the phone-to-station delay (tens of ms) to the reply time.
+
+## D-020: Speech comes out of the station speaker, not the earphone
+- **Date:** 2026-12-05
+- **Status:** accepted (Emirhan)
+- **Supersedes:** D-009 (voice in the earphone)
+- **Decision:** `AUDIO_OUTPUT=speaker` (the default). The station speaks through the Hama speaker. The earphone only senses (heart rate, motion).
+- **Why:** the app plays `play_sound` on the phone's media output, so it reaches the earphone only if the phone sends media audio to it over Bluetooth. Our Android phone does not support LE Audio, which the OpenEarable needs for that.
+- **Consequence:** T-16 is closed without the earphone speech test. `voice/earphone.py` and `AUDIO_OUTPUT=earphone|both` stay in the code, off by default and untested on a real earphone. The phone's microphone (D-019) and the station speaker are now the whole audio path. The earphone button (T-33) is unaffected. The pitch says the station speaks, not the ear.
 
 ---
 
