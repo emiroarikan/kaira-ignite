@@ -36,7 +36,7 @@ Screen 190 x 115 x 15, Jetson 90 x 100 x 35, OAK-D Lite 90 x 26 x 17 mm.
 1. **Screen:** plug its HDMI and USB cables in first, then slide it in from the back, face against the window, with its bottom edge on the two ribs.
 2. **Jetson:** stand it on the floor in the back right corner, between the short rails, ports facing left. Nothing is screwed to it.
 3. **Camera:** plug a **90° USB-C cable** into the OAK-D Lite, with the cable pointing backward. From inside the box, slide the camera forward into the slot above the screen until it touches the lip; the face overlaps its front by 1.5 mm all round. The angled plug sits in a 60 x 14 mm pocket on the port's edge, and the cable runs back into the box. The slot is open at the back, and the box leans back, so put a bit of Blu-Tack or a foam strip on the slot's floor to stop the camera sliding back. The pocket spans the middle 60 mm, so it fits wherever the port sits along the edge.
-4. **Cover:** put 4 M3 heat inserts in the bosses, then fit the cover with 4 M3 x 8 screws. Its posts hold the screen. The 19 V cable goes out through the notch at the bottom left.
+4. **Cover:** fit it into the back opening and drive 4 **M3 x 12** screws through it into the shell's bosses. The bosses have 2.6 mm holes, so the screws cut their own thread in the plastic: no heat inserts, no soldering iron. Turn each one in slowly until it is snug, and don't over-tighten (PLA threads strip). Its posts hold the screen. The 19 V cable goes out through the notch at the bottom left.
 
 Speakers are not in the enclosure: the Hama E80 stand next to it. Their 3.5 mm plug goes into the screen's headphone jack (the screen plays the HDMI audio; an angled plug keeps it inside the 22 mm gap) and their USB power plug into a Jetson USB port. Both cables come in through the cover's notch.
 
@@ -56,7 +56,7 @@ All sizes are variables at the top of `enclosure_duo.py`. `DEPTH` is computed so
 | `WINDOW_W, WINDOW_H`, `WINDOW_DX, WINDOW_DZ` | 159, 94, 0, 0 (from the measured borders: 15 mm sides, 10 mm top and bottom) | face opening, 0.5 mm inside the picture area |
 | `JET_X, JET_Y, JET_H` | 90, 100, 35 (measured) | Jetson; `JET_Y` is the port edge |
 | `OAK_W, OAK_H, OAK_D` | 90, 26, 17 (measured, depth includes the fins) | OAK-D Lite |
-| `OAK_PORT` | "bottom" (**check**) | the edge with the USB-C port, lenses facing the room; "top" puts the pocket above the camera |
+| `OAK_PORT` | "bottom" (checked) | the edge with the USB-C port, lenses facing the room; "top" puts the pocket above the camera |
 | `POCKET_W, POCKET_H` | 60, 14 | room for the angled plug's head |
 | `ANGLED_ADAPTERS` | True | 22 / 22 mm beside the screen; False gives 70 / 3 for straight plugs |
 | `CABLE_GAP` | 6 | between the screen's back and the Jetson |
@@ -68,6 +68,6 @@ Measure with a ruler. (`hardware/depth_scan.py` can measure parts with the OAK-D
 ## Not modelled yet
 
 - How far the angled adapters stick out from the screen's side, once bought. If it is more than about 20 mm, raise the gaps.
-- Which edge of the camera has the USB-C port (`OAK_PORT`), and the angled cable's head size once bought.
+- The angled USB-C cable's head size, once bought (the pocket is 60 x 14 mm).
 - The camera looks 10° up, because the face leans back. If fall detection needs to see more of the floor, the slot can be tilted down inside the face.
 - Rubber feet: stick 4 on the floor.
