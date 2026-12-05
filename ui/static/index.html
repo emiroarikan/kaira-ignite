@@ -837,7 +837,7 @@ function blinkOnce() {
 
 // Micro-glances: a tiny quick flick of the eyes now and then, also while someone is watched.
 (function glance() {
-  if (!sleepy && mode !== "calm") {
+  if (!sleepy && mode !== "breathing") {
     gz.jx = (Math.random() - .5) * .5; gz.jy = (Math.random() - .5) * .3; applyLook();
     setTimeout(() => { gz.jx = 0; gz.jy = 0; applyLook(); }, 350 + Math.random() * 450);
   }
