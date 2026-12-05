@@ -138,6 +138,14 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** closes T-18 with a real message instead of a fake call, and the channel (Telegram, WhatsApp, SMS) can change in n8n without touching the station.
 - **Consequence:** needs internet at the moment of the alert; three retries, and the screen says honestly when nobody could be reached.
 
+## D-017: The companion is a small cute robot, drawn in HTML/CSS (no React or WebGL on the station)
+- **Date:** 2026-12-05
+- **Status:** proposed (Emirhan owns `ui/`, please confirm)
+- **Extends:** D-013 (companion face), D-010 (UI is one local web page)
+- **Decision:** The face becomes a small robot instead of a human cartoon: warm shell, dark glass visor, two glowing capsule eyes, ear pods with antennas. No pupils, brows or tongue. Feelings show through lids that change the eye shape, the antennas and whole-body motion: happy domes, closed arcs when calm, a worried slant, heart eyes on touch. The look comes from a requested React Three Fiber "robot-hero" component, but it is ported to the existing page, not installed.
+- **Why:** Research on older users is mixed. In still-image studies they lean towards human faces, but the uncanny valley gets deeper with motion, and ElliQ (built for older adults) avoids a face on purpose so it feels neither childish nor creepy. Screen-eye robots (Vector, EMO) stay readable and cute with eye shape alone. The React component would need Node, React, three.js, Tailwind and shadcn on the Jetson. It loads its `Environment preset="studio"` HDR from a CDN at runtime, which fails offline at the venue. It renders WebGL shadows next to the OAK-D and Piper (T-17), and it is a shop landing page (nav, "Buy Now", mouse following) rather than a touch kiosk.
+- **Consequence:** Still only transform and opacity animate. `prefers-reduced-motion` stops the antenna wobble and the tip glow too. The `love` expression is local to the page and is not part of `UiState`. If we later want a web landing page for the pitch, it goes in a separate Next.js + shadcn app outside the station, where the component can be used as is.
+
 ---
 
 ## Open questions
