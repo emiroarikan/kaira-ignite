@@ -254,9 +254,21 @@
     #face.sleepy .z:nth-of-type(2) { transform:translate(1em,-1.6em); } #face.sleepy .z:nth-of-type(3) { transform:translate(2em,-3.2em); }
     .chip { animation:none; } #right, #overlay.open { animation:none; }
   }
+  /* speech in: an ear badge while someone speaks, and what was understood in a small bubble */
+  #ear { position:fixed; left:50%; top:12px; transform:translateX(-50%) scale(.8); opacity:0; display:flex; align-items:center;
+         gap:8px; padding:5px 14px; border-radius:999px; background:rgba(0,0,0,.35); font-size:20px; transition:opacity .25s, transform .25s; }
+  #ear.on { opacity:1; transform:translateX(-50%) scale(1); }
+  #ear svg { width:22px; height:22px; fill:none; stroke:var(--accent); stroke-width:2.2; stroke-linecap:round; }
+  #heard { position:fixed; left:24px; bottom:122px; max-width:46%; padding:8px 16px; border-radius:18px 18px 18px 4px;
+           background:rgba(255,255,255,.92); color:#102; font-size:24px; font-weight:600; opacity:0; transform:translateY(8px);
+           transition:opacity .3s, transform .3s; pointer-events:none; }
+  #heard.show { opacity:1; transform:none; }
+  #heard small { display:block; font-size:15px; font-weight:700; opacity:.6; }
 </style>
 </head>
 <body data-mode="ok">
+<div id="ear" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 9a5 5 0 0 1 10 0c0 3-3 4-3 7a3 3 0 0 1-6 0"/><path d="M10 9a2 2 0 0 1 4 0"/></svg>Listening…</div>
+<div id="heard" role="status" aria-live="polite"></div>
 <header>
   <span><span id="hello">Hello</span><span id="clock"></span></span>
   <span id="pill" class="off nohr" aria-label="Heart rate">
@@ -685,6 +697,8 @@ function connect() {
   ws.onmessage = e => {
     const s = JSON.parse(e.data);
     if (s.type === "speak") { speak(String(s.text || ""), s.urgent); return; }
+    if (s.type === "listening") { $("ear").classList.toggle("on", !!s.on); if (s.on) setExpression("listening"); return; }
+    if (s.type === "heard") { showHeard(String(s.text || "")); return; }
     if (s.type !== "state") return;
     window.debugOn = s.debug;
     render(s);
@@ -771,6 +785,18 @@ tickClock(); setInterval(tickClock, 1000);
 // Stale data is worse than no data: show "--" if nothing arrived for 5 s.
 setInterval(() => { if (last && Date.now() - last > 5000) { setHr(null); setConn(false); } }, 1000);
 
+// What the microphone understood, for a few seconds (people need to see they were heard correctly)
+let heardTimer = null;
+function showHeard(text) {
+  const h = $("heard"); h.innerHTML = "<small>You said</small>"; h.appendChild(document.createTextNode(text));
+  h.classList.add("show"); clearTimeout(heardTimer); heardTimer = setTimeout(() => h.classList.remove("show"), 5000);
+}
+// Key t: type a sentence as if it was spoken (demo backup when the hall is too loud for the microphone)
+addEventListener("keydown", e => {
+  if (e.key !== "t" || !window.debugOn) return;
+  const text = prompt("Say to the station (as if spoken):", "Kaira, where is my phone?");
+  if (text) send({ type: "say", text });
+});
 // Mock runs only: keys 1-8 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu, presence), 9 move_object, 0 reminder.
 // Standalone `python -m ui --mock` only switches the mode (1-6); under the hub the keys inject events.
 addEventListener("keydown", e => {

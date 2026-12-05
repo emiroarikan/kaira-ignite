@@ -19,7 +19,7 @@ from ui.server import UiServer
 from .brain import Brain, BrainConfig
 from .bus import Bus
 from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SpeakRequest, StressEvent, UiAction,
-                       UiState)
+                       UiState, UserUtterance)
 from .reminders import ReminderSchedule
 from .mock import MockEarable, MockInjector, MockPresence, MockScene, ReplayEarable
 
@@ -60,11 +60,10 @@ async def _mock_voice(q: asyncio.Queue, ui: UiServer) -> None:
         await ui.push_speech(s.text, s.priority == "urgent")
 
 
-async def _voice(q: asyncio.Queue, ui: UiServer, backend: str) -> None:
-    """Speaks every SpeakRequest through the chosen TTS backend and the speaker (voice/speaker.py)."""
+def _make_speaker(ui: UiServer, backend: str):
+    """The real voice (voice/speaker.py), or None for the log-only mock voice."""
     if backend == "mock":
-        await _mock_voice(q, ui)
-        return
+        return None
     from voice import get_tts
     from voice.player import get_player
     from voice.speaker import Speaker
@@ -73,13 +72,39 @@ async def _voice(q: asyncio.Queue, ui: UiServer, backend: str) -> None:
         tts = get_tts(backend)
     except Exception as e:  # noqa: BLE001 - a missing voice must not stop the station
         log.error("voice %r not available (%s); speech goes to the log only. Check: python -m hub.doctor", backend, e)
-        await _mock_voice(q, ui)
-        return
+        return None
     player = get_player()
     log.info("voice: %s through %s", backend, player.kind)
-    speaker = Speaker(tts, player, on_start=ui.push_speech)
+    return Speaker(tts, player, on_start=ui.push_speech)
+
+
+async def _voice(q: asyncio.Queue, ui: UiServer, speaker) -> None:
+    """Speaks every SpeakRequest (or only logs it when there is no real voice)."""
+    if speaker is None:
+        await _mock_voice(q, ui)
+        return
     asyncio.create_task(speaker.warm_up(WARM_UP))
     await speaker.run(q)
+
+
+def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str):
+    """The always-on microphone (voice/listen.py): speech -> text -> UserUtterance. None if it cannot start."""
+    try:
+        from voice.listen import Listener, get_mic
+        from voice.stt import get_stt
+
+        stt, mic = get_stt(backend), get_mic()
+    except Exception as e:  # noqa: BLE001 - no microphone must not stop the station
+        log.error("listening not available (%s). Check: python -m hub.doctor", e)
+        return None
+
+    async def on_text(text: str) -> None:
+        bus.publish(UserUtterance(ts=time.time(), text=text))
+        await ui.push_heard(text)
+
+    log.info("listening: %s speech to text, microphone %s", backend, getattr(mic, "kind", type(mic).__name__))
+    return Listener(stt, on_text, on_speech=ui.push_listening,
+                    is_muted=speaker.muted if speaker is not None else (lambda: False), source=mic)
 
 
 async def _mock_notifier(q: asyncio.Queue) -> None:
@@ -106,7 +131,7 @@ async def _supervise(name: str, factory) -> None:
 
 
 async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool = False,
-              phone_url: str | None = None, oak: bool = False, voice: str = "mock") -> None:
+              phone_url: str | None = None, oak: bool = False, voice: str = "mock", listen: str | None = None) -> None:
     reminders = ReminderSchedule.from_file()
     bus, brain = Bus(), Brain(cfg, reminders)
     if phone_url:
@@ -124,6 +149,10 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     async def on_action(a: dict) -> None:
         bus.publish(UiAction(ts=a["ts"], action=a["action"], target=a.get("target")))
 
+    async def on_say(text: str) -> None:  # typed on the keyboard (key t): handled exactly like speech
+        bus.publish(UserUtterance(ts=time.time(), text=text))
+        await ui.push_heard(text)
+
     presence = MockPresence(bus) if mock else None  # key 8: a fake person; with --oak the real camera runs next to it
     scene = MockScene(bus, presence) if mock and not oak else None  # with --oak the camera publishes the snapshots
     sources = [("earable", earable.run)] if earable else []
@@ -139,18 +168,23 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         sources.append(("camera", detector.run))
         camera = lambda: detector.latest_jpeg  # noqa: E731
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
-    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene, reminders), camera=camera)
+    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene, reminders), camera=camera,
+                  on_say=on_say)
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, "
              "8 person walks in or out, 9 move the cup and the phone, 0 next reminder)", host, port)
 
-    q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot)
+    q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance)
+    speaker = _make_speaker(ui, voice)
+    listener = _make_listener(bus, ui, speaker, listen) if listen else None
     q_screen, q_voice, q_note = bus.subscribe(UiState), bus.subscribe(SpeakRequest), bus.subscribe(CallRequest, StressEvent)
     loops = [("brain", lambda: _brain_loop(q_brain, bus, brain)), ("ticker", lambda: _ticker(bus, brain)),
-             ("screen", lambda: _ui_adapter(q_screen, ui)), ("voice", lambda: _voice(q_voice, ui, voice)),
+             ("screen", lambda: _ui_adapter(q_screen, ui)), ("voice", lambda: _voice(q_voice, ui, speaker)),
              ("notifier", lambda: _mock_notifier(q_note)), *sources]
+    if listener is not None:
+        loops.append(("microphone", listener.run))
     tasks = [asyncio.create_task(_supervise(name, f)) for name, f in loops]
     try:
         await asyncio.gather(*tasks)

@@ -36,8 +36,10 @@ p{margin:8px 12px}img{flex:1;min-height:0;width:100%;object-fit:contain}</style>
 
 class UiServer:
     def __init__(self, on_action: Optional[ActionHandler] = None, debug: bool = False,
-                 on_debug: Optional[DebugHandler] = None, camera: Optional[CameraSource] = None) -> None:
+                 on_debug: Optional[DebugHandler] = None, camera: Optional[CameraSource] = None,
+                 on_say: Optional[DebugHandler] = None) -> None:
         self.on_action = on_action
+        self.on_say = on_say  # typed text treated as if it was spoken (demo backup for a loud hall)
         self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
         self.camera = camera      # /camera shows it (debug view of the person detector)
         self.debug = debug  # debug keys 1-0 (mock runs only, see index.html)
@@ -103,6 +105,14 @@ class UiServer:
         """Tell the screen what is being spoken: the mouth talks and the sentence shows as a caption."""
         await self._send(json.dumps({"type": "speak", "text": text, "urgent": urgent}))
 
+    async def push_heard(self, text: str) -> None:
+        """What the microphone understood: the screen shows it in a small bubble ("You: where is my phone")."""
+        await self._send(json.dumps({"type": "heard", "text": text}))
+
+    async def push_listening(self, on: bool) -> None:
+        """Someone is speaking right now: the face shows it is listening."""
+        await self._send(json.dumps({"type": "listening", "on": on}))
+
     def _payload(self) -> str:
         return json.dumps({
             "type": "state", "debug": self.debug, **self.state,
@@ -144,6 +154,9 @@ class UiServer:
             log.info("ui action: %s", action["action"])
             if self.on_action:
                 await self.on_action(action)
+        elif (data.get("type") == "say" and self.debug and self.on_say and isinstance(data.get("text"), str)
+              and data["text"].strip()):
+            await self.on_say(data["text"].strip()[:200])
         elif data.get("type") == "debug" and self.debug and self.on_debug and isinstance(data.get("mode"), str):
             await self.on_debug(data["mode"])
         elif data.get("type") == "debug" and self.debug and data.get("mode") in MODES:

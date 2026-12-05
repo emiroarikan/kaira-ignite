@@ -40,6 +40,8 @@ def main() -> None:
     p.add_argument("--oak", action="store_true", help="real OAK-D camera: eyes follow you, describe, find")
     p.add_argument("--voice", choices=("mock", "piper", "espeak", "say"), default=None,
                    help="speech: piper (Jetson default), espeak (fallback), say (Mac), mock (log only). Env TTS_BACKEND")
+    p.add_argument("--listen", nargs="?", const="whisper", default=None, choices=("whisper", "mock"),
+                   help="always-on station microphone with speech to text (env STT_BACKEND); say 'Kaira, ...'")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to show the screen on another device")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--slow", action="store_true", help="real timings (60 s baseline) instead of the short demo ones")
@@ -52,10 +54,12 @@ def main() -> None:
     if a.replay and not a.mock:
         p.error("--replay needs --mock (it replays a recording instead of a real earable)")
     a.voice = a.voice or os.environ.get("TTS_BACKEND", "mock").lower()
+    env_stt = os.environ.get("STT_BACKEND", "").lower()
+    a.listen = a.listen or (env_stt if env_stt in ("whisper",) else None)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
     try:
         asyncio.run(run(a.mock, a.host, a.port, BrainConfig() if a.slow else BrainConfig.demo(), a.replay, a.phone,
-                        a.oak, a.voice))
+                        a.oak, a.voice, a.listen))
     except KeyboardInterrupt:
         pass
 

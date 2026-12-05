@@ -32,6 +32,8 @@ class Speaker:
         self.tts, self.player, self.on_start = tts, player, on_start
         self.stale_s, self.clock = stale_s, clock
         self._cache: OrderedDict[str, bytes] = OrderedDict()
+        self._playing = False
+        self._quiet_until = 0.0
         self._cache_size = cache_size
 
     async def synth(self, text: str) -> bytes:
@@ -62,7 +64,16 @@ class Speaker:
             return
         if self.on_start:
             await self.on_start(req.text, urgent)
-        await self.player.play(wav)
+        self._playing = True
+        try:
+            await self.player.play(wav)
+        finally:
+            self._playing = False
+            self._quiet_until = time.time() + 0.6  # the room echo dies down
+
+    def muted(self) -> bool:
+        """True while the station speaks (and just after): the microphone must not hear the station itself."""
+        return self._playing or time.time() < self._quiet_until
 
     async def run(self, q: "asyncio.Queue[SpeakRequest]") -> None:
         pending: deque[SpeakRequest] = deque()
