@@ -19,6 +19,7 @@ from earable.messages import EarableFeatures
 from earable.phone_ws import PhoneEarable
 from ui.server import UiServer
 
+from . import intent
 from .brain import Brain, BrainConfig
 from .bus import Bus
 from .messages import (CallRequest, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SpeakRequest,
@@ -67,11 +68,11 @@ async def _mock_voice(q: asyncio.Queue, ui: UiServer) -> None:
     """No sound: writes what would be spoken to the log and tells the screen (mouth and caption)."""
     while True:
         s: SpeakRequest = await q.get()
-        log.info("SPEAK%s: %s", " (urgent)" if s.priority == "urgent" else "", s.text)
-        await ui.push_speech(s.text, s.priority == "urgent")
+        log.info("SPEAK%s: %s", " (urgent)" if s.priority == "urgent" else "", s.text or "(stop)")
+        await ui.push_speech(s.text, s.priority == "urgent")  # empty text ("stop"): the mouth stops
 
 
-def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "speaker"):
+def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "speaker", brain: Optional[Brain] = None):
     """The real voice (voice/speaker.py), or None for the log-only mock voice.
 
     audio_out: speaker (station), earphone (through the phone relay, station speaker as fallback) or both."""
@@ -103,7 +104,8 @@ def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "sp
         else:
             log.warning("speech in the earphone needs the real earphone (--phone); using the station speaker")
     log.info("voice: %s (%s) through %s", backend, type(tts).__name__, player.kind)
-    return Speaker(tts, player, on_start=ui.push_speech)
+    on_end = (lambda _text: brain.speech_finished(time.time())) if brain is not None else None
+    return Speaker(tts, player, on_start=ui.push_speech, on_end=on_end)
 
 
 async def _voice(q: asyncio.Queue, ui: UiServer, speaker) -> None:
@@ -133,8 +135,10 @@ def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optiona
         await ui.push_heard(text)
 
     log.info("listening: %s speech to text, microphone %s", backend, getattr(mic, "kind", type(mic).__name__))
+    # While the station speaks only "stop" gets through (its own voice in the microphone must trigger nothing).
     return Listener(stt, on_text, on_speech=ui.push_listening,
-                    is_muted=speaker.muted if speaker is not None else (lambda: False), source=mic)
+                    is_muted=speaker.muted if speaker is not None else (lambda: False), source=mic,
+                    barge_in=lambda text: intent.parse(text).kind == "stop")
 
 
 async def _remember(brain: Brain, path, every_s: float = 10.0) -> None:
@@ -212,7 +216,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
 
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance,
                             HeadOrientation)
-    speaker = _make_speaker(ui, voice, earable, audio_out)
+    speaker = _make_speaker(ui, voice, earable, audio_out, brain)
     listener = _make_listener(bus, ui, speaker, listen, brain) if listen else None
     q_screen, q_voice = bus.subscribe(UiState), bus.subscribe(SpeakRequest)
     q_note = bus.subscribe(CallRequest, StressEvent, UiState)

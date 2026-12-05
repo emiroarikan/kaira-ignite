@@ -823,6 +823,10 @@ function talk(ms) {
   })();
 }
 function speak(text, urgent) {
+  if (!text.trim()) {   // "stop": the hub cut the speech off, so the mouth and the caption stop too
+    talkEnd = 0; clearTimeout(capTimer); $("caption").classList.remove("show"); $("msgbox").classList.remove("captioning");
+    return;
+  }
   touchActivity();
   talk(Math.max(1200, Math.min(12000, text.length * 65)));
   const same = text.trim() === $("message").textContent.trim();

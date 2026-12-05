@@ -128,7 +128,9 @@ class CallRequest:
 
 # voice (speech to text) -> hub. The station microphone listens all the time (voice/listen.py, `--listen`);
 # hub/intent.py turns the text into an intent. The brain acts only on the wake word ("Kaira, ..."), a reply
-# within `listen_window_s` after the station spoke, or an emergency ("help", "I fell"), which starts the fall flow.
+# within `listen_window_s` after the station finished speaking, or an emergency ("help", "I fell"), which starts the
+# fall flow. While the station speaks the microphone passes only "stop" ("stop", "be quiet", "that's enough"), which
+# cuts the speech off at once (barge-in); during a fall alert or a call "stop" means "I'm okay".
 # The earphone's own microphone cannot stream through the phone app (record-only), so it is not used.
 @dataclass
 class UserUtterance:
@@ -142,6 +144,7 @@ class SpeakRequest:
     text: str
     priority: Literal["normal", "urgent"] = "normal"
     interrupt: bool = False   # stop whatever is playing
+# text "" with interrupt=True only stops ("stop" from the person): nothing is spoken, the screen gets speak "".
 
 # hub -> ui
 @dataclass
@@ -203,7 +206,8 @@ Every module that produces messages must have a mock that emits realistic fake d
 
 hub -> page:
 - `{"type": "state", ...UiState fields, "debug": bool}`: the current screen; sent on every change and to new clients.
-- `{"type": "speak", "text": str, "urgent": bool}`: a sentence starts playing (mouth moves, caption).
+- `{"type": "speak", "text": str, "urgent": bool}`: a sentence starts playing (mouth moves, caption). Empty
+  text: the speech was cut off ("stop"), so the mouth and the caption stop.
 - `{"type": "heard", "text": str}`: what the microphone understood (shown as "You said ...").
 - `{"type": "listening", "on": bool}`: someone is speaking right now (ear badge, listening face).
 

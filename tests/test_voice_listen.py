@@ -123,6 +123,51 @@ async def test_listener_mute_tail_then_hears_again():
     assert texts == ["where is my phone"]  # only the second burst
 
 
+class Pieces:
+    """Says `text` for every piece and remembers how long each piece was."""
+
+    def __init__(self, text):
+        self.text, self.lengths = text, []
+
+    def transcribe(self, pcm):
+        self.lengths.append(len(pcm) / RATE)
+        return self.text
+
+
+def speaking_until(t_end):
+    """is_muted/clock pair: the station speaks for the first `t_end` seconds of the audio."""
+    n = {"i": 0}
+
+    def clock():
+        return n["i"] * BLOCK / RATE
+
+    def muted():
+        n["i"] += 1
+        return clock() < t_end
+
+    return muted, clock
+
+
+async def test_barge_in_passes_only_stop_while_the_station_speaks():
+    audio = np.concatenate([noise(1), speechy(5.0), noise(1.5)])  # the station's voice in the microphone
+    for said, heard in (("stop", ["stop"]), ("Shall I call for help?", [])):
+        muted, clock = speaking_until(6.0)
+        stt = Pieces(said)
+        texts, flags, _ = await listen(audio, stt=stt, muted=muted, clock=clock,
+                                       barge_in=lambda t: t == "stop")
+        assert set(texts) <= set(heard) and (texts != []) == (heard != []), said
+        assert flags == []                                # no ear badge for the station's own voice
+        assert stt.lengths and max(stt.lengths) <= 2.5    # short pieces: a "stop" does not wait for silence
+
+
+async def test_without_barge_in_nothing_is_heard_while_speaking():
+    muted, clock = speaking_until(6.0)
+    stt = Pieces("stop")
+    texts, _, _ = await listen(np.concatenate([noise(1), speechy(5.0), noise(1.5)]), stt=stt, muted=muted,
+                               clock=clock)
+    assert texts == [] and stt.lengths == []
+
+
 async def test_slow_stt_does_not_block_and_drops_old_segments():
     class Slow:
         def transcribe(self, pcm):

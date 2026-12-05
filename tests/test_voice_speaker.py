@@ -86,3 +86,34 @@ async def test_broken_voice_still_shows_the_caption_and_keeps_going():
 async def test_repeated_sentences_come_from_the_cache():
     started, tts = await run_speaker([req("hello"), req("hello"), req("hello")])
     assert len(started) == 3 and tts.calls == ["hello"]
+
+
+async def test_stop_request_cuts_off_and_only_tells_the_screen():
+    started, ended = [], []
+
+    async def on_start(text, urgent):
+        started.append((text, urgent))
+
+    tts = FakeTTS()
+    sp = Speaker(tts, Player("none"), on_start=on_start, on_end=ended.append)
+    q: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(sp.run(q))
+    q.put_nowait(req("a long answer"))
+    q.put_nowait(req("and more"))
+    await asyncio.sleep(0.2)
+    q.put_nowait(SpeakRequest(ts=time.time(), text="", priority="urgent", interrupt=True))
+    await asyncio.sleep(0.3)
+    task.cancel()
+    assert started == [("a long answer", False), ("", True)]   # "and more" was dropped, nothing new spoken
+    assert "" not in tts.calls and ended == []                    # cut off: no "finished" for the brain
+
+
+async def test_on_end_after_a_sentence_played_to_the_end():
+    ended = []
+    sp = Speaker(FakeTTS(), Player("none"), on_end=ended.append)
+    q: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(sp.run(q))
+    q.put_nowait(req("short one"))
+    await asyncio.sleep(0.3)
+    task.cancel()
+    assert ended == ["short one"]
