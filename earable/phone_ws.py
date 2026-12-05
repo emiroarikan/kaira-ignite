@@ -64,11 +64,13 @@ class PhoneEarable:
         stall_s: float = 5.0,
         stale_s: float = 3.0,
         retry_s: float = 2.0,
+        close_s: float = 2.0,
         client_factory: Callable[[str], Any] = _default_client,
         publish_fall: Optional[Callable[[FallEvent], None]] = None,
     ) -> None:
         self.url, self.publish = url, publish
         self.period_s, self.stall_s, self.stale_s, self.retry_s = period_s, stall_s, stale_s, retry_s
+        self.close_s = close_s  # longest wait for the socket to close before reconnecting
         self.client_factory = client_factory
         self.publish_fall = publish_fall  # FallEvent(source="imu") goes here (T-15); None: IMU falls are not reported
         self.fall = FallWatcher()
@@ -138,40 +140,52 @@ class PhoneEarable:
             self.publish_fall(FallEvent(ts=now, confidence=det.confidence, source="imu"))
 
     async def _session(self) -> None:
-        async with self.client_factory(self.url) as client:
-            devices = await client.list_connected()
-            if not devices:
-                log.warning("phone relay is up but no earable is connected in the app")
-                return
-            dev = devices[0]
-            wearable = client.wearable(dev.device_id)
-            for name, key in DEMO_CONFIG.items():
-                await wearable.actions.set_sensor_configuration(name, key)
-            chosen = pick_sensors(await client.list_sensors(dev.device_id))
-            if not any(sid.startswith("photoplethysmography") for sid in chosen):
-                log.warning("%s has no PPG sensor in the relay's list", dev.name)
-                return
-            subs = [(await wearable.streams.sensor_values(sensor_id=sid), chans) for sid, chans in chosen.values()]
-            self.proc = EarableProcessor()  # fresh pipeline per session
-            self.fall = FallWatcher()  # the device clock and the data before the gap are of no use
-            self._session_ppg = time.monotonic()  # watchdog clock: last PPG sample of this session
-            self._ppg_this_session = 0
-            self.connected = True
-            log.info("streaming from %s (%s)", dev.name, ", ".join(chosen))
-            tasks = [asyncio.create_task(self._pump(sub, chans)) for sub, chans in subs]
-            tasks.append(asyncio.create_task(self._watchdog()))
-            try:
-                done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
-                for t in done:
-                    if t.exception():
-                        raise t.exception()
-                log.warning("phone relay stream ended, reconnecting")
-            finally:
-                for t in tasks:
-                    t.cancel()
-                for sub, _ in subs:
-                    with contextlib.suppress(Exception):
-                        await asyncio.wait_for(sub.close(), 1.0)
+        # Not `async with`: closing a socket whose network is gone can block for tens of seconds (data/
+        # eduroam_dropout: the reader still said "connected" 25 s after the last sample), and the reconnect
+        # must not wait for that.
+        cm = self.client_factory(self.url)
+        client = await cm.__aenter__()
+        try:
+            await self._stream(client)
+        finally:
+            self.connected = False
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(cm.__aexit__(None, None, None), self.close_s)
+
+    async def _stream(self, client: Any) -> None:
+        devices = await client.list_connected()
+        if not devices:
+            log.warning("phone relay is up but no earable is connected in the app")
+            return
+        dev = devices[0]
+        wearable = client.wearable(dev.device_id)
+        for name, key in DEMO_CONFIG.items():
+            await wearable.actions.set_sensor_configuration(name, key)
+        chosen = pick_sensors(await client.list_sensors(dev.device_id))
+        if not any(sid.startswith("photoplethysmography") for sid in chosen):
+            log.warning("%s has no PPG sensor in the relay's list", dev.name)
+            return
+        subs = [(await wearable.streams.sensor_values(sensor_id=sid), chans) for sid, chans in chosen.values()]
+        self.proc = EarableProcessor()  # fresh pipeline per session
+        self.fall = FallWatcher()  # the device clock and the data before the gap are of no use
+        self._session_ppg = time.monotonic()  # watchdog clock: last PPG sample of this session
+        self._ppg_this_session = 0
+        self.connected = True
+        log.info("streaming from %s (%s)", dev.name, ", ".join(chosen))
+        tasks = [asyncio.create_task(self._pump(sub, chans)) for sub, chans in subs]
+        tasks.append(asyncio.create_task(self._watchdog()))
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for t in done:
+                if t.exception():
+                    raise t.exception()
+            log.warning("phone relay stream ended, reconnecting")
+        finally:
+            for t in tasks:
+                t.cancel()
+            for sub, _ in subs:
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(sub.close(), 1.0)
 
     async def _pump(self, sub: Any, chans: list[str]) -> None:
         is_ppg = chans[0].startswith("ppg.")
