@@ -197,3 +197,18 @@ async def test_button_presses_reach_the_hub_and_heart_rate_keeps_going():
     assert len(presses) == 2                       # the state read and the bounce are not presses
     assert relay.sessions == 1                     # the button stream ending did not end the session
     assert any(f.hr_bpm for f in feats)
+
+
+async def test_a_failing_publish_does_not_stop_the_publisher():
+    calls = []
+
+    def publish(f):
+        calls.append(f)
+        if len(calls) == 1:
+            raise RuntimeError("bus hiccup")
+
+    src = PhoneEarable("ws://fake", publish, period_s=0.01)
+    task = asyncio.create_task(src._publisher())
+    await asyncio.sleep(0.2)
+    task.cancel()
+    assert len(calls) > 3

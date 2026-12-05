@@ -149,24 +149,30 @@ class PhoneEarable:
         while True:
             await asyncio.sleep(self.period_s)
             n += 1
-            now = time.time()
-            fresh = self._last_ppg is not None and time.monotonic() - self._last_ppg < self.stale_s
-            if fresh:
-                # No `now` here: the chunks carry the earphone's own clock, which is not synchronized with
-                # this computer. Staleness is checked above on the receiver clock instead.
-                f = self.proc.compute()
-                f.ts = now  # the pipeline works in device time; the hub wants receiver time
-            else:
-                f = EarableFeatures(ts=now)  # no data: no heart rate, quality 0
-            self.publish(f)
-            self.worn.add(time.monotonic(), f.hr_bpm is not None or f.quality >= self.proc.min_quality)
-            self._check_fall(now)
-            if n % max(1, round(self.log_every_s / self.period_s)) == 0:  # enough to see why HR is missing
-                log.info("hr=%s quality=%.2f motion=%s ppg_rate=%.0f/s%s",
-                         f"{f.hr_bpm:.0f}" if f.hr_bpm else "-", f.quality,
-                         f"{f.motion_level:.2f}" if f.motion_level is not None else "-",
-                         self._ppg_count / self.log_every_s, "" if fresh else " (no PPG data)")
-                self._ppg_count = 0
+            try:
+                self._tick(n)
+            except Exception:  # one bad tick must not end the task: nobody awaits it and the heart rate would stop for good
+                log.exception("earable tick failed")
+
+    def _tick(self, n: int) -> None:
+        now = time.time()
+        fresh = self._last_ppg is not None and time.monotonic() - self._last_ppg < self.stale_s
+        if fresh:
+            # No `now` here: the chunks carry the earphone's own clock, which is not synchronized with
+            # this computer. Staleness is checked above on the receiver clock instead.
+            f = self.proc.compute()
+            f.ts = now  # the pipeline works in device time; the hub wants receiver time
+        else:
+            f = EarableFeatures(ts=now)  # no data: no heart rate, quality 0
+        self.publish(f)
+        self.worn.add(time.monotonic(), f.hr_bpm is not None or f.quality >= self.proc.min_quality)
+        self._check_fall(now)
+        if n % max(1, round(self.log_every_s / self.period_s)) == 0:  # enough to see why HR is missing
+            log.info("hr=%s quality=%.2f motion=%s ppg_rate=%.0f/s%s",
+                     f"{f.hr_bpm:.0f}" if f.hr_bpm else "-", f.quality,
+                     f"{f.motion_level:.2f}" if f.motion_level is not None else "-",
+                     self._ppg_count / self.log_every_s, "" if fresh else " (no PPG data)")
+            self._ppg_count = 0
 
     def _check_fall(self, now: float) -> None:
         """T-15: impact then stillness in the accelerometer. Independent of PPG (the IMU can outlive it, T-02)."""
