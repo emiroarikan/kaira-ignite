@@ -31,3 +31,6 @@ models/
 
 # Local hackathon extras (not part of the deliverable)
 screensaver.html
+
+# depth_scan.py captures (rough part scans, regenerate any time)
+hardware/scans/
