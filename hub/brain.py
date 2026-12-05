@@ -391,13 +391,13 @@ class Brain:
         if k in ("no", "im_ok"):
             if self.mode != "ok":
                 return self._act(UiAction(ts=now, action="im_ok"))
-            return self._say(now, "Good. I'm glad to hear it.", "happy") if k == "im_ok" else []
+            return self._say(now, "Good. I'm glad to hear it.", "happy", listen=False) if k == "im_ok" else []
         if alert:
             return []  # during an alert only help, yes and "I'm okay" count
         if k == "thanks":
             if self.mode in ("describe", "find"):
                 return self._act(UiAction(ts=now, action="im_ok"))
-            return self._say(now, self._vary("thanks", THANKS_WORDS), "happy")
+            return self._say(now, self._vary("thanks", THANKS_WORDS), "happy", listen=False)
         if k in ("describe", "find", "check_in", "relax"):
             if self.mode in ("describe", "find"):  # a new question replaces the open answer
                 self._enter_quietly("ok", now)
@@ -412,7 +412,7 @@ class Brain:
             return []  # nothing was asked: a plain "okay" after an answer needs no reply
         if self.cfg.llm and self.mode in ("ok", "describe", "find") and i.text:
             return [self._ask_llm(now, "chat", i.text, SORRY, "happy", self._chat_context(now))]
-        return self._say(now, SORRY, "listening")
+        return self._say(now, SORRY, "listening", listen=False)
 
     # ---- language model (hub/llm.py): asked, then the reply comes back as an LlmReply ----
     def _ask_llm(self, now: float, kind: str, text: str, fallback: str, expr: str, context: str = "") -> LlmRequest:
@@ -515,7 +515,7 @@ class Brain:
         self._seen_ts, self._gaze = now, max(-1.0, min(1.0, -p.x))  # mirrored: the camera faces the person
         if back and self.mode == "ok":
             log.info("person arrived")
-            return self._say(now, arrival_words(now, self.cfg.person_name), "happy")
+            return self._say(now, arrival_words(now, self.cfg.person_name), "happy", listen=False)
         if now - self._ui_ts >= 0.25:  # let the eyes follow, but not faster than 4 screen updates a second
             if self.mode in ("describe", "find") and now - self._live_map_ts >= 0.5:  # "you" moves on the map
                 self._live_map_ts = now
@@ -881,10 +881,13 @@ class Brain:
         return [SpeakRequest(ts=now, text=say, priority="urgent" if urgent else "normal", interrupt=urgent),
                 self._ui(now)]
 
-    def _say(self, now: float, text: str, expr: str, urgent: bool = False) -> list:
-        """Speak without changing the mode; the face shows `expr` for a few seconds."""
+    def _say(self, now: float, text: str, expr: str, urgent: bool = False, listen: bool = True) -> list:
+        """Speak without changing the mode; the face shows `expr` for a few seconds. `listen=False` for a sentence that
+        asks nothing (a greeting, "you're welcome", "sorry I didn't catch that"): it must not open the reply window,
+        or the next bit of room talk is taken for an answer and gets a reply of its own."""
         self._expr, self._expr_until = expr, now + self.cfg.expression_s
-        self._listen_until = now + self.cfg.listen_window_s  # the person may answer without the wake word
+        if listen:
+            self._listen_until = now + self.cfg.listen_window_s  # the person may answer without the wake word
         self._asked = None  # a new sentence replaces the open question (the caller sets a new one)
         return [SpeakRequest(ts=now, text=text, priority="urgent" if urgent else "normal", interrupt=urgent),
                 self._ui(now)]

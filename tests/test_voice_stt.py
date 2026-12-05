@@ -73,3 +73,68 @@ def test_whisper_uses_its_voice_detector_unless_turned_off(monkeypatch):
         stt._model = Model()
         assert stt.transcribe(np.zeros(16000, np.float32)) == "where is my phone"
         assert stt._model.kw["vad_filter"] is want
+
+
+def _fake_ct2(monkeypatch, devices=1, types=("float32", "float16", "int8_float16", "int8")):
+    import sys
+    import types as t
+
+    m = t.ModuleType("ctranslate2")
+    m.get_cuda_device_count = lambda: devices
+    m.get_supported_compute_types = lambda dev: list(types)
+    monkeypatch.setitem(sys.modules, "ctranslate2", m)
+
+
+def test_device_defaults_to_the_cpu_and_does_not_look_for_a_gpu(monkeypatch):
+    from voice.stt import pick_device
+
+    monkeypatch.delenv("STT_DEVICE", raising=False)
+    monkeypatch.delenv("STT_COMPUTE", raising=False)
+    assert pick_device() == ("cpu", "int8")
+
+
+def test_cuda_is_used_when_ctranslate2_has_it(monkeypatch):
+    from voice.stt import pick_device
+
+    _fake_ct2(monkeypatch)
+    monkeypatch.setenv("STT_DEVICE", "cuda")
+    monkeypatch.delenv("STT_COMPUTE", raising=False)
+    assert pick_device() == ("cuda", "int8_float16")
+    monkeypatch.setenv("STT_COMPUTE", "float16")
+    assert pick_device() == ("cuda", "float16")
+    monkeypatch.setenv("STT_COMPUTE", "bfloat99")   # not supported: another one is chosen
+    assert pick_device() == ("cuda", "int8_float16")
+
+
+@pytest.mark.parametrize("want", ["cuda", "auto"])
+def test_no_cuda_means_the_cpu_for_both_settings(monkeypatch, want, caplog):
+    from voice.stt import pick_device
+
+    _fake_ct2(monkeypatch, devices=0)
+    monkeypatch.setenv("STT_DEVICE", want)
+    monkeypatch.delenv("STT_COMPUTE", raising=False)
+    assert pick_device() == ("cpu", "int8")
+    assert ("no CUDA device" in caplog.text) == (want == "cuda")   # auto is silent, cuda says why
+
+
+def test_a_gpu_that_fails_to_load_the_model_falls_back_to_the_cpu(monkeypatch, tmp_path):
+    import sys
+    import types as t
+
+    from voice.stt import WhisperSTT
+
+    _fake_ct2(monkeypatch)
+    monkeypatch.setenv("STT_DEVICE", "cuda")
+    made = []
+
+    class FakeModel:
+        def __init__(self, name, device, compute_type, download_root):
+            made.append((device, compute_type))
+            if device == "cuda":
+                raise RuntimeError("CUDA out of memory")
+
+    fw = t.ModuleType("faster_whisper")
+    fw.WhisperModel = FakeModel
+    monkeypatch.setitem(sys.modules, "faster_whisper", fw)
+    WhisperSTT(model="tiny.en", model_dir=tmp_path)._load()
+    assert made == [("cuda", "int8_float16"), ("cpu", "int8")]

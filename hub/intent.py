@@ -17,7 +17,7 @@ WAKE_WORDS = ("kaira", "kayra", "kaera", "keira", "kira", "kyra", "kiera", "cara
 _NOT_OK = r"\b(i'?m|i am) not (okay|ok|fine|alright|all right|good)\b"
 _NO_HELP = r"\b(don'?t|do not|no) need (any )?help\b|\bno help\b(?! me\b)"  # "no, help me!" is a call for help
 _CALL = r"\b(call|phone|ring) (for help|someone|somebody|an ambulance|the ambulance|my \w+|help)\b|\bemergency\b|\bambulance\b"
-_HELP = r"\bhelp\b|\bi('?ve| have)? fall(en)?\b|\bi fell\b|\bi can'?t get up\b|\bi'?m hurt\b|\bit hurts\b|\bi'?m in pain\b"
+_HELP = r"\bhelp\b(?! (am|is|are|do|does|did|can|could|will|would|should) (i|my|the|it|that|you)\b)|\bi('?ve| have)? fall(en)?\b|\bi fell\b|\bi can'?t get up\b|\bi'?m hurt\b|\bit hurts\b|\bi'?m in pain\b"
 _OK = (r"\b(i'?m|i am|i feel) (okay|ok|fine|alright|all right|good|better)\b|\bcancel\b|\bnever ?mind\b"
        r"|\ball good\b|\bno thanks\b")
 # "Stop" means "stop talking" (the speech stops at once), not "I'm okay"
@@ -28,10 +28,10 @@ _NO_OKAY = r"^(no|nope)\b.*\b(i'?m|i am) (okay|ok|fine|alright|all right|good)\b
 _NO = r"^(no|nope|no no|not now|not yet|later|maybe later|in a minute)\b"
 # A bare "okay" / "done" / "sure": agreement when the station asked something, otherwise a plain acknowledgement
 _AGREE = r"^(ok|okay|alright|all right|sure|fine|done|got it|i did|i have|i've done it|already|of course)$"
-_DESCRIBE = (r"\bwhat'?s? (is )?(around|in front|near|here|there)\b|\bwhat (do|can) you see\b|\bdescribe\b"
+_DESCRIBE = (r"\b(what'?s?|less|lots) (is )?(around|in front|near|here|there)\b|\bwhat (do|can) you see\b|\bdescribe\b"
              r"|\blook around\b|\bwhat'?s around me\b|\bwhere am i\b")
 _FIND = r"\b(where('?s| is| are| did i put| did i leave)|find|look for|have you seen|did you see|i can'?t find|i lost)\s+(?P<obj>.+)"
-_CHECK_IN = r"\bhow am i\b|\bhow'?s my (heart|pulse)\b|\bmy (heart|pulse|heart rate)\b|\bheart ?rate\b|\bcheck on me\b"
+_CHECK_IN = r"\b(how|help|hell|cup|hal) am i\b|\bhow'?s my (heart|pulse)\b|\bmy (heart|pulse|heart rate)\b|\bheart ?rate\b|\bcheck on me\b"
 _RELAX = r"\bbreathe?\b|\bbreathing\b|\brelax\b|\bcalm (me )?down\b|\bi'?m (so )?(stressed|anxious|nervous|worried)\b"
 _THANKS = r"\bthank(s| you)\b"
 _GREETING = r"^(hi|hello|hey|good (morning|afternoon|evening))\b"
