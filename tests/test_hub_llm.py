@@ -110,3 +110,12 @@ async def test_serve_says_the_fallback_when_the_model_is_slow_or_fails():
         assert out and out[0].ref == 1 and out[0].from_model is from_model
         assert want is None or out[0].text == want
         assert time.monotonic() - t0 < 0.45                             # the fallback does not wait for the model
+
+
+def test_the_model_is_told_not_to_say_the_voice_commands():
+    from hub import intent
+    from hub.llm import SYSTEM
+
+    for word in ("stop", "quiet", "enough"):    # "stop", "be quiet", "that's enough" cut the station off (barge-in)
+        assert f'"{word}"' in SYSTEM
+    assert intent.parse("stop").kind == intent.parse("be quiet").kind == intent.parse("that's enough").kind == "stop"
