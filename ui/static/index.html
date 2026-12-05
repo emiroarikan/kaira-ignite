@@ -517,9 +517,14 @@ function drawFinder(p) {
     t.innerHTML = `${lastFindTarget ? nice(lastFindTarget) + " · not" : "Not"} seen yet<small>I'll keep looking</small>`;
     return;
   }
-  $("arrow").style.transform = `rotate(${(Math.max(-1, Math.min(1, p.x || 0)) * 80).toFixed(0)}deg)`;
+  // Guided: point from where the person stands (they face the screen: up = towards the station).
+  // Otherwise: point by the object's side as seen from the station.
+  const rel = p.right_m != null && p.forward_m != null;
+  const deg = rel ? Math.atan2(p.right_m, p.forward_m) * 180 / Math.PI : Math.max(-1, Math.min(1, p.x || 0)) * 80;
+  $("arrow").style.transform = `rotate(${deg.toFixed(0)}deg)`;
+  const dist = rel ? Math.hypot(p.right_m, p.forward_m) : p.distance_m;
   const parts = [nice(p.label)];
-  if (p.distance_m != null) parts.push(`about ${p.distance_m < 10 ? p.distance_m.toFixed(1).replace(/\.0$/, "") : Math.round(p.distance_m)} m`);
+  if (dist != null) parts.push(`about ${dist < 10 ? dist.toFixed(1).replace(/\.0$/, "") : Math.round(dist)} m${rel ? " from you" : ""}`);
   if (p.age_s != null) parts.push(ago(p.age_s));
   t.textContent = parts.join(" · ");
 }
