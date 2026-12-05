@@ -20,7 +20,7 @@ from earable.phone_ws import PhoneEarable
 from ui.server import UiServer
 
 from . import intent
-from .brain import Brain, BrainConfig
+from .brain import FALL_LAST_PROMPT, FALL_PROMPT, Brain, BrainConfig, arrival_words
 from .bus import Bus
 from .messages import (CallRequest, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SpeakRequest,
                        StressEvent, UiAction, UiState, UserUtterance)
@@ -52,16 +52,14 @@ async def _ui_adapter(q: asyncio.Queue, ui: UiServer) -> None:
 
 
 # Sentences we want ready before they are needed: the first fall prompt must not wait for synthesis.
-WARM_UP = ["Oh! Are you alright? If you can, tap I'm okay.", "Can you hear me? If you're alright, tap I'm okay.",
+WARM_UP = ["Oh! Are you alright? If you can, tap I'm okay.", FALL_PROMPT, FALL_LAST_PROMPT,
            "I'm calling someone to help you now. Stay still, you're not alone.",
            "Oh, I'm so glad you're okay. I'll stay right here."]
 
 
-def _warm_up() -> list[str]:
+def _warm_up(name: str = "") -> list[str]:
     """WARM_UP plus the greeting for the time of day it is now (the arrival greeting is the first thing said)."""
-    from .brain import _greeting
-
-    return WARM_UP + [f"{_greeting(time.time())}! It's lovely to see you."]
+    return WARM_UP + [arrival_words(time.time(), name)]
 
 
 async def _mock_voice(q: asyncio.Queue, ui: UiServer) -> None:
@@ -108,12 +106,12 @@ def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "sp
     return Speaker(tts, player, on_start=ui.push_speech, on_end=on_end)
 
 
-async def _voice(q: asyncio.Queue, ui: UiServer, speaker) -> None:
+async def _voice(q: asyncio.Queue, ui: UiServer, speaker, name: str = "") -> None:
     """Speaks every SpeakRequest (or only logs it when there is no real voice)."""
     if speaker is None:
         await _mock_voice(q, ui)
         return
-    asyncio.create_task(speaker.warm_up(_warm_up()))
+    asyncio.create_task(speaker.warm_up(_warm_up(name)))
     await speaker.run(q)
 
 
@@ -223,7 +221,8 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     notifier = Notifier()
     log.info("alerts: %s", "n8n webhook" if notifier.url else "simulated (no N8N_WEBHOOK_URL)")
     loops = [("brain", lambda: _brain_loop(q_brain, bus, brain)), ("ticker", lambda: _ticker(bus, brain)),
-             ("screen", lambda: _ui_adapter(q_screen, ui)), ("voice", lambda: _voice(q_voice, ui, speaker)),
+             ("screen", lambda: _ui_adapter(q_screen, ui)),
+             ("voice", lambda: _voice(q_voice, ui, speaker, cfg.person_name)),
              ("notifier", lambda: notifier.run(q_note, ui.push_notice)), *sources]
     if listener is not None:
         loops.append(("microphone", listener.run))

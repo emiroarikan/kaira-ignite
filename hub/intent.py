@@ -24,7 +24,9 @@ _OK = (r"\b(i'?m|i am|i feel) (okay|ok|fine|alright|all right|good|better)\b|\bc
 _STOP = (r"^(please )?(stop|shush|hush|quiet|silence)\b|\b(stop (it|talking|speaking|now|please)|be quiet|quiet please"
          r"|shut up|that'?s enough|enough now|okay stop|ok stop)\b")
 _YES = r"^(yes|yeah|yep|please|yes please|do it|go ahead)\b"
-_NO = r"^(no|nope|no no|not now)\b"
+_NO = r"^(no|nope|no no|not now|not yet|later|maybe later|in a minute)\b"
+# A bare "okay" / "done" / "sure": agreement when the station asked something, otherwise a plain acknowledgement
+_AGREE = r"^(ok|okay|alright|all right|sure|fine|done|got it|i did|i have|i've done it|already|of course)$"
 _DESCRIBE = (r"\bwhat'?s? (is )?(around|in front|near|here|there)\b|\bwhat (do|can) you see\b|\bdescribe\b"
              r"|\blook around\b|\bwhat'?s around me\b|\bwhere am i\b")
 _FIND = r"\b(where('?s| is| are| did i put| did i leave)|find|look for|have you seen|did you see|i can'?t find|i lost)\s+(?P<obj>.+)"
@@ -39,7 +41,7 @@ _ARTICLES = r"^(my|the|a|an|our|his|her)\s+"
 
 @dataclass
 class Intent:
-    kind: str                  # help | call | im_ok | stop | yes | no | describe | find | check_in | relax | thanks |
+    kind: str                  # help | call | im_ok | stop | yes | no | okay | describe | find | check_in | relax | thanks |
                                # greeting | wake (only the wake word) | unknown
     target: Optional[str] = None   # find: what to look for, as said ("phone", "glasses"); the brain maps it
     addressed: bool = False        # the wake word was said
@@ -111,4 +113,6 @@ def parse(text: str) -> Intent:
         return it("thanks")
     if re.search(_GREETING, t):
         return it("greeting")
+    if re.search(_AGREE, t):
+        return it("okay")
     return it("unknown")

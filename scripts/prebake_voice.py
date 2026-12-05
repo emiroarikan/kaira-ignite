@@ -18,7 +18,7 @@ except ImportError:
     pass
 
 from voice.cloud import CachedFallbackTTS, ElevenLabsTTS  # noqa: E402
-from voice.phrases import FIXED  # noqa: E402
+from voice.phrases import FIXED, personal  # noqa: E402
 from voice.tts import MockTTS  # noqa: E402
 
 
@@ -43,7 +43,7 @@ def reminder_texts() -> list[str]:
 
 def main() -> None:
     tts = CachedFallbackTTS(ElevenLabsTTS(), fallback=MockTTS(), retry_after_s=0)
-    texts = FIXED + reminder_texts()
+    texts = FIXED + personal(os.environ.get("PERSON_NAME", "").strip()) + reminder_texts()
     done = 0
     for t in texts:
         if tts.cached(t):

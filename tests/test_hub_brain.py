@@ -178,3 +178,40 @@ def test_im_ok_ends_relax_and_companion_buttons_wait_during_alerts():
 def test_describe_answers_honestly_until_vision_exists():
     out = with_baseline().handle(UiAction(ts=13, action="describe"))
     assert "aren't ready" in kinds(out, SpeakRequest)[0].text
+
+
+def test_quick_heart_check_in_asks_to_breathe_and_yes_starts_it():
+    from hub.messages import UserUtterance
+
+    b = with_baseline()
+    run(b, 13, 15, 88)                                         # quick, but not long enough for a stress alert
+    out = b.handle(UiAction(ts=15.5, action="check_in"))
+    said = kinds(out, SpeakRequest)[0].text
+    assert "a little quick" in said and "Shall we breathe" in said
+    out = b.handle(UserUtterance(ts=18, text="okay"))         # no wake word: it is a reply
+    assert last_ui(out).mode == "breathing"
+    b2 = with_baseline()
+    b2.handle(UiAction(ts=15, action="check_in"))              # steady: nothing is asked
+    assert b2.handle(UserUtterance(ts=17, text="yes")) == []
+
+
+def test_fall_prompts_get_more_urgent_before_the_call():
+    from hub.brain import FALL_LAST_PROMPT, FALL_PROMPT
+
+    b = with_baseline()
+    b.handle(FallEvent(ts=100, confidence=0.9, source="camera"))  # 20 s countdown, a prompt every 7 s
+    assert [m.text for m in kinds(b.tick(107), SpeakRequest)] == [FALL_PROMPT]
+    assert [m.text for m in kinds(b.tick(114), SpeakRequest)] == [FALL_LAST_PROMPT]
+    assert kinds(b.tick(120), CallRequest)
+
+
+def test_frequent_sentences_vary_and_greetings_use_the_name():
+    from dataclasses import replace
+
+    from hub.messages import UserUtterance
+
+    b = Brain(replace(CFG, person_name="Anna"))
+    a = kinds(b.handle(UserUtterance(ts=100, text="Kaira, thank you")), SpeakRequest)[0].text
+    c = kinds(b.handle(UserUtterance(ts=101, text="thank you")), SpeakRequest)[0].text
+    assert a != c
+    assert ", Anna! It's lovely to see you." in kinds(b.handle(PresenceEvent(ts=200, x=0.0)), SpeakRequest)[0].text

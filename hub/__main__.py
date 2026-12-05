@@ -64,9 +64,10 @@ def main() -> None:
     env_stt = os.environ.get("STT_BACKEND", "").lower()
     a.listen = a.listen or (env_stt if env_stt in ("whisper",) else None)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
+    cfg = BrainConfig() if a.slow else BrainConfig.demo()
+    cfg.person_name = os.environ.get("PERSON_NAME", "").strip()  # greetings use it ("Good morning, Anna!")
     try:
-        asyncio.run(run(a.mock, a.host, a.port, BrainConfig() if a.slow else BrainConfig.demo(), a.replay, a.phone,
-                        a.oak, a.voice, a.listen, a.audio_out))
+        asyncio.run(run(a.mock, a.host, a.port, cfg, a.replay, a.phone, a.oak, a.voice, a.listen, a.audio_out))
     except KeyboardInterrupt:
         pass
 

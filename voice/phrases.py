@@ -6,6 +6,7 @@ FIXED = [
     # safety: these must never wait for the network
     "Oh! Are you alright? If you can, tap I'm okay.",
     "Can you hear me? If you're alright, tap I'm okay.",
+    "I'm going to call for help in a moment. If you're alright, tap I'm okay.",
     "I'm here. Shall I call for help? Say yes, or tap I'm okay.",
     "I'm calling someone to help you now. Stay still, you're not alone.",
     "Of course. I'm calling for help now.",
@@ -13,8 +14,13 @@ FIXED = [
     # everyday
     "Good morning! It's lovely to see you.", "Good afternoon! It's lovely to see you.",
     "Good evening! It's lovely to see you.", "Hello! It's lovely to see you.",
-    "Alright. I'm here whenever you need me.", "Good. I'm glad to hear it.", "Lovely, thank you.",
-    "You're welcome.", "Yes? I'm listening.", "What would you like me to find?",
+    "Good morning! How can I help?", "Good afternoon! How can I help?", "Good evening! How can I help?",
+    "Hello! How can I help?",
+    "Alright. I'm here whenever you need me.", "Okay. Just call me if you need me.",
+    "Good. I'm glad to hear it.", "Lovely, thank you.", "Alright, I'll remind you again a little later.",
+    "You're welcome.", "Any time.", "It's my pleasure.",
+    "Yes? I'm listening.", "I'm here. What can I do for you?", "I'm listening. Go ahead.",
+    "What would you like me to find?",
     "Sorry, I didn't catch that. You can ask me what's around, or where your phone is.",
     "Let's finish this first. Tap I'm okay when you're ready.",
     "I'm here with you. I can't feel your heartbeat right now. Is the earphone in?",
@@ -33,3 +39,11 @@ FIXED = [
     "A little further towards me.", "A little back, away from me.", "A little further ahead.", "A little back.",
     "I can't look for people yet, but I can tell you what I see.",
 ]
+
+
+def personal(name: str) -> list[str]:
+    """The greetings with the person's name (PERSON_NAME), for the prebake."""
+    if not name:
+        return []
+    return [f"{g}, {name}! {rest}" for g in ("Good morning", "Good afternoon", "Good evening", "Hello")
+            for rest in ("It's lovely to see you.", "How can I help?")]

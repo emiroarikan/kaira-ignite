@@ -34,6 +34,10 @@ CASES = [
     ("Be quiet please", "stop", None, False),
     ("Stop, I fell", "help", None, False),               # an emergency still wins
     ("the bus stop is near the shop", "unknown", None, False),
+    ("Okay", "okay", None, False),                      # a bare acknowledgement, or "yes" to a question
+    ("Done", "okay", None, False),
+    ("Okay, where is my phone", "find", "phone", False),  # "okay" only counts on its own
+    ("Not yet", "no", None, False),
     ("Kaira", "wake", None, True),
     ("Hey Kaira", "wake", None, True),
     ("Kaira, good morning", "greeting", None, True),
