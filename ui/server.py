@@ -1,7 +1,7 @@
 """Serves the touchscreen page and bridges it to the hub.
 
 hub -> ui: call ``push_state()`` with the fields of ``UiState`` (docs/INTERFACES.md).
-ui -> hub: ``on_action`` is called with ``{"ts": float, "action": "im_ok" | "call"}`` (``UiAction``).
+ui -> hub: ``on_action`` is called with ``{"ts": float, "action": str}`` (``UiAction``, one of ``ACTIONS``).
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 STATIC = Path(__file__).parent / "static"
 MODES = ("ok", "stress", "breathing", "fall_alert", "calling", "guiding")
 FALL_COUNTDOWN_S = 20  # debug/mock only; in the real system the hub owns this timer
-ACTIONS = ("im_ok", "call")
+ACTIONS = ("im_ok", "call", "check_in", "relax", "describe")
 
 ActionHandler = Callable[[dict], Awaitable[None]]
 DebugHandler = Callable[[str], Awaitable[None]]
@@ -31,7 +31,8 @@ class UiServer:
         self.on_action = on_action
         self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
         self.debug = debug  # debug keys 1-7 (mock runs only, see index.html)
-        self.state: dict = {"ts": time.time(), "mode": "ok", "message": "All good", "hr_bpm": None, "countdown_s": None}
+        self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
+                            "countdown_s": None, "expression": None, "gaze_x": None}
         self.hr_history: deque[float] = deque(maxlen=90)   # for the sparkline
         self.events: deque[dict] = deque(maxlen=5)         # one entry per mode change
         self._clients: set[web.WebSocketResponse] = set()
@@ -46,7 +47,8 @@ class UiServer:
         return web.FileResponse(STATIC / "index.html")
 
     async def push_state(
-        self, mode: str, message: str, hr_bpm: Optional[float] = None, countdown_s: Optional[int] = None
+        self, mode: str, message: str, hr_bpm: Optional[float] = None, countdown_s: Optional[int] = None,
+        expression: Optional[str] = None, gaze_x: Optional[float] = None,
     ) -> None:
         if mode not in MODES:
             raise ValueError(f"unknown mode {mode!r}")
@@ -54,7 +56,8 @@ class UiServer:
             self.events.append({"ts": time.time(), "label": EVENT_LABELS[mode]})
         if hr_bpm is not None:
             self.hr_history.append(hr_bpm)
-        self.state = {"ts": time.time(), "mode": mode, "message": message, "hr_bpm": hr_bpm, "countdown_s": countdown_s}
+        self.state = {"ts": time.time(), "mode": mode, "message": message, "hr_bpm": hr_bpm,
+                      "countdown_s": countdown_s, "expression": expression, "gaze_x": gaze_x}
         await self._broadcast()
 
     def _payload(self) -> str:
@@ -101,7 +104,7 @@ class UiServer:
 
 
 EVENT_LABELS = {
-    "ok": "All good",
+    "ok": "Doing well",
     "stress": "Stress",
     "breathing": "Breathing exercise",
     "fall_alert": "Fall detected",
@@ -109,11 +112,12 @@ EVENT_LABELS = {
     "guiding": "Guiding back",
 }
 
+# Standalone `python -m ui --mock` only; under the hub the words come from hub/brain.py.
 MESSAGES = {
-    "ok": "All good",
-    "stress": "Let's slow down and breathe together",
-    "breathing": "Breathe with the circle",
-    "calling": "Calling for help",
-    "fall_alert": "Are you okay?",
-    "guiding": "Please come back to the station",
+    "ok": "I'm right here with you",
+    "stress": "Let's take a slow breath together",
+    "breathing": "Breathe with me",
+    "calling": "I'm getting someone to help you",
+    "fall_alert": "Are you alright?",
+    "guiding": "Come back to me, I'm over here",
 }

@@ -1,9 +1,10 @@
 from earable.messages import EarableFeatures
 from hub.brain import Brain, BrainConfig
-from hub.messages import CallRequest, FallEvent, SpeakRequest, StressEvent, UiAction, UiState
+from hub.messages import CallRequest, FallEvent, PresenceEvent, SpeakRequest, StressEvent, UiAction, UiState
 
 CFG = BrainConfig(baseline_s=10, baseline_min_samples=5, stress_hold_s=5, stress_intro_s=3,
-                  recover_hold_s=3, cooldown_s=30, fall_countdown_s=20, fall_countdown_both_s=10)
+                  recover_hold_s=3, cooldown_s=30, fall_countdown_s=20, fall_countdown_both_s=10,
+                  relax_s=20, greet_after_s=60)
 
 
 def feats(t, hr, quality=0.95, motion=0.03):
@@ -121,3 +122,59 @@ def test_call_button_and_cancel():
     out = b.handle(UiAction(ts=100, action="call"))
     assert last_ui(out).mode == "calling" and kinds(out, CallRequest)[0].reason == "call button"
     assert last_ui(b.handle(UiAction(ts=102, action="im_ok"))).mode == "ok"
+
+
+# ---- companion (T-26) ----
+
+def test_expression_follows_the_mode():
+    b = with_baseline()
+    assert last_ui(b.tick(13)).expression == "neutral"
+    assert last_ui(b.handle(FallEvent(ts=100, confidence=0.9, source="camera"))).expression == "concerned"
+    out = b.handle(UiAction(ts=102, action="im_ok"))
+    assert last_ui(out).expression == "happy"  # relieved, for a few seconds
+    assert last_ui(b.tick(102 + CFG.expression_s)).expression == "neutral"
+
+
+def test_greets_on_arrival_and_eyes_follow():
+    b = with_baseline()
+    out = b.handle(PresenceEvent(ts=100, x=0.5))
+    assert "lovely to see you" in kinds(out, SpeakRequest)[0].text
+    assert last_ui(out).expression == "happy" and last_ui(out).gaze_x == -0.5  # mirrored for the screen
+    out = b.handle(PresenceEvent(ts=101, x=-0.2))
+    assert not kinds(out, SpeakRequest) and last_ui(out).gaze_x == 0.2  # still here: no second hello
+    assert last_ui(b.tick(110)).gaze_x is None  # gone from view: the eyes wander
+    assert not kinds(b.handle(PresenceEvent(ts=130, x=0)), SpeakRequest)  # short absence
+    assert kinds(b.handle(PresenceEvent(ts=200, x=0)), SpeakRequest)  # back after a while
+
+
+def test_check_in_reports_the_heart_rate():
+    b = with_baseline()
+    out = b.handle(UiAction(ts=12, action="check_in"))
+    assert "steady, at 70 beats" in kinds(out, SpeakRequest)[0].text and b.mode == "ok"
+    out = b.handle(UiAction(ts=60, action="check_in"))  # heart rate is stale by now
+    assert "earphone" in kinds(out, SpeakRequest)[0].text
+
+
+def test_relax_runs_its_time_even_when_calm():
+    b = with_baseline()
+    out = b.handle(UiAction(ts=13, action="relax"))
+    assert last_ui(out).mode == "breathing" and not kinds(out, StressEvent)
+    run(b, 14, 30, 70)  # already calm, but the session the person asked for keeps going
+    assert b.mode == "breathing"
+    out = run(b, 31, 34, 70)
+    assert b.mode == "ok" and any("lighter" in s.text for s in kinds(out, SpeakRequest))
+
+
+def test_im_ok_ends_relax_and_companion_buttons_wait_during_alerts():
+    b = with_baseline()
+    b.handle(UiAction(ts=13, action="relax"))
+    assert last_ui(b.handle(UiAction(ts=15, action="im_ok"))).mode == "ok"
+    b.handle(FallEvent(ts=100, confidence=0.9, source="camera"))
+    assert not b.handle(UiAction(ts=101, action="relax"))
+    assert not b.handle(UiAction(ts=101, action="check_in"))
+    assert b.mode == "fall_alert"
+
+
+def test_describe_answers_honestly_until_vision_exists():
+    out = with_baseline().handle(UiAction(ts=13, action="describe"))
+    assert "aren't ready" in kinds(out, SpeakRequest)[0].text

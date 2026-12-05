@@ -80,3 +80,16 @@ async def test_mock_fall_countdown_ends_in_calling():
     task.cancel()
     assert server.state["mode"] == "calling"
     assert server.state["countdown_s"] is None
+
+
+async def test_companion_actions_and_face_fields(setup):
+    server, client, actions = setup
+    async with client.ws_connect("/ws") as ws:
+        await ws.receive()
+        await server.push_state("ok", "I'm right here with you", 70, expression="happy", gaze_x=-0.4)
+        msg = json.loads((await ws.receive()).data)
+        assert (msg["expression"], msg["gaze_x"]) == ("happy", -0.4)
+        for a in ("check_in", "relax", "describe"):
+            await ws.send_str(json.dumps({"type": "action", "action": a}))
+        await ws.close()
+    assert [a["action"] for a in actions] == ["check_in", "relax", "describe"]

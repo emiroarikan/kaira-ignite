@@ -24,7 +24,7 @@ class FallEvent:
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call"]
+    action: Literal["im_ok", "call", "check_in", "relax", "describe"]
 
 
 @dataclass
@@ -42,6 +42,14 @@ class UiState:
     message: str
     hr_bpm: Optional[float] = None
     countdown_s: Optional[int] = None
+    expression: Optional[Literal["neutral", "happy", "listening", "calm", "concerned"]] = None
+    gaze_x: Optional[float] = None  # -1 .. 1, left to right as you look at the screen; None: nobody in view
+
+
+@dataclass
+class PresenceEvent:
+    ts: float
+    x: float  # horizontal position of the person in the camera image, -1 (left) .. 1 (right)
 
 
 @dataclass

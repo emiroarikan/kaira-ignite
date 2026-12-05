@@ -13,14 +13,14 @@ from ui.server import UiServer
 
 from .brain import Brain, BrainConfig
 from .bus import Bus
-from .messages import CallRequest, FallEvent, SpeakRequest, StressEvent, UiAction, UiState
-from .mock import MockEarable, MockInjector, ReplayEarable
+from .messages import CallRequest, FallEvent, PresenceEvent, SpeakRequest, StressEvent, UiAction, UiState
+from .mock import MockEarable, MockInjector, MockPresence, ReplayEarable
 
 log = logging.getLogger(__name__)
 
 
 async def _brain_loop(bus: Bus, brain: Brain) -> None:
-    q = bus.subscribe(EarableFeatures, FallEvent, UiAction)
+    q = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent)
     while True:
         for out in brain.handle(await q.get()):
             bus.publish(out)
@@ -37,7 +37,7 @@ async def _ui_adapter(bus: Bus, ui: UiServer) -> None:
     q = bus.subscribe(UiState)
     while True:
         s: UiState = await q.get()
-        await ui.push_state(s.mode, s.message, s.hr_bpm, s.countdown_s)
+        await ui.push_state(s.mode, s.message, s.hr_bpm, s.countdown_s, s.expression, s.gaze_x)
 
 
 async def _mock_voice(bus: Bus) -> None:
@@ -76,15 +76,17 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     async def on_action(a: dict) -> None:
         bus.publish(UiAction(ts=a["ts"], action=a["action"]))
 
-    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable))
+    presence = MockPresence(bus)  # stands in for the OAK-D person detector (T-06) until it exists
+    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence))
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
-    log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU)", host, port)
+    log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, "
+             "8 person walks in or out)", host, port)
 
     tasks = [asyncio.create_task(c) for c in (
         _brain_loop(bus, brain), _ticker(bus, brain), _ui_adapter(bus, ui), _mock_voice(bus),
-        _mock_notifier(bus), earable.run())]
+        _mock_notifier(bus), earable.run(), presence.run())]
     try:
         await asyncio.gather(*tasks)
     finally:

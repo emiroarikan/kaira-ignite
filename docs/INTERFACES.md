@@ -70,12 +70,23 @@ class ZoneEvent:
     zone: str             # e.g. "near_station", "far", "kitchen"
     confidence: float
 
+# vision -> hub: a person is in view (T-26, D-013). Sent a few times per second while someone is seen,
+# nothing while nobody is. No events for a while means the person left; the next one is an arrival
+# (the companion greets them). Mock: debug key 8 in `python -m hub --mock`
+@dataclass
+class PresenceEvent:
+    ts: float
+    x: float              # horizontal position in the camera image, -1 (left) .. 1 (right)
+
 # ui -> hub: button presses on the touchscreen
 @dataclass
 class UiAction:
     ts: float
-    action: Literal["im_ok", "call"]   # "call" is sent after a 2 s press-and-hold; "im_ok" also cancels a call
-    # proposed (T-19, optional): "describe" asks the camera what is in front of the person
+    action: Literal["im_ok", "call", "check_in", "relax", "describe"]
+    # "call" is sent after a 2 s press-and-hold; "im_ok" also cancels a call or ends a breathing session.
+    # "check_in": the person asks how they are doing; "relax": starts a breathing session (T-26, D-013).
+    # "describe" (T-19): asks the camera what is in front of the person; until vision answers it,
+    # the hub only says that the camera is not ready
 
 # hub -> notifier: start the emergency call (T-18). Demo version: simulated call and an alert to a teammate
 @dataclass
@@ -105,6 +116,11 @@ class UiState:
     message: str
     hr_bpm: Optional[float] = None
     countdown_s: Optional[int] = None   # fall_alert: seconds until the call starts; the hub owns the timer
+    expression: Optional[Literal["neutral", "happy", "listening", "calm", "concerned"]] = None
+                                        # companion face (D-013); None: the screen picks one from the mode
+    gaze_x: Optional[float] = None      # where the face looks, -1 .. 1, left to right as you look at the screen.
+                                        # The hub mirrors PresenceEvent.x (the camera faces the person), so the
+                                        # eyes follow them. None: nobody in view, the eyes wander
     # proposed (T-19, optional): mode "describe" shows `message` (scene description) in large text
 ```
 

@@ -26,6 +26,8 @@ async def main() -> None:
             await server.push_state("ok", MESSAGES["ok"], server.state.get("hr_bpm"))
         elif action["action"] == "call":
             await server.push_state("calling", MESSAGES["calling"], server.state.get("hr_bpm"))
+        elif action["action"] == "relax":
+            await server.push_state("breathing", MESSAGES["breathing"], server.state.get("hr_bpm"))
 
     server = UiServer(on_action=on_action, debug=args.mock)
     runner = web.AppRunner(server.app)

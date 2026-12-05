@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import random
 import time
 
@@ -10,7 +11,7 @@ from earable.pipeline import EarableProcessor
 from earable.replay import FixturePlayer
 
 from .bus import Bus
-from .messages import FallEvent, UiAction, UiState
+from .messages import FallEvent, PresenceEvent, UiAction, UiState
 
 
 class MockEarable:
@@ -85,11 +86,28 @@ class ReplayEarable(MockEarable):
         return stream_t
 
 
-class MockInjector:
-    """Turns the UI's debug keys into fake events (keys 1-7)."""
+class MockPresence:
+    """Fake person detector: while `present`, someone strolls slowly across the camera image."""
 
-    def __init__(self, bus: Bus, earable: MockEarable) -> None:
-        self.bus, self.earable = bus, earable
+    def __init__(self, bus: Bus, period_s: float = 0.3) -> None:
+        self.bus, self.period_s = bus, period_s
+        self.present = False
+
+    def toggle(self) -> None:
+        self.present = not self.present
+
+    async def run(self) -> None:
+        while True:
+            if self.present:
+                self.bus.publish(PresenceEvent(ts=time.time(), x=round(0.7 * math.sin(time.time() / 4), 2)))
+            await asyncio.sleep(self.period_s)
+
+
+class MockInjector:
+    """Turns the UI's debug keys into fake events (keys 1-8)."""
+
+    def __init__(self, bus: Bus, earable: MockEarable, presence: MockPresence | None = None) -> None:
+        self.bus, self.earable, self.presence = bus, earable, presence
 
     async def __call__(self, name: str) -> None:
         now = time.time()
@@ -104,3 +122,5 @@ class MockInjector:
         elif name == "ok":
             self.earable.calm()
             self.bus.publish(UiAction(ts=now, action="im_ok"))
+        elif name == "presence" and self.presence:
+            self.presence.toggle()

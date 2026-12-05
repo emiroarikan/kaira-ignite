@@ -1,4 +1,5 @@
-"""Fake hub for the UI: heart rate drifting around 70 bpm, modes follow the demo script."""
+"""Fake hub for the UI: heart rate drifting around 70 bpm, modes follow the demo script, and a person
+slowly walking past so the companion's eyes have someone to follow."""
 from __future__ import annotations
 
 import asyncio
@@ -28,5 +29,6 @@ async def run_mock(server: UiServer, hr_base: float = 70.0, tick_s: float = 1.0)
             countdown = None
         hr += (hr_base + LIFT[mode] - hr) * 0.2
         shown = round(hr + 2 * math.sin((time.time() - t0) / 5) + random.uniform(-1, 1))
-        await server.push_state(mode, MESSAGES[mode], shown, countdown)
+        gaze = round(0.7 * math.sin((time.time() - t0) / 4), 2)
+        await server.push_state(mode, MESSAGES[mode], shown, countdown, gaze_x=gaze)
         await asyncio.sleep(tick_s)
