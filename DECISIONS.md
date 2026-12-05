@@ -154,6 +154,14 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** ElevenLabs makes the voice sound human, but the words were fixed templates: the same sentence every time, and "Sorry, I didn't catch that" for anything outside about 12 intents. A local model on the Orin Nano would compete with Whisper, Piper and Chromium for the 8 GB and add seconds; a small cloud model answers in well under a second and the template covers every failure.
 - **Consequence:** `LLM_API_KEY` in `.env` only. What the person says outside the safety intents, and what the camera sees, leaves the station when the model is on (say so in the pitch). Describe answers start with a prebaked "Let me have a look." so the wait is not silent. Not yet measured on venue Wi-Fi.
 
+## D-019: The station hears through the phone's microphone (browser page, WebSocket), not the SEN0487
+- **Date:** 2026-12-05
+- **Status:** accepted (Emirhan)
+- **Extends:** D-008 (the phone is already in the demo and on the station's network)
+- **Decision:** `MIC_BACKEND=phone`. The station serves a small page at `https://<station-ip>:8443/`. The phone opens it, taps "Start microphone", and the browser streams 16 kHz mono audio over a WebSocket (`voice/phonemic.py`). From there it is an ordinary `MicSource`, so mute while the station speaks, barge-in and Whisper are unchanged. The SEN0487 and the USB/arecord backends stay as options.
+- **Why:** the earphone's own microphone cannot stream through the phone app (it records to SD only), the SEN0487's wiring is still open (T-01), and the phone is in the demo anyway. A web page needs no app and no new package (aiohttp and numpy are already in).
+- **Consequence:** the page must stay open with the screen on (it asks for a wake lock); a phone in the pocket with a locked screen stops sending. The browser only allows the microphone on HTTPS, so the station makes a self-signed certificate (`openssl`, `models/phone_mic/`) and the phone shows a warning once: Advanced, Proceed. The audio travels over the local network unencrypted by anything but that certificate and goes nowhere else. The phone's echo cancellation and noise suppression are on. Adds the phone-to-station delay (tens of ms) to the reply time.
+
 ---
 
 ## Open questions

@@ -2,8 +2,9 @@
 
     MicSource (30 ms blocks) -> Segmenter (energy VAD) -> STT in a thread -> on_text(text)
 
-- `MicSource` backends: sounddevice (PortAudio), arecord (Linux/ALSA subprocess), none, and FakeMic for tests.
-  Choose with MIC_BACKEND=auto|sounddevice|arecord|none and MIC_DEVICE (name or index; ALSA name for arecord).
+- `MicSource` backends: sounddevice (PortAudio), arecord (Linux/ALSA subprocess), phone (the phone's microphone
+  over a WebSocket, voice/phonemic.py), none, and FakeMic for tests.
+  Choose with MIC_BACKEND=auto|sounddevice|arecord|phone|none and MIC_DEVICE (name or index; ALSA name for arecord).
 - `Segmenter` is pure: feed it blocks, it tells you when a speech segment starts and ends.
 - `Listener` glues it together. It drops audio while the station speaks (so it does not hear itself) and never
   blocks the event loop: transcription runs in a thread on a small queue; if it falls behind, the oldest
@@ -278,11 +279,11 @@ def _sd_input_devices() -> list[str]:
 
 
 def resolve_backend(backend: Optional[str] = None) -> str:
-    """The concrete backend (sounddevice | arecord | none) for MIC_BACKEND, resolving "auto"."""
+    """The concrete backend (sounddevice | arecord | phone | none) for MIC_BACKEND, resolving "auto"."""
     backend = (backend or os.environ.get("MIC_BACKEND", "auto")).lower()
     if backend != "auto":
-        if backend not in ("sounddevice", "arecord", "none"):
-            raise ValueError(f"unknown MIC_BACKEND {backend!r} (auto | sounddevice | arecord | none)")
+        if backend not in ("sounddevice", "arecord", "phone", "none"):
+            raise ValueError(f"unknown MIC_BACKEND {backend!r} (auto | sounddevice | arecord | phone | none)")
         return backend
     with contextlib.suppress(Exception):
         if _sd_input_devices():
@@ -299,6 +300,10 @@ def get_mic(backend: Optional[str] = None, device: Optional[str] = None) -> MicS
         return SoundDeviceMic(device)
     if b == "arecord":
         return ArecordMic(device)
+    if b == "phone":  # the phone's microphone over a WebSocket (D-019)
+        from .phonemic import PhoneMic
+
+        return PhoneMic(int(os.environ["PHONE_MIC_PORT"]) if os.environ.get("PHONE_MIC_PORT") else None)
     return NullMic()
 
 
