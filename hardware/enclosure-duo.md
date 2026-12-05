@@ -42,9 +42,14 @@ Speakers are not in the enclosure: the Hama E80 stand next to it. Their 3.5 mm p
 
 ## Printing
 
-- **Shell:** face down on the bed, open back facing up. It needs no supports: the camera slot, ribs and rails all grow up from the face, and the bosses have cones under them. The floor and the side vents are at 80° because of the tilt, which prints fine.
-- **Cover:** flat, posts up.
-- **Printers (KIT, seen 2026-12-05):** Prusa Core One (250 x 220 x 270 mm) and Prusa Core One L (300 x 300 x 330 mm). The shell is 239 x 190 mm on the bed and 136 mm tall. It fits the Core One with the 239 mm side along X (250), which leaves about 5 mm each side, so a brim on that axis may not fit. The Core One L has plenty of room, so use it if one is free. The cover (233 x 158 flat) fits either. The time is not known yet; load the STLs in PrusaSlicer.
+`python hardware/slice_core_one.py` (add `--nozzle std` for a plain 0.4 nozzle) slices both parts for the KIT Prusa Core One with Prusa's own settings and Generic PLA. It puts each part in its print orientation and writes `hardware/print/<part>_<nozzle>.bgcode` (copy it to the printer's USB stick) and a `.3mf` project to open on a laptop. It needs PrusaSlicer (`brew install --cask prusaslicer`).
+
+| Part | Orientation | 0.4 high-flow nozzle | Plain 0.4 nozzle |
+|---|---|---|---|
+| Shell | face down: the screen and camera openings lie on the sheet; supports on the build plate only (the rounded face rim) | 0.25 mm SPEED: **6 h 51 min**, 353 g | 0.20 mm SPEED: **8 h 55 min**, 331 g |
+| Cover | outer face down, the two posts standing up | 0.20 mm SPEED: **2 h 55 min**, 85 g | 0.20 mm SPEED: 3 h 4 min, 85 g |
+
+These are PrusaSlicer's estimates (normal mode), all under the organisers' 10 h limit. The shell is 239 x 190 mm on the Core One's 250 x 220 bed, so it fits with about 5 mm to spare on each side; there is no brim. Print the shell first, then the cover.
 
 ## Sizes: change them, then rebuild
 
