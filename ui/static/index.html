@@ -961,9 +961,10 @@ addEventListener("keydown", e => {
 // Mock runs only: keys 1-8 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu, presence), 9 move_object, 0 reminder.
 // Standalone `python -m ui --mock` only switches the mode (1-6); under the hub the keys inject events.
 addEventListener("keydown", e => {
-  // under the hub: 7 fake fall from the motion sensor, 8 a person walks in or out, 9 moves the cup and phone, 0 fires the next reminder
+  // under the hub: 7 fake fall from the motion sensor, 8 a person walks in or out, 9 moves the cup and phone, 0 fires the next reminder,
+  // b presses the earphone button
   const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding", "7":"fall_imu", "8":"presence",
-              "9":"move_object", "0":"reminder", "[":"turn_left", "]":"turn_right" }[e.key];
+              "9":"move_object", "0":"reminder", "[":"turn_left", "]":"turn_right", "b":"earphone_button" }[e.key];
   if (m && window.debugOn) send({ type: "debug", mode: m });
 });
 if (params.get("overlay")) openOverlay();   // for screenshots

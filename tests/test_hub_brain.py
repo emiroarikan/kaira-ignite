@@ -228,3 +228,17 @@ def test_check_in_mentions_the_breathing_when_the_earphone_measured_it():
     b.handle(feats(199, 70))                                 # a fresh heart rate, but no breathing rate since 20
     said = kinds(b.handle(UiAction(ts=200, action="check_in")), SpeakRequest)[0].text
     assert "nice and steady" in said and "breathing" not in said   # an old breathing rate is not mentioned
+
+
+def test_earphone_button_is_a_hands_free_im_okay_but_never_cancels_a_call():
+    from hub.messages import EarableButton, UserUtterance
+
+    b = with_baseline()
+    b.handle(FallEvent(ts=100, confidence=0.9, source="camera"))
+    assert last_ui(b.handle(EarableButton(ts=103))).mode == "ok"          # "I'm okay" during a fall alert
+    b.handle(UiAction(ts=200, action="call"))
+    assert b.handle(EarableButton(ts=202)) == [] and b.mode == "calling"  # an accidental press keeps the call
+    b.handle(UiAction(ts=210, action="im_ok"))
+    out = b.handle(EarableButton(ts=300))                                  # nothing going on: it listens
+    assert "listening" in kinds(out, SpeakRequest)[0].text or "What can I do" in kinds(out, SpeakRequest)[0].text
+    assert "heart" in kinds(b.handle(UserUtterance(ts=305, text="how am I")), SpeakRequest)[0].text  # no wake word

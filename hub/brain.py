@@ -25,8 +25,8 @@ from . import guide
 from .reminders import Reminder, ReminderSchedule
 from .world import Track, WorldConfig, WorldModel
 from . import intent
-from .messages import (CallRequest, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SpeakRequest,
-                       StressEvent, UiAction, UiState, UserUtterance)
+from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot,
+                       SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
 
 log = logging.getLogger(__name__)
 
@@ -255,6 +255,8 @@ class Brain:
         if isinstance(msg, HeadOrientation):
             self._head = (msg.ts, msg.yaw_deg)
             return []
+        if isinstance(msg, EarableButton):
+            return self._button(msg.ts)
         return []
 
     def tick(self, now: float) -> list:
@@ -417,6 +419,17 @@ class Brain:
             return []  # nothing was asked: a plain "okay" after an answer needs no reply
         return self._say(now, "Sorry, I didn't catch that. You can ask me what's around, or where your phone is.",
                           "listening")
+
+    def _button(self, now: float) -> list:
+        """The earphone button: a hands-free "I'm okay" / "done" / "I'm listening" (no screen, no microphone needed)."""
+        if self.mode == "calling":
+            return []  # an accidental press must not cancel a call for help (the screen's I'm okay can)
+        if self.mode != "ok":
+            return self._act(UiAction(ts=now, action="im_ok"))  # fall alert, stress, breathing, an open answer
+        if self._reminder_text is not None:
+            self._asked = None
+            return self._act(UiAction(ts=now, action="im_ok"))  # "Lovely, thank you."
+        return self._say(now, self._vary("wake", WAKE_REPLIES), "listening")  # a reply needs no wake word now
 
     def _answered(self, now: float, yes: bool) -> list:
         """'Yes' / 'no' / 'okay' to the question the station just asked."""

@@ -22,8 +22,8 @@ from ui.server import UiServer
 from . import intent
 from .brain import FALL_LAST_PROMPT, FALL_PROMPT, Brain, BrainConfig, arrival_words
 from .bus import Bus
-from .messages import (CallRequest, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SpeakRequest,
-                       StressEvent, UiAction, UiState, UserUtterance)
+from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot,
+                       SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
 from .notify import Notifier
 from .reminders import ReminderSchedule
 from .mock import MockEarable, MockInjector, MockPresence, MockScene, ReplayEarable
@@ -169,7 +169,8 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     reminders = ReminderSchedule.from_file()
     bus, brain = Bus(), Brain(cfg, reminders)
     if phone_url:
-        earable = PhoneEarable(phone_url, bus.publish, publish_fall=bus.publish, publish_heading=bus.publish)
+        earable = PhoneEarable(phone_url, bus.publish, publish_fall=bus.publish, publish_heading=bus.publish,
+                               publish_button=bus.publish)
         log.info("earable: real OpenEarable through the phone relay at %s", phone_url)
     elif replay:
         earable = ReplayEarable(bus)
@@ -210,10 +211,10 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, "
-             "8 person walks in or out, 9 move the cup and the phone, 0 next reminder)", host, port)
+             "8 person walks in or out, 9 move the cup and the phone, 0 next reminder, b earphone button)", host, port)
 
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance,
-                            HeadOrientation)
+                            HeadOrientation, EarableButton)
     speaker = _make_speaker(ui, voice, earable, audio_out, brain)
     listener = _make_listener(bus, ui, speaker, listen, brain) if listen else None
     q_screen, q_voice = bus.subscribe(UiState), bus.subscribe(SpeakRequest)

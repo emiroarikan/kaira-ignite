@@ -13,7 +13,8 @@ from earable.pipeline import EarableProcessor
 from earable.replay import FixturePlayer
 
 from .bus import Bus
-from .messages import FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SeenObject, UiAction, UiState
+from .messages import (EarableButton, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot, SeenObject, UiAction,
+                       UiState)
 
 log = logging.getLogger(__name__)
 
@@ -209,3 +210,5 @@ class MockInjector:
             log.info("fake head turned %s (yaw %.0f deg)", name.split("_")[1], self.earable.yaw)
         elif name == "reminder" and self.reminders:
             self.reminders.trigger_next()
+        elif name == "earphone_button":
+            self.bus.publish(EarableButton(ts=now))
