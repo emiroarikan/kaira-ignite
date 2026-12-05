@@ -18,9 +18,10 @@ import logging
 import time
 from typing import Any, Callable, Optional
 
-from hub.messages import FallEvent
+from hub.messages import FallEvent, HeadOrientation
 
 from .fall import FallWatcher, WornHistory
+from .heading import HeadingTracker
 from .messages import EarableFeatures, SignalChunk
 from .pipeline import EarableProcessor
 
@@ -42,7 +43,8 @@ def _default_client(url: str) -> Any:
 
 
 def pick_sensors(sensors: list) -> dict[str, tuple[str, list[str]]]:
-    """sensor_id -> (sensor_id, our channel names) for the PPG and the main (non bone-conduction) accelerometer."""
+    """sensor_id -> (sensor_id, our channel names) for the PPG, the main (non bone-conduction) accelerometer, and the
+    IMU's gyroscope and magnetometer (head direction, earable/heading.py)."""
     out: dict[str, tuple[str, list[str]]] = {}
     acc_done = False
     for s in sorted(sensors, key=lambda s: s.sensor_id):
@@ -52,6 +54,10 @@ def pick_sensors(sensors: list) -> dict[str, tuple[str, list[str]]]:
         elif sid.startswith("accelerometer") and "bone" not in name and not acc_done:
             out[sid] = (sid, [f"acc.{a.lower()}" for a in s.axis_names])
             acc_done = True
+        elif sid.startswith("gyroscope"):
+            out[sid] = (sid, [f"gyro.{a.lower()}" for a in s.axis_names])
+        elif sid.startswith("magnetometer"):
+            out[sid] = (sid, [f"mag.{a.lower()}" for a in s.axis_names])
     return out
 
 
@@ -68,7 +74,12 @@ class PhoneEarable:
         client_factory: Callable[[str], Any] = _default_client,
         publish_fall: Optional[Callable[[FallEvent], None]] = None,
         worn_kwargs: Optional[dict] = None,
+        publish_heading: Optional[Callable[[HeadOrientation], None]] = None,
     ) -> None:
+        self.publish_heading = publish_heading  # HeadOrientation about 5 times a second (None: not tracked)
+        self.heading = HeadingTracker()
+        self._imu: dict[str, list[float]] = {}  # last acc / mag sample for the heading tracker
+        self._heading_sent = 0.0
         self.url, self.publish = url, publish
         self.period_s, self.stall_s, self.stale_s, self.retry_s = period_s, stall_s, stale_s, retry_s
         self.close_s = close_s  # longest wait for the socket to close before reconnecting
@@ -200,9 +211,15 @@ class PhoneEarable:
     async def _pump(self, sub: Any, chans: list[str]) -> None:
         is_ppg = chans[0].startswith("ppg.")
         is_acc = chans[0].startswith("acc.")
+        kind = chans[0].split(".")[0]
         async for ev in sub:
             data = ev.data
             ts, values = data["timestamp"] / 1e6, data["values"]  # device time in microseconds
+            if kind in ("gyro", "mag"):  # head direction only, not the heart-rate pipeline
+                self._head(kind, ts, values)
+                continue
+            if is_acc:
+                self._imu["acc"] = [float(v) for v in values]
             for ch, v in zip(chans, values):
                 self.proc.push(SignalChunk(ts, FS_HZ, ch, [float(v)]))
             if is_acc:
@@ -215,6 +232,19 @@ class PhoneEarable:
                 self._ppg_this_session += 1
                 self._ppg_count += 1
                 self._last_ppg = self._session_ppg = now
+
+    def _head(self, kind: str, ts: float, values: list) -> None:
+        if kind == "mag":
+            self._imu["mag"] = [float(v) for v in values]
+            return
+        if self.publish_heading is None or "acc" not in self._imu:
+            return
+        self.heading.update(ts, self._imu["acc"], [float(v) for v in values], self._imu.get("mag"))
+        now = time.time()
+        if now - self._heading_sent >= 0.2:
+            self._heading_sent = now
+            self.publish_heading(HeadOrientation(ts=now, yaw_deg=round(self.heading.yaw_deg, 1),
+                                                 still=self.heading.still, mag_ok=self.heading.mag_ok))
 
     async def _watchdog(self) -> None:
         while True:

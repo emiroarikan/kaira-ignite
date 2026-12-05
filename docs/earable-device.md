@@ -164,3 +164,9 @@ Analysed 2026-12-05 from `data/eduroam_dropout_*`, `data/eduroam_rest_2min_*` an
 6. **If the stream must survive an outage for analysis**, record on the earphone's SD card (`stream&record`, `docs/earable-device.md` section 3) next to streaming. Not needed for the demo.
 
 The numbers come from a short ad-hoc script over the raw files named above (arrival time against device timestamp, ping lines against stall times); `python -m earable.eval_rest` covers the heart-rate side.
+
+## 10. Head direction from the IMU (earable/heading.py)
+
+The phone reader now also subscribes the gyroscope and magnetometer of the 9-axis IMU (they stream with `9-Axis IMU 50.0 stream`) and feeds `HeadingTracker`: yaw = gyro rate about gravity (works however the earphone sits), gyro bias learned while still, slow magnetometer correction only while the field strength looks normal. The hub publishes it as `HeadOrientation` and aligns it to the room when the person taps the screen.
+
+Checked: synthetic turns at random mountings (tests/test_earable_heading.py); the 60 s rest recording stays within 1-2 degrees while still. **Not checked on a real turn yet.** To check the sign: `python earable/probe.py record ws://<phone-ip>:8765/ws --seconds 30`, sit facing a wall, turn the head 90 degrees to the right and back twice, then `python -m earable.heading data/<file>.jsonl`: the yaw should go to about -90 and back. If it goes to +90, set `EARABLE_YAW_SIGN=-1` in `.env`.
