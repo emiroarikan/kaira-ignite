@@ -466,9 +466,20 @@ class Brain:
 
     def _map(self, now: float) -> list[dict]:
         me = self._me(now)
-        return self.world.map_items(now, skip_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
+        return self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
 
-    def _where_words(self, t: Track) -> str:
+    def _from_person(self, me: Optional[Track], t: Track) -> Optional[tuple[float, float]]:
+        """(right_m, forward_m) of a thing as the PERSON sees it, assuming they face the station (the camera is on
+        the station, not on the person). None when either position is unknown."""
+        if me is None or me.pos() is None or t.pos() is None:
+            return None
+        (pl, pd), (ol, od) = me.pos(), t.pos()
+        return -(ol - pl), pd - od  # their right is the camera's left; forward = towards the station
+
+    def _where_words(self, t: Track, me: Optional[Track] = None) -> str:
+        rel = self._from_person(me, t)
+        if rel is not None:
+            return f"{_with_article(friendly(t.label))} {guide.around_words(*rel, self.cfg.step_m)}"
         part = f"{_with_article(friendly(t.label))} {direction_words(-self.world.image_x(t))}"
         dist = distance_words(t.distance_m)
         if dist:
@@ -480,12 +491,17 @@ class Brain:
         if snap is None or now - snap.ts > self.cfg.scene_fresh_s:
             return self._say(now, "I'm sorry, my eyes aren't ready yet. Ask me again a little later.", "listening")
         me = self._me(now)
+        located = me is not None and me.pos() is not None
         things = [t for t in self.world.things(now, include_people=True) if t is not me]
+        if located:  # nearest to the person first, not nearest to the station
+            things.sort(key=lambda t: math.hypot(*self._from_person(me, t)) if t.pos() else math.inf)
         in_view = [t for t in things if t.ts == snap.ts]
         remembered = [t for t in things if t.ts != snap.ts and t.label != "person" and now - t.ts <= self.cfg.remember_s]
         if in_view:
-            parts = [self._where_words(t) for t in in_view[:self.cfg.scene_say_max]]
+            parts = [self._where_words(t, me if located else None) for t in in_view[:self.cfg.scene_say_max]]
             text = "I can see " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]) + "."
+            if not located:  # the directions are from the station's side then: say so
+                text = "I can't see where you are, so imagine standing in front of me. " + text
         else:
             text = "I can't see anything I recognise right now."
         if remembered:  # the twin remembers what is hidden or out of view

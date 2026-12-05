@@ -145,18 +145,23 @@ class WorldModel:
             return None
         return min(cands, key=lambda t: (-round(t.ts, 1), t.distance_m if t.distance_m is not None else math.inf))
 
-    def map_items(self, now: float, skip_id: Optional[int] = None, limit: int = 8, moved_s: float = 6.0) -> list[dict]:
-        """For the screen's map, in VIEWER coordinates (x mirrored: the camera faces the person)."""
-        items = []
+    def map_items(self, now: float, you_id: Optional[int] = None, limit: int = 8, moved_s: float = 6.0) -> list[dict]:
+        """For the screen's map, in VIEWER coordinates (x mirrored: the camera faces the person). The map is the
+        station's top view (the camera is on the station); `you_id` marks the person it talks to ("you": True)."""
+        items, you = [], None
         for t in self.things(now, include_people=True):
-            if t.id == skip_id or (t.label == "person" and not self.visible(t, now)):
+            if t.label == "person" and not self.visible(t, now):
                 continue
-            items.append({"id": t.id, "label": t.label, "x": round(-self.image_x(t), 2),
-                          "distance_m": None if t.distance_m is None else round(t.distance_m, 2),
-                          "visible": self.visible(t, now), "age_s": round(now - t.ts, 1),
-                          "moved": t.moved_ts is not None and now - t.moved_ts <= moved_s})
+            item = {"id": t.id, "label": t.label, "x": round(-self.image_x(t), 2),
+                    "distance_m": None if t.distance_m is None else round(t.distance_m, 2),
+                    "visible": self.visible(t, now), "age_s": round(now - t.ts, 1),
+                    "moved": t.moved_ts is not None and now - t.moved_ts <= moved_s}
+            if t.id == you_id:
+                you = {**item, "label": "you", "you": True}
+            else:
+                items.append(item)
         visible_first = sorted(items, key=lambda i: not i["visible"])
-        return visible_first[:limit]
+        return ([you] if you else []) + visible_first[:limit]
 
     def image_x(self, t: Track) -> float:
         """Image x of the smoothed position (falls back to the last raw x without depth)."""

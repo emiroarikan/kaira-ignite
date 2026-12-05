@@ -54,17 +54,18 @@ def test_describe_speaks_in_viewer_coordinates_nearest_first_and_times_out():
     b = Brain(CFG)
     b.handle(SceneSnapshot(ts=100, objects=[
         obj("chair", 0.0, 2.0), obj("cup", 0.2, 0.6), obj("tv", -0.7, 3.0), obj("person", 0.0, 1.8),
-        obj("person", 0.5, 2.5),  # the nearest person is the one asking and is left out; this one is not
+        obj("person", 0.5, 2.5),  # the nearest person is "you" (located by the camera on the station); this one is not
         obj("cell phone", 0.1, 1.0, conf=0.3)]))  # the phone is not sure enough
     out = b.handle(UiAction(ts=101, action="describe"))
     ui = last_ui(out)
     assert b.mode == "describe" and ui.mode == "describe" and ui.expression == "listening"
-    assert [o["label"] for o in ui.scene] == ["cup", "chair", "person", "tv"]
-    assert ui.scene[0]["x"] == -0.2 and ui.scene[3]["x"] == 0.7  # mirrored
+    assert [o["label"] for o in ui.scene] == ["you", "cup", "chair", "person", "tv"]   # the map shows where you are
+    assert ui.scene[0]["you"] and ui.scene[1]["x"] == -0.2 and ui.scene[4]["x"] == 0.7  # mirrored
     text = spoken(out)
-    assert text == ("I can see a cup a little to your left within arm's reach, a chair in front of you about "
-                    "two metres away, someone on your left about two and a half metres away, and a television "
-                    "on your right about three metres away.")
+    # You stand 1.8 m in front of the station, facing it: directions are from where YOU are, nearest to you first.
+    assert text == ("I can see a chair behind you, within reach, someone behind you on the left, about two steps "
+                    "away, a cup ahead of you, about two steps away, and a television behind you on the right, "
+                    "about three steps away.")
     assert ui.message == text
     assert b.tick(105)[-1].mode == "describe"
     ui = b.tick(131)[-1]  # describe_s = 30 (the live map stays a while)
@@ -78,7 +79,8 @@ def test_describe_nothing_seen_and_nobody_in_view():
     b = Brain(CFG)
     b.handle(SceneSnapshot(ts=100, objects=[obj("apple", 0.0, None)]))
     text = spoken(b.handle(UiAction(ts=101, action="describe")))
-    assert text == "I can see an apple in front of you."
+    # nobody located: say so, then directions as seen from the station
+    assert text == "I can't see where you are, so imagine standing in front of me. I can see an apple in front of you."
 
 
 def test_find_needs_a_target_and_only_works_from_ok():
@@ -298,6 +300,17 @@ def test_describe_mentions_what_is_out_of_sight():
     for t in range(104, 110):  # someone stands in front of the table: phone and table hidden
         b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.5)]))
     text = spoken(b.handle(UiAction(ts=110, action="describe")))
-    assert text.startswith("I can see a cup") and "Out of sight, I remember" in text and "phone near the table" in text
+    assert "I can see a cup" in text and "Out of sight, I remember" in text and "phone near the table" in text
     scene = last_ui(b.tick(110)).scene
     assert {i["label"]: i["visible"] for i in scene} == {"cup": True, "cell phone": False, "dining table": False}
+
+
+def test_directions_follow_the_person_around_the_room():
+    """The camera is on the station: the same cup is 'on your right' or 'on your left' depending on where you stand."""
+    def describe_from(person_x):
+        b = Brain(CFG)
+        for t in range(100, 103):
+            b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 2.0), obj("person", person_x, 2.0)]))
+        return spoken(b.handle(UiAction(ts=103, action="describe")))
+    assert "cup on your right" in describe_from(0.6)    # you stand on the camera's right: the cup is to your right
+    assert "cup on your left" in describe_from(-0.6)

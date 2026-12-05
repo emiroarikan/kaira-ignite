@@ -58,3 +58,26 @@ def nudge_words(right_m: float, forward_m: float) -> str:
     if abs(right_m) >= abs(forward_m):
         return f"A little more to your {'right' if right_m >= 0 else 'left'}"
     return "A little further towards me" if forward_m > 0 else "A little back, away from me"
+
+
+def around_words(right_m: float, forward_m: float, step_m: float = STEP_M) -> str:
+    """Where a thing is around the PERSON (who faces the station: forward = towards the station), in plain words:
+    'ahead of you, about two steps away', 'on your right, within reach', 'behind you on the left, ...'."""
+    a = math.degrees(math.atan2(right_m, forward_m))  # 0 = ahead, 90 = right, +-180 = behind
+    side = "right" if a >= 0 else "left"
+    b = abs(a)
+    if b < 22.5:
+        where = "ahead of you"
+    elif b < 67.5:
+        where = f"ahead on your {side}"
+    elif b < 112.5:
+        where = f"on your {side}"
+    elif b < 157.5:
+        where = f"behind you on the {side}"
+    else:
+        where = "behind you"
+    d = math.hypot(right_m, forward_m)
+    if d < NEAR_M + 0.3:
+        return f"{where}, within reach"
+    n = max(1, round(d / step_m))
+    return f"{where}, about {_n(n)} step{'s' if n > 1 else ''} away"

@@ -29,7 +29,7 @@ def test_wake_word_then_find_and_describe():
     out = say(b, 93, "Kaira, where is my phone?")
     assert mode(out) == "find" and "Your phone is" in spoken(out)
     out = say(b, 95, "Kaira, what's around me")          # a new question replaces the open answer
-    assert mode(out) == "describe" and spoken(out).startswith("I can see a phone")
+    assert mode(out) == "describe" and "I can see a phone" in spoken(out)
     out = say(b, 97, "thank you")                         # a reply right after it spoke: no wake word needed
     assert mode(out) == "ok"
 

@@ -180,6 +180,8 @@
   /* live map (digital twin): chips keep their id, glide to new places, remembered ones are dimmed, moved ones pulse */
   .chip.live { transition:transform .9s cubic-bezier(.3,.7,.3,1), opacity .5s; }
   .chip.remembered { opacity:.55; border-style:dashed; }
+  .chip.you { background:var(--accent); border-color:#fff; color:#102; }
+  .chip.you svg { stroke:#102; }
   .chip.leaving { opacity:0; }
   .chip.moved::after { content:""; position:absolute; inset:-7px; border-radius:999px; border:3px solid var(--accent);
                        animation:moved 1.3s ease-out infinite; pointer-events:none; }
@@ -546,7 +548,10 @@ function drawMap(scene) {
     } else el.classList.add("live");                       // already on the map: glide, don't pop again
     const seen = o.visible === false && o.age_s != null ? ago(o.age_s) : "";
     const sub = [d == null ? "" : `${d < 10 ? d.toFixed(1) : Math.round(d)} m`, seen].filter(Boolean).join(" · ");
-    const html = `${icon(o.label)}<div><b>${nice(o.label)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+    // "you": the person the station talks to, located by the camera on the station (not a camera on the person)
+    const html = o.you ? `${icon("person")}<div><b>You</b></div>`
+                       : `${icon(o.label)}<div><b>${nice(o.label)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
+    el.classList.toggle("you", !!o.you);
     if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
     el.classList.toggle("remembered", o.visible === false);
     el.classList.toggle("moved", !!o.moved);
