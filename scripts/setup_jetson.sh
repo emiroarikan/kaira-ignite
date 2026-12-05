@@ -15,8 +15,8 @@ echo "== Python venv"
 echo "== Piper voice"
 VOICE="${PIPER_VOICE:-en_US-lessac-medium}"
 [[ -f "models/piper/$VOICE.onnx" ]] || bash scripts/download_piper_voice.sh "$VOICE"
-.venv/bin/python -m voice "Hello, it's lovely to see you." -o /tmp/kaira_hello.wav >/dev/null 2>&1 \
-  && echo "piper ok: /tmp/kaira_hello.wav (play it: aplay /tmp/kaira_hello.wav)" || echo "!! piper did not run (TTS_BACKEND=piper in .env?)"
+TTS_BACKEND=piper .venv/bin/python -m voice "Hello, it's lovely to see you." -o /tmp/kaira_hello.wav >/dev/null 2>&1 \
+  && echo "piper ok: /tmp/kaira_hello.wav (play it: aplay /tmp/kaira_hello.wav)" || echo "!! piper did not run (see the error: run the command by hand)"
 
 echo "== OAK camera model (downloads once, then cached; needs the camera plugged in)"
 if .venv/bin/python -c "import depthai as d, sys; sys.exit(0 if d.Device.getAllAvailableDevices() else 1)"; then
