@@ -104,6 +104,14 @@ def test_im_ok_cancels_and_blocks_the_same_fall():
     assert b.handle(FallEvent(ts=130, confidence=0.9, source="imu"))  # a new one
 
 
+def test_no_stress_alert_right_after_a_fall_is_cleared():
+    b = with_baseline()
+    b.handle(FallEvent(ts=100, confidence=0.9, source="camera"))
+    b.handle(UiAction(ts=110, action="im_ok"))
+    out = run(b, 111, 125, 90)  # pulse still raised after the fall
+    assert not kinds(out, StressEvent) and b.mode == "ok"
+
+
 def test_low_confidence_fall_is_ignored():
     assert not with_baseline().handle(FallEvent(ts=100, confidence=0.3, source="camera"))
 

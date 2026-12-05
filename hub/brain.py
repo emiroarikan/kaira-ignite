@@ -174,8 +174,8 @@ class Brain:
             if fell:
                 self._fall_ignore_until = now + self.cfg.fall_ignore_after_ok_s
                 self._fall_seen.clear()
-            else:
-                self._cooldown_until = now + self.cfg.cooldown_s
+            # Also after a fall: the pulse is still up from the scare, and that is not a stress episode.
+            self._cooldown_until = now + self.cfg.cooldown_s
             self._deadline = None
             return self._enter("ok", now, "Good. I am glad you are okay.")
         if a.action == "call" and self.mode != "calling":
