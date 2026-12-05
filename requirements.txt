@@ -7,6 +7,8 @@ scipy>=1.10
 open-wearables>=0.2.1
 # depthai: OAK-D Lite camera, person detection runs on the camera (vision/oak.py). Wheels for macOS and aarch64
 depthai>=3.13
+# opencv-python-headless: draws the person boxes on the /camera debug view (vision/oak.py); abi3 aarch64 wheel
+opencv-python-headless>=4.8
 # pytest: smoke tests
 pytest>=8
 pytest-asyncio>=0.24

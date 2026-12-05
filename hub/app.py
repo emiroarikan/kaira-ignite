@@ -78,12 +78,15 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
 
     presence = MockPresence(bus)  # key 8: a fake person; with --oak the real camera runs next to it
     sources = [earable.run(), presence.run()]
+    camera = None
     if oak:
         from vision.oak import OakPresence
 
-        sources.append(OakPresence(bus.publish).run())
-        log.info("vision: OAK-D person detection, the eyes follow the closest person")
-    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence))
+        detector = OakPresence(bus.publish, preview=True)
+        sources.append(detector.run())
+        camera = lambda: detector.latest_jpeg  # noqa: E731
+        log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
+    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence), camera=camera)
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()

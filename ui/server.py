@@ -5,6 +5,7 @@ ui -> hub: ``on_action`` is called with ``{"ts": float, "action": str}`` (``UiAc
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -23,13 +24,20 @@ ACTIONS = ("im_ok", "call", "check_in", "relax", "describe")
 
 ActionHandler = Callable[[dict], Awaitable[None]]
 DebugHandler = Callable[[str], Awaitable[None]]
+CameraSource = Callable[[], Optional[bytes]]  # latest JPEG with the detections drawn on, or None
+
+CAMERA_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>KAIRA camera</title>
+<style>body{margin:0;background:#111;color:#ddd;font:16px system-ui;display:flex;flex-direction:column;height:100vh}
+p{margin:8px 12px}img{flex:1;min-height:0;width:100%;object-fit:contain}</style></head>
+<body><p>What the companion sees: green is the person the eyes follow</p><img src="/camera.mjpg"></body></html>"""
 
 
 class UiServer:
     def __init__(self, on_action: Optional[ActionHandler] = None, debug: bool = False,
-                 on_debug: Optional[DebugHandler] = None) -> None:
+                 on_debug: Optional[DebugHandler] = None, camera: Optional[CameraSource] = None) -> None:
         self.on_action = on_action
         self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
+        self.camera = camera      # /camera shows it (debug view of the person detector)
         self.debug = debug  # debug keys 1-7 (mock runs only, see index.html)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
                             "countdown_s": None, "expression": None, "gaze_x": None}
@@ -40,11 +48,37 @@ class UiServer:
         self.app.add_routes([
             web.get("/", self._index),
             web.get("/ws", self._ws),
+            web.get("/camera", self._camera_page),
+            web.get("/camera.mjpg", self._camera_stream),
             web.static("/static", STATIC),
         ])
 
     async def _index(self, request: web.Request) -> web.FileResponse:
         return web.FileResponse(STATIC / "index.html")
+
+    async def _camera_page(self, request: web.Request) -> web.Response:
+        if not self.camera:
+            return web.Response(text="No camera: start the hub with --oak", status=404)
+        return web.Response(text=CAMERA_PAGE, content_type="text/html")
+
+    async def _camera_stream(self, request: web.Request) -> web.StreamResponse:
+        if not self.camera:
+            raise web.HTTPNotFound()
+        resp = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame",
+                                           "Cache-Control": "no-cache"})
+        await resp.prepare(request)
+        last = None
+        try:
+            while True:
+                jpg = self.camera()
+                if jpg is not None and jpg is not last:
+                    last = jpg
+                    await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                     + str(len(jpg)).encode() + b"\r\n\r\n" + jpg + b"\r\n")
+                await asyncio.sleep(0.04)
+        except (ConnectionError, asyncio.CancelledError):
+            pass
+        return resp
 
     async def push_state(
         self, mode: str, message: str, hr_bpm: Optional[float] = None, countdown_s: Optional[int] = None,
