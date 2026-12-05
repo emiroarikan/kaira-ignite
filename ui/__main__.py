@@ -11,6 +11,16 @@ from ui.mock import run_mock
 from ui.server import MESSAGES, UiServer
 
 
+# Standalone mock answers for "find": what the hub would say, and the pointer it would send.
+CANNED_FIND = {
+    "cell phone": ("Your phone is on your left, near the table, about one and a half metres from me. "
+                   "I saw it two minutes ago.",
+                   {"label": "cell phone", "x": -0.5, "distance_m": 1.6, "age_s": 120.0}),
+    "cup": ("Your cup is a little to your left, near the table, about two metres from me. I saw it just now.",
+            {"label": "cup", "x": -0.22, "distance_m": 1.7, "age_s": 3.0}),
+}
+
+
 async def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--mock", action="store_true", help="fake heart rate; keys 1-6 switch mode (7 only does something under the hub)")
@@ -28,6 +38,20 @@ async def main() -> None:
             await server.push_state("calling", MESSAGES["calling"], server.state.get("hr_bpm"))
         elif action["action"] == "relax":
             await server.push_state("breathing", MESSAGES["breathing"], server.state.get("hr_bpm"))
+        elif action["action"] == "describe":
+            text = ("I can see a cup a little to your left within arm's reach, a chair in front of you about "
+                    "two metres away, and a television on your right about three metres away.")
+            await server.push_state("describe", text, server.state.get("hr_bpm"), expression="listening", scene=[
+                {"label": "cup", "x": -0.2, "distance_m": 0.7}, {"label": "chair", "x": 0.0, "distance_m": 2.0},
+                {"label": "tv", "x": 0.7, "distance_m": 3.0}])
+        elif action["action"] == "find":
+            target = action.get("target") or "cell phone"
+            if target in CANNED_FIND:
+                text, pointer = CANNED_FIND[target]
+                await server.push_state("find", text, server.state.get("hr_bpm"), expression="happy", pointer=pointer)
+            else:
+                text = f"I haven't seen your {target} yet. If you hold it up in front of me, I'll remember where it is."
+                await server.push_state("find", text, server.state.get("hr_bpm"), expression="listening")
 
     server = UiServer(on_action=on_action, debug=args.mock)
     runner = web.AppRunner(server.app)

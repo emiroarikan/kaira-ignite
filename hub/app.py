@@ -13,14 +13,15 @@ from ui.server import UiServer
 
 from .brain import Brain, BrainConfig
 from .bus import Bus
-from .messages import CallRequest, FallEvent, PresenceEvent, SpeakRequest, StressEvent, UiAction, UiState
-from .mock import MockEarable, MockInjector, MockPresence, ReplayEarable
+from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SpeakRequest, StressEvent, UiAction,
+                       UiState)
+from .mock import MockEarable, MockInjector, MockPresence, MockScene, ReplayEarable
 
 log = logging.getLogger(__name__)
 
 
 async def _brain_loop(bus: Bus, brain: Brain) -> None:
-    q = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent)
+    q = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot)
     while True:
         for out in brain.handle(await q.get()):
             bus.publish(out)
@@ -37,7 +38,7 @@ async def _ui_adapter(bus: Bus, ui: UiServer) -> None:
     q = bus.subscribe(UiState)
     while True:
         s: UiState = await q.get()
-        await ui.push_state(s.mode, s.message, s.hr_bpm, s.countdown_s, s.expression, s.gaze_x)
+        await ui.push_state(s.mode, s.message, s.hr_bpm, s.countdown_s, s.expression, s.gaze_x, s.scene, s.pointer)
 
 
 async def _mock_voice(bus: Bus) -> None:
@@ -74,10 +75,11 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         earable = MockEarable(bus)
 
     async def on_action(a: dict) -> None:
-        bus.publish(UiAction(ts=a["ts"], action=a["action"]))
+        bus.publish(UiAction(ts=a["ts"], action=a["action"], target=a.get("target")))
 
     presence = MockPresence(bus)  # key 8: a fake person; with --oak the real camera runs next to it
-    sources = [earable.run(), presence.run()]
+    scene = None if oak else MockScene(bus, presence)  # with --oak the camera publishes the snapshots
+    sources = [earable.run(), presence.run()] + ([scene.run()] if scene else [])
     camera = None
     if oak:
         from vision.oak import OakPresence
@@ -86,12 +88,12 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         sources.append(detector.run())
         camera = lambda: detector.latest_jpeg  # noqa: E731
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
-    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence), camera=camera)
+    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene), camera=camera)
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
     log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, "
-             "8 person walks in or out)", host, port)
+             "8 person walks in or out, 9 move the cup and the phone)", host, port)
 
     tasks = [asyncio.create_task(c) for c in (
         _brain_loop(bus, brain), _ticker(bus, brain), _ui_adapter(bus, ui), _mock_voice(bus),

@@ -20,7 +20,8 @@ from typing import Optional
 
 from earable.messages import EarableFeatures
 
-from .messages import CallRequest, FallEvent, PresenceEvent, SpeakRequest, StressEvent, UiAction, UiState
+from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SeenObject, SpeakRequest, StressEvent,
+                       UiAction, UiState)
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +32,8 @@ MESSAGES = {
     "fall_alert": "Are you alright?",
     "calling": "I'm getting someone to help you",
     "guiding": "Come back to me, I'm over here",
+    "describe": "Let me look around",
+    "find": "Let me think where it was",
 }
 
 # The face when nothing special is going on in a mode; a short-lived expression can override it.
@@ -41,7 +44,82 @@ EXPRESSIONS = {
     "fall_alert": "concerned",
     "calling": "concerned",
     "guiding": "listening",
+    "describe": "listening",
+    "find": "listening",
 }
+
+# ---- words for what the camera sees (T-19). Everything said or shown uses VIEWER coordinates:
+# viewer_x = -camera_x, because the camera faces the person (image left is their right).
+NAMES = {"cell phone": "phone", "tv": "television", "dining table": "table", "potted plant": "plant",
+         "couch": "sofa", "person": "someone"}
+ALIASES = {"phone": "cell phone", "mobile": "cell phone", "mobile phone": "cell phone", "cellphone": "cell phone",
+           "smartphone": "cell phone", "television": "tv", "telly": "tv", "table": "dining table",
+           "plant": "potted plant", "sofa": "couch", "mug": "cup", "glass": "wine glass",
+           "controller": "remote", "remote control": "remote", "tv remote": "remote"}
+FURNITURE = ("dining table", "chair", "couch", "bed", "tv")
+NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven",
+                "twelve"]
+
+
+def friendly(label: str) -> str:
+    return NAMES.get(label, label)
+
+
+def _number(n: int) -> str:
+    return NUMBER_WORDS[n] if 0 <= n < len(NUMBER_WORDS) else str(n)
+
+
+def _with_article(name: str) -> str:
+    if name == "someone":
+        return name
+    return ("an " if name[0] in "aeiou" else "a ") + name
+
+
+def direction_words(viewer_x: float) -> str:
+    if viewer_x < -0.33:
+        return "on your left"
+    if viewer_x < -0.12:
+        return "a little to your left"
+    if viewer_x <= 0.12:
+        return "in front of you"
+    if viewer_x <= 0.33:
+        return "a little to your right"
+    return "on your right"
+
+
+def distance_words(d: Optional[float]) -> Optional[str]:
+    """'within arm's reach' / 'about one and a half metres'; None when the distance is unknown."""
+    if d is None:
+        return None
+    if d < 0.8:
+        return "within arm's reach"
+    half = max(2, round(d * 2))  # in half metres, never below one metre here
+    whole, odd = divmod(half, 2)
+    if not odd:
+        return f"about {_number(whole)} metre{'' if whole == 1 else 's'}"
+    return f"about {_number(whole)} and a half metres"
+
+
+def age_words(age_s: float) -> str:
+    if age_s < 20:
+        return "just now"
+    if age_s < 90:
+        return "a minute ago"
+    if age_s > 3600:
+        return "over an hour ago"
+    return f"{_number(max(2, round(age_s / 60)))} minutes ago"
+
+
+def _dist(d: Optional[float]) -> float:
+    return math.inf if d is None else d
+
+
+@dataclass
+class _Memory:
+    ts: float
+    x: float                      # camera coordinates; mirrored when shown or said
+    distance_m: Optional[float]
+    near: Optional[str] = None    # a piece of furniture next to it in the same snapshot
 
 
 @dataclass
@@ -68,6 +146,13 @@ class BrainConfig:
     greet_after_s: float = 120.0     # nobody seen for this long: greet the person when they come back
     gaze_stale_s: float = 2.0        # no PresenceEvent for this long: the eyes stop following
     expression_s: float = 6.0        # how long a short-lived expression (happy, listening) stays
+    describe_s: float = 12.0         # how long the "what I see" screen stays
+    find_s: float = 12.0             # ... and the "where is it" screen
+    scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
+    scene_min_conf: float = 0.5
+    scene_max_objects: int = 6
+    near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
+    near_dd: float = 0.6
 
     @classmethod
     def demo(cls) -> "BrainConfig":
@@ -98,6 +183,11 @@ class Brain:
         self._ui_ts = 0.0
         self._expr: Optional[str] = None
         self._expr_until = 0.0
+        self._scene: Optional[SceneSnapshot] = None
+        self._memory: dict[str, _Memory] = {}
+        self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
+        self._scene_ui: Optional[list[dict]] = None
+        self._pointer_ui: Optional[dict] = None
 
     # ---- input ----
     def handle(self, msg: object) -> list:
@@ -109,6 +199,8 @@ class Brain:
             return self._action(msg)
         if isinstance(msg, PresenceEvent):
             return self._presence(msg)
+        if isinstance(msg, SceneSnapshot):
+            self._remember(msg)
         return []
 
     def tick(self, now: float) -> list:
@@ -127,6 +219,9 @@ class Brain:
                                    expr="happy")
         elif self.mode == "breathing" and now - self._mode_since >= c.breathing_max_s:
             out += self._finish_breathing(now, calmed=False)
+        elif self.mode in ("describe", "find"):
+            if now - self._mode_since >= (c.describe_s if self.mode == "describe" else c.find_s):
+                self._enter_quietly("ok", now)
         elif self.mode == "fall_alert" and self._deadline is not None:
             if now >= self._deadline:
                 self._deadline = None
@@ -154,7 +249,7 @@ class Brain:
                 log.info("baseline heart rate: %.0f bpm", self.baseline)
             return []
         ratio = f.hr_bpm / self.baseline
-        if self.mode == "ok":
+        if self.mode in ("ok", "describe", "find"):  # stress takes over from the looking screens
             if ratio >= c.stress_ratio:
                 self._above_since = self._above_since if self._above_since is not None else now
                 if now - self._above_since >= c.stress_hold_s and now >= self._cooldown_until:
@@ -242,9 +337,86 @@ class Brain:
             self._cooldown_until = now + self.cfg.relax_s + self.cfg.cooldown_s
             return self._enter("breathing", now, "Let's breathe together. In slowly through your nose, "
                                                  "and gently out.")
-        if a.action == "describe":  # T-19: vision answers this; until it does, say so honestly
-            return self._say(now, "I'm sorry, my eyes aren't ready yet. Ask me again a little later.", "listening")
+        if a.action == "describe":
+            return self._describe(now)
+        if a.action == "find":
+            return self._find(now, a.target)
         return []
+
+    # ---- vision: what do I see, where is it (T-19) ----
+    def _remember(self, snap: SceneSnapshot) -> None:
+        """Keep the latest snapshot and, per label, where it was last seen (people are not remembered)."""
+        self._scene = snap
+        seen = [o for o in snap.objects if o.confidence >= self.cfg.scene_min_conf]
+        furniture = [o for o in seen if o.label in FURNITURE]
+        for o in seen:
+            if o.label == "person":
+                continue
+            old = self._memory.get(o.label)
+            if old is not None and old.ts == snap.ts and _dist(old.distance_m) <= _dist(o.distance_m):
+                continue  # several of one kind in one frame: remember the nearest
+            self._memory[o.label] = _Memory(snap.ts, o.x, o.distance_m, self._near(o, furniture))
+
+    def _near(self, o: SeenObject, furniture: list[SeenObject]) -> Optional[str]:
+        best, best_dx = None, 0.0
+        for f in furniture:
+            if f.label == o.label or o.distance_m is None or f.distance_m is None:
+                continue
+            dx = abs(f.x - o.x)
+            if dx <= self.cfg.near_dx and abs(f.distance_m - o.distance_m) <= self.cfg.near_dd \
+                    and (best is None or dx < best_dx):
+                best, best_dx = f.label, dx
+        return best
+
+    def _describe(self, now: float) -> list:
+        snap = self._scene
+        if snap is None or now - snap.ts > self.cfg.scene_fresh_s:
+            return self._say(now, "I'm sorry, my eyes aren't ready yet. Ask me again a little later.", "listening")
+        seen = [o for o in snap.objects if o.confidence >= self.cfg.scene_min_conf]
+        seen.sort(key=lambda o: _dist(o.distance_m))
+        seen = seen[:self.cfg.scene_max_objects]
+        scene = [{"label": o.label, "x": round(-o.x, 2), "distance_m": o.distance_m} for o in seen]
+        if not seen:
+            text = "I can't see anything I recognise right now."
+        else:
+            parts = []
+            for o in seen:
+                part = f"{_with_article(friendly(o.label))} {direction_words(-o.x)}"
+                dist = distance_words(o.distance_m)
+                if dist:
+                    part += f" {dist}" if dist.startswith("within") else f" {dist} away"
+                parts.append(part)
+            text = "I can see " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]) + "."
+            if not any(o.label == "person" for o in seen):
+                text += " I can't see anyone in view right now."
+        return self._enter("describe", now, text, expr="listening", answer=text, scene=scene)
+
+    def _find(self, now: float, target: Optional[str]) -> list:
+        label = (target or "").strip().lower()
+        label = ALIASES.get(label, label)
+        if not label:
+            return self._say(now, "What would you like me to find?", "listening")
+        if label == "person":
+            return self._say(now, "I can't look for people yet, but I can tell you what I see.", "listening")
+        name = friendly(label)
+        mem = self._memory.get(label)
+        if mem is None:
+            text = (f"I haven't seen your {name} yet. If you hold it up in front of me, "
+                    "I'll remember where it is.")
+            return self._enter("find", now, text, expr="listening", answer=text, pointer=None)
+        vx, age = -mem.x, max(0.0, now - mem.ts)
+        where = "straight ahead of me" if abs(vx) <= 0.12 else direction_words(vx)
+        text = f"Your {name} is {where}"
+        if mem.near:
+            text += f", near the {friendly(mem.near)}"
+        dist = distance_words(mem.distance_m)
+        if dist == "within arm's reach":
+            text += ", within arm's reach of me"
+        elif dist:
+            text += f", {dist} from me"
+        text += f". I saw it {age_words(age)}."
+        pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1)}
+        return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
 
     def _check_in_text(self, now: float) -> str:
         if not self._hr_fresh(now):
@@ -254,9 +426,17 @@ class Brain:
         return f"I'm here with you. Your heart is {how}, at {round(self._hr)} beats a minute."
 
     # ---- helpers ----
-    def _enter(self, mode: str, now: float, say: str, urgent: bool = False, expr: Optional[str] = None) -> list:
+    def _enter_quietly(self, mode: str, now: float) -> None:
+        """Change the mode without speaking (a looking screen runs out); the next tick shows it."""
         log.info("mode %s -> %s", self.mode, mode)
         self.mode, self._mode_since = mode, now
+        self._answer = self._scene_ui = self._pointer_ui = None
+
+    def _enter(self, mode: str, now: float, say: str, urgent: bool = False, expr: Optional[str] = None,
+               answer: Optional[str] = None, scene: Optional[list] = None, pointer: Optional[dict] = None) -> list:
+        log.info("mode %s -> %s", self.mode, mode)
+        self.mode, self._mode_since = mode, now
+        self._answer, self._scene_ui, self._pointer_ui = answer, scene, pointer
         self._above_since = self._below_since = None
         self._expr_until = 0.0
         if mode != "breathing":
@@ -282,9 +462,12 @@ class Brain:
             countdown = max(0, math.ceil(self._deadline - now))
         seen = self._seen_ts is not None and now - self._seen_ts <= self.cfg.gaze_stale_s
         expr = self._expr if now < self._expr_until else EXPRESSIONS[self.mode]
-        return UiState(ts=now, mode=self.mode, message=MESSAGES[self.mode],
+        looking = self.mode in ("describe", "find") and self._answer
+        return UiState(ts=now, mode=self.mode, message=self._answer if looking else MESSAGES[self.mode],
                        hr_bpm=round(self._hr) if self._hr_fresh(now) else None, countdown_s=countdown,
-                       expression=expr, gaze_x=round(self._gaze, 2) if seen else None)
+                       expression=expr, gaze_x=round(self._gaze, 2) if seen else None,
+                       scene=self._scene_ui if self.mode == "describe" else None,
+                       pointer=self._pointer_ui if self.mode == "find" else None)
 
 
 def _greeting(ts: float) -> str:

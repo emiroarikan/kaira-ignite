@@ -11,7 +11,7 @@ from earable.pipeline import EarableProcessor
 from earable.replay import FixturePlayer
 
 from .bus import Bus
-from .messages import FallEvent, PresenceEvent, UiAction, UiState
+from .messages import FallEvent, PresenceEvent, SceneSnapshot, SeenObject, UiAction, UiState
 
 
 class MockEarable:
@@ -99,15 +99,61 @@ class MockPresence:
     async def run(self) -> None:
         while True:
             if self.present:
-                self.bus.publish(PresenceEvent(ts=time.time(), x=round(0.7 * math.sin(time.time() / 4), 2)))
+                self.bus.publish(PresenceEvent(ts=time.time(), x=round(0.7 * math.sin(time.time() / 4), 2),
+                                               distance_m=round(1.8 + 0.4 * math.sin(time.time() / 7), 2)))
+            await asyncio.sleep(self.period_s)
+
+
+# A living room seen from a desk station: (label, camera x, distance_m). Camera x: -1 is the left of the image.
+FIXED_OBJECTS = [
+    ("chair", -0.55, 2.1), ("dining table", 0.30, 1.9), ("bottle", 0.12, 1.6), ("book", 0.50, 1.2),
+    ("tv", -0.85, 3.3), ("potted plant", 0.88, 2.7),
+]
+# The things people lose: two layouts, key 9 swaps them so "find" gives a different answer.
+MOVING_OBJECTS = [
+    [("cup", 0.22, 1.7), ("cell phone", 0.45, 1.9), ("remote", -0.60, 2.0)],
+    [("cup", -0.58, 2.2), ("cell phone", -0.15, 0.7), ("remote", 0.35, 1.8)],
+]
+
+
+class MockScene:
+    """Fake object detector: a SceneSnapshot every second with a plausible room, a little jitter and now
+    and then a missed object, plus a person while `presence.present`."""
+
+    def __init__(self, bus: Bus, presence: MockPresence | None = None, period_s: float = 1.0,
+                 miss_rate: float = 0.12) -> None:
+        self.bus, self.presence, self.period_s, self.miss_rate = bus, presence, period_s, miss_rate
+        self.layout = 0
+
+    def move_objects(self) -> None:
+        self.layout = (self.layout + 1) % len(MOVING_OBJECTS)
+
+    def snapshot(self, now: float | None = None) -> SceneSnapshot:
+        now = time.time() if now is None else now
+        objects = []
+        for label, x, d in FIXED_OBJECTS + MOVING_OBJECTS[self.layout]:
+            if random.random() < self.miss_rate:
+                continue  # the detector misses things now and then
+            objects.append(SeenObject(label=label, confidence=round(random.uniform(0.55, 0.92), 2),
+                                      x=round(max(-1.0, min(1.0, x + random.uniform(-0.02, 0.02))), 2),
+                                      distance_m=round(max(0.3, d + random.uniform(-0.05, 0.05)), 2)))
+        if self.presence is not None and self.presence.present:
+            objects.append(SeenObject(label="person", confidence=0.9,
+                                      x=round(0.7 * math.sin(now / 4), 2), distance_m=round(1.8 + 0.4 * math.sin(now / 7), 2)))
+        return SceneSnapshot(ts=now, objects=objects)
+
+    async def run(self) -> None:
+        while True:
+            self.bus.publish(self.snapshot())
             await asyncio.sleep(self.period_s)
 
 
 class MockInjector:
-    """Turns the UI's debug keys into fake events (keys 1-8)."""
+    """Turns the UI's debug keys into fake events (keys 1-9)."""
 
-    def __init__(self, bus: Bus, earable: MockEarable, presence: MockPresence | None = None) -> None:
-        self.bus, self.earable, self.presence = bus, earable, presence
+    def __init__(self, bus: Bus, earable: MockEarable, presence: MockPresence | None = None,
+                 scene: MockScene | None = None) -> None:
+        self.bus, self.earable, self.presence, self.scene = bus, earable, presence, scene
 
     async def __call__(self, name: str) -> None:
         now = time.time()
@@ -124,3 +170,5 @@ class MockInjector:
             self.bus.publish(UiAction(ts=now, action="im_ok"))
         elif name == "presence" and self.presence:
             self.presence.toggle()
+        elif name == "move_object" and self.scene:
+            self.scene.move_objects()
