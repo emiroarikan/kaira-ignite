@@ -182,6 +182,14 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** the probe on the Jetson (`scripts/test_jetson.sh --probe`, 2026-12-06): JetPack R36.4.4, CUDA 12.6.11 with nvcc, 5.8 GB RAM free, but CTranslate2 4.9.2 and onnxruntime 1.23.2 are CPU only, so the GPU does nothing for us and Whisper competes with Chromium, the hub and the camera driver for the CPU (phrases took 4 to 23 s, "transcription is behind"). The Jetson AI Lab index (`pypi.jetson-ai-lab.io/jp6/cu126`) has ready GPU wheels for onnxruntime-gpu, torch and llama-cpp-python but only the CPU CTranslate2 from PyPI. Details and the other routes: `docs/gpu-speech.md`.
 - **Consequence:** a wake-word model in front of Whisper stays undecided: it would cut the load, but an unaddressed "Help!" would never be transcribed, so it needs its own trained keyword for help. The CUDA build is a dependency decision (AGENTS.md rule 7) kept out of `requirements.txt`; the build script is untested.
 
+## D-024: The radar and the descriptions show only what the camera is sure about
+- **Date:** 2026-12-06
+- **Status:** proposed (branch `emirhan/world-confidence`; the numbers are guesses, not measured on the real camera)
+- **Extends:** D-004 (where things are), T-19 and T-31 (the room model)
+- **Decision:** `hub/world.py` keeps the mean detection confidence of every thing (the last ten sightings count most) and shows it on the radar, in describe and in the chat context only if that mean is at least 0.6 (furniture 0.5). Seen once and in view right now, it counts at once only above 0.75. Out of sight, it stays on the map only above 0.7 or after 6 sightings. Kinds a room does not have never count (car, bicycle, kite, surfboard, skis, non-pet animals ...); unlikely kinds need more (skateboard 0.85, sports ball 0.8, food 0.7 to 0.8). All of it is set from `.env` (`WORLD_SHOW_CONF`, `WORLD_FURNITURE_CONF`, `WORLD_INSTANT_CONF`, `WORLD_MEMORY_CONF`, `WORLD_MEMORY_HITS`, `WORLD_CLASS_CONF`, `WORLD_IGNORE`); the defaults are built in. `find` is unchanged on purpose: it may still use a thing held up to the camera once.
+- **Why:** things that are not there were drawn: one global threshold (0.5), a thing seen for one frame counted at once, and out-of-sight things were remembered at any confidence for 6 hours ("I remember a skateboard near the table").
+- **Consequence:** a memory file from an older version has no confidence in it, so its things stay hidden until the camera sees them again. Watch the log line `thing confirmed: <kind>, confidence 0.xx` on the real camera and adjust; `world.dropped` counts what a threshold threw away per kind. No contract change (`SceneSnapshot` and `SeenObject` are as before).
+
 ---
 
 ## Open questions
