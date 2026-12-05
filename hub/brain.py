@@ -271,7 +271,7 @@ class Brain:
                 out += self._guide_tick(now)
             # the map follows the room (and the person) even between camera snapshots
             self._scene_ui = self._map(now)
-            if self.mode in ("describe", "find") and now - self._mode_since >= (
+            if now - self._mode_since >= (
                     c.describe_s if self.mode == "describe" else c.guide_max_s if self._guide else c.find_s):
                 self._enter_quietly("ok", now)
         elif self.mode == "fall_alert" and self._deadline is not None:
