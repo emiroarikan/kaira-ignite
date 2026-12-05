@@ -95,4 +95,4 @@ python -m pytest
 
 `python -m hub --help` lists every flag (`--mock` or `--live` is required). The live station, Jetson setup and the test table are in [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
-Debug keys on the screen (mock runs): 1 ok, 2 stress, 3 breathing, 4 fall (camera), 5 call, 6 guiding, 7 fall (IMU), 8 a person walks in or out, 9 move the cup and the phone, 0 next reminder, `[` `]` turn the head, b earphone button, t type a sentence as if spoken.
+Debug keys on the screen (mock runs): 1 ok, 2 stress, 4 fall (camera), 5 call, 7 fall (IMU), 8 a person walks in or out, 9 move the cup and the phone, 0 next reminder, `[` `]` turn the head, b earphone button, t type a sentence as if spoken.
