@@ -387,8 +387,6 @@ class Brain:
                     part += f" {dist}" if dist.startswith("within") else f" {dist} away"
                 parts.append(part)
             text = "I can see " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]) + "."
-            if not any(o.label == "person" for o in seen):
-                text += " I can't see anyone in view right now."
         return self._enter("describe", now, text, expr="listening", answer=text, scene=scene)
 
     def _find(self, now: float, target: Optional[str]) -> list:

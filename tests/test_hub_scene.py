@@ -77,7 +77,7 @@ def test_describe_nothing_seen_and_nobody_in_view():
     b = Brain(CFG)
     b.handle(SceneSnapshot(ts=100, objects=[obj("apple", 0.0, None)]))
     text = spoken(b.handle(UiAction(ts=101, action="describe")))
-    assert text.startswith("I can see an apple in front of you.") and "can't see anyone" in text
+    assert text == "I can see an apple in front of you."
 
 
 def test_find_needs_a_target_and_only_works_from_ok():
