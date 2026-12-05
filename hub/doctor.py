@@ -2,7 +2,7 @@
 
 Prints one line per part (ok / warn / FAIL) with a hint how to fix it. Plays no sound and changes nothing.
 Works on the Mac and on the Jetson. --deep also boots the OAK camera once (takes a few seconds) and times
-one sentence of speech synthesis.
+one sentence of speech synthesis and one of transcription.
 """
 from __future__ import annotations
 
@@ -140,6 +140,79 @@ def check_audio() -> None:
     report("ok", "speaker", detail + f" (not played; test: python -m voice 'Hello' -o /tmp/h.wav && {players[0]} /tmp/h.wav)")
 
 
+def check_microphone() -> None:
+    sys.path.insert(0, str(ROOT))
+    try:
+        from voice.listen import _sd_input_devices, resolve_backend
+
+        backend = resolve_backend()
+    except Exception as e:  # noqa: BLE001
+        report("FAIL", "microphone", f"{e}")
+        return
+    dev = os.environ.get("MIC_DEVICE") or "default"
+    if backend == "sounddevice":
+        try:
+            names = _sd_input_devices()
+        except Exception as e:  # noqa: BLE001
+            report("FAIL", "microphone", f"sounddevice unusable ({e.__class__.__name__}). Fix: pip install sounddevice"
+                   " (Jetson: sudo apt install libportaudio2) or set MIC_BACKEND=arecord")
+            return
+        report("ok" if names else "FAIL", "microphone",
+               f"sounddevice, device {dev}; inputs: {', '.join(names) or 'none, plug a microphone in'} (not recorded)")
+    elif backend == "arecord":
+        if not shutil.which("arecord"):
+            report("FAIL", "microphone", "MIC_BACKEND=arecord but arecord is missing: sudo apt install alsa-utils")
+            return
+        out = subprocess.run(["arecord", "-l"], capture_output=True, text=True).stdout
+        cards = [ln.split(":")[1].strip() for ln in out.splitlines() if ln.startswith("card")]
+        report("ok" if cards else "FAIL", "microphone",
+               f"arecord, device {dev}; capture cards: {', '.join(cards) or 'none, plug the USB microphone in'} (not recorded)")
+    else:
+        report("warn", "microphone", "none found (MIC_BACKEND=none or no input device): the station cannot hear")
+
+
+def check_stt(deep: bool) -> None:
+    backend = os.environ.get("STT_BACKEND", "mock")
+    model = os.environ.get("STT_MODEL", "tiny.en")
+    if backend != "whisper":
+        report("warn" if backend == "mock" else "FAIL", "speech to text", f"STT_BACKEND={backend}" +
+               ("  (mock: the station does not understand speech)" if backend == "mock" else " is not known"))
+        return
+    try:
+        importlib.import_module("faster_whisper")
+    except Exception:  # noqa: BLE001
+        report("FAIL", "speech to text", "whisper selected but faster-whisper missing: pip install -r requirements-voice.txt")
+        return
+    cached = list((ROOT / "models" / "whisper").glob(f"*{model}*"))
+    if not cached:
+        report("FAIL", "speech to text", f"model {model} not downloaded: bash scripts/download_whisper.sh {model}")
+        return
+    report("ok", "speech to text", f"STT_BACKEND=whisper, model {model} present")
+    if deep:
+        try:
+            import numpy as np
+
+            from voice.stt import WhisperSTT
+
+            stt = WhisperSTT()
+            pcm, what = np.zeros(16000, np.float32), "1 s of silence"
+            tmp = Path("/tmp/kaira_stt_doctor.wav")
+            if shutil.which("say"):  # macOS: synthesise to a file, plays nothing
+                subprocess.run(["say", "-o", str(tmp), "--file-format=WAVE", "--data-format=LEI16@16000",
+                                "Kaira, where is my phone"], check=True, capture_output=True)
+                import wave
+
+                with wave.open(str(tmp)) as w:
+                    pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
+                what = "'Kaira, where is my phone'"
+            stt.transcribe(pcm)  # loads the model
+            t = time.time()
+            text = stt.transcribe(pcm)
+            report("ok", "stt timing", f"{what} -> {text!r} in {time.time() - t:.2f} s (model already loaded)")
+        except Exception as e:  # noqa: BLE001
+            report("FAIL", "stt timing", str(e))
+
+
 def check_screen(port: int) -> None:
     with socket.socket() as s:
         busy = s.connect_ex(("127.0.0.1", port)) == 0
@@ -198,6 +271,8 @@ def main() -> None:
     check_phone(a.phone or os.environ.get("EARABLE_WS_URL"))
     check_voice(a.deep)
     check_audio()
+    check_microphone()
+    check_stt(a.deep)
     check_screen(a.port)
     fails = sum(1 for s, _, _ in RESULTS if s == "FAIL")
     warns = sum(1 for s, _, _ in RESULTS if s == "warn")

@@ -1,2 +1,6 @@
 # piper-tts: on-device neural TTS (D-007). Kept apart from requirements.txt so `pip install -r requirements.txt` and the Mac mock never depend on it. Install on the Jetson: pip install -r requirements-voice.txt
 piper-tts
+# faster-whisper: on-device speech to text (CTranslate2, int8 on CPU); wheels for macOS arm64 and linux aarch64
+faster-whisper>=1.0
+# sounddevice: microphone input via PortAudio. On the Jetson it needs `sudo apt install libportaudio2`; without it set MIC_BACKEND=arecord (nothing extra)
+sounddevice>=0.4.6
