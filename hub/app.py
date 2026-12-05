@@ -60,7 +60,7 @@ async def _mock_notifier(bus: Bus) -> None:
 
 
 async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool = False,
-              phone_url: str | None = None) -> None:
+              phone_url: str | None = None, oak: bool = False) -> None:
     if not mock:
         raise SystemExit("Only --mock exists so far: the real earable, vision and voice backends are not written yet.")
     bus, brain = Bus(), Brain(cfg)
@@ -76,7 +76,13 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     async def on_action(a: dict) -> None:
         bus.publish(UiAction(ts=a["ts"], action=a["action"]))
 
-    presence = MockPresence(bus)  # stands in for the OAK-D person detector (T-06) until it exists
+    presence = MockPresence(bus)  # key 8: a fake person; with --oak the real camera runs next to it
+    sources = [earable.run(), presence.run()]
+    if oak:
+        from vision.oak import OakPresence
+
+        sources.append(OakPresence(bus.publish).run())
+        log.info("vision: OAK-D person detection, the eyes follow the closest person")
     ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence))
     runner = web.AppRunner(ui.app)
     await runner.setup()
@@ -86,7 +92,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
 
     tasks = [asyncio.create_task(c) for c in (
         _brain_loop(bus, brain), _ticker(bus, brain), _ui_adapter(bus, ui), _mock_voice(bus),
-        _mock_notifier(bus), earable.run(), presence.run())]
+        _mock_notifier(bus), *sources)]
     try:
         await asyncio.gather(*tasks)
     finally:

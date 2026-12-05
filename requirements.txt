@@ -5,6 +5,8 @@ numpy>=1.24
 scipy>=1.10
 # open-wearables: official client for the OpenEarable phone relay (D-008); pulls pandas, ipython, websockets
 open-wearables>=0.2.1
+# depthai: OAK-D Lite camera, person detection runs on the camera (vision/oak.py). Wheels for macOS and aarch64
+depthai>=3.13
 # pytest: smoke tests
 pytest>=8
 pytest-asyncio>=0.24
