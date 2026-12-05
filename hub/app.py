@@ -134,8 +134,18 @@ def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optiona
         log.error("listening not available (%s). Check: python -m hub.doctor", e)
         return None
 
+    try:
+        from .intent_router import get_refiner
+
+        refiner = get_refiner()  # INTENT_BACKEND: rules (default, no change) | fuzzy | gemma (T-38)
+    except Exception as e:  # noqa: BLE001 - a bad setting must not take the microphone down
+        log.error("intent router not available (%s), using the rules only", e)
+        refiner = None
+
     async def on_text(text: str) -> None:
-        bus.publish(UserUtterance(ts=time.time(), text=text))
+        # the screen shows what was heard; the brain gets the text the router may have repaired ("Cup, am I?")
+        said = await asyncio.to_thread(refiner.refine, text) if refiner is not None and refiner.router is not None else text
+        bus.publish(UserUtterance(ts=time.time(), text=said))
         await ui.push_heard(text)
 
     log.info("listening: %s speech to text, microphone %s", backend, getattr(mic, "kind", type(mic).__name__))
