@@ -428,3 +428,15 @@ def test_map_items_are_metric_with_relations_and_widths():
     assert abs(by["dining table"]["lat_m"] + lat) < 0.02 and by["dining table"]["dep_m"] == 1.9  # mirrored
     assert 1.1 < by["dining table"]["w_m"] < 1.3                                                 # a real table
     assert by["cup"]["near"] == "dining table" and by["cup"]["on"] is True
+
+
+def test_the_find_arrow_follows_the_person_between_spoken_hints():
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.0, 1.0)]))
+        b.handle(PresenceEvent(ts=t, x=-0.5, distance_m=2.5))
+    first = last_ui(b.handle(UiAction(ts=103, action="find", target="cup"))).pointer
+    for i in range(1, 8):                                    # walks across, between two 1 s ticks
+        out = b.handle(PresenceEvent(ts=103 + i * 0.1, x=0.5, distance_m=2.5))
+    assert b._pointer_ui["right_m"] != first["right_m"]
+    assert not [o for o in out if isinstance(o, SpeakRequest)]  # no extra words, only the arrow moves

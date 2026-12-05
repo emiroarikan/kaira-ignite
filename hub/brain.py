@@ -215,6 +215,7 @@ class Brain:
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
         self._find_id: Optional[int] = None         # find: the room-model id of the thing looked for (map target)
+        self._live_map_ts = 0.0                     # last map refresh driven by the camera's presence events
         self._person: Optional[tuple[float, float, Optional[float]]] = None  # last PresenceEvent: ts, x, distance
         self._depths: deque = deque(maxlen=5)       # the person's last depth readings: the median drops spikes
         self._reminders_due: list[Reminder] = []    # due but not spoken yet (not a good moment)
@@ -414,8 +415,24 @@ class Brain:
             log.info("person arrived")
             return self._say(now, f"{_greeting(now)}! It's lovely to see you.", "happy")
         if now - self._ui_ts >= 0.25:  # let the eyes follow, but not faster than 4 screen updates a second
+            if self.mode in ("describe", "find") and now - self._live_map_ts >= 0.5:  # "you" moves on the map
+                self._live_map_ts = now
+                self._scene_ui = self._map(now)
+                self._follow_pointer(now)
             return [self._ui(now)]
         return []
+
+    def _follow_pointer(self, now: float) -> None:
+        """Guided find: the arrow follows the person between the spoken hints (those stay on the 1 s tick)."""
+        g = self._guide
+        if self.mode != "find" or g is None or not self._pointer_ui or g["mem"].pos() is None:
+            return
+        pos = self._user_pos(now)
+        if pos is None:
+            return
+        right, forward = self._relative(now, *pos, *g["mem"].pos())
+        self._pointer_ui = {**self._pointer_ui, "right_m": round(right, 2), "forward_m": round(forward, 2),
+                            "aligned": self.heading_aligned(now)}
 
     # ---- screen ----
     def _action(self, a: UiAction) -> list:
