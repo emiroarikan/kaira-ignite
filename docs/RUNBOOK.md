@@ -28,7 +28,7 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
 3. **Camera:** plug the OAK into the Mac (USB 3).
 4. **Check:**
    ```bash
-   cd "KAIRA IGNITE" && source .venv/bin/activate && git pull
+   cd ~/Desktop/Workspace/"KAIRA IGNITE" && source .venv/bin/activate && git pull
    pip install -r requirements.txt
    python -m hub.doctor --deep --phone ws://<phone-ip>:8765/ws
    ```
