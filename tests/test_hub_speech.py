@@ -66,3 +66,19 @@ def test_help_with_no_answer_calls_after_the_countdown():
 def test_unknown_request_gets_a_gentle_hint():
     b = Brain(CFG)
     assert "didn't catch that" in spoken(say(b, 100, "Kaira, what is the capital of France"))
+
+
+def test_look_again_and_find_something_else_buttons_work_on_an_open_answer():
+    from hub.messages import UiAction
+    b = Brain(CFG)
+    for t in range(90, 93):
+        b.handle(SceneSnapshot(ts=t, objects=[SeenObject("cell phone", 0.9, 0.4, 1.5),
+                                              SeenObject("cup", 0.9, -0.3, 1.0)]))
+    out = b.handle(UiAction(ts=93, action="describe"))
+    assert mode(out) == "describe"
+    out = b.handle(UiAction(ts=95, action="describe"))                      # "Look again"
+    assert mode(out) == "describe" and "I can see" in spoken(out)
+    out = b.handle(UiAction(ts=97, action="find", target="cell phone"))     # Find my... from the map screen
+    assert mode(out) == "find" and "phone" in spoken(out)
+    out = b.handle(UiAction(ts=99, action="find", target="cup"))            # "Find something else"
+    assert mode(out) == "find" and "cup" in spoken(out)

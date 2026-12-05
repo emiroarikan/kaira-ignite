@@ -432,6 +432,8 @@ class Brain:
             self._relax_until = None
             return self._enter("calling", now, "Of course. I'm calling for help now.", urgent=True) + [
                 CallRequest(ts=now, reason="call button")]
+        if a.action in ("describe", "find") and self.mode in ("describe", "find"):
+            self._enter_quietly("ok", now)  # "Look again" / "Find something else": a new question replaces the answer
         if self.mode != "ok":
             return []  # the companion buttons only work when nothing else is going on
         if a.action == "im_ok" and self._reminder_text is not None:
