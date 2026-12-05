@@ -8,7 +8,7 @@
 #   scripts/run_station.sh --camera-window                          # also open the camera debug view
 #   scripts/run_station.sh --listen --phone ws://...                # also listen: "Kaira, where is my phone?"
 #
-# Options: --phone URL (or EARABLE_WS_URL in .env), --no-oak, --voice piper|espeak|say|mock, --listen,
+# Options: --phone URL (or EARABLE_WS_URL in .env), --no-oak, --voice elevenlabs|piper|espeak|say|mock, --listen,
 #          --mock (fake what is missing instead of leaving it out), --port N, --no-browser, --camera-window
 set -euo pipefail
 cd "$(dirname "$0")/.."

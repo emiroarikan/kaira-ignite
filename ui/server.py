@@ -109,6 +109,10 @@ class UiServer:
         """What the microphone understood: the screen shows it in a small bubble ("You: where is my phone")."""
         await self._send(json.dumps({"type": "heard", "text": text}))
 
+    async def push_notice(self, text: str) -> None:
+        """A status line for the calling screen, e.g. "Your family has been notified" (hub/notify.py)."""
+        await self._send(json.dumps({"type": "notice", "text": text}))
+
     async def push_listening(self, on: bool) -> None:
         """Someone is speaking right now: the face shows it is listening."""
         await self._send(json.dumps({"type": "listening", "on": on}))

@@ -494,7 +494,8 @@ function render(s) {
   if (gazeFromHub != null) look(gazeFromHub * 1.6, -0.1);
   $("ok").textContent = OK_LABEL[s.mode] || "I'm okay";
   $("again").textContent = s.mode === "describe" ? "Look again" : "Find something else";
-  if (s.mode === "calling") $("sub").textContent = "Demo: a real call would start here";
+  if (s.mode === "calling") $("sub").textContent = notice || "Calling for help…";
+  else notice = "";
   else if (s.mode !== "breathing") $("sub").textContent = "";
   if (s.countdown_s != null) {
     if (s.countdown_s > fallTotal || prevMode !== "fall_alert") fallTotal = s.countdown_s;
@@ -699,6 +700,7 @@ function connect() {
     if (s.type === "speak") { speak(String(s.text || ""), s.urgent); return; }
     if (s.type === "listening") { $("ear").classList.toggle("on", !!s.on); if (s.on) setExpression("listening"); return; }
     if (s.type === "heard") { showHeard(String(s.text || "")); return; }
+    if (s.type === "notice") { notice = String(s.text || ""); if (mode === "calling") $("sub").textContent = notice; return; }
     if (s.type !== "state") return;
     window.debugOn = s.debug;
     render(s);
@@ -787,6 +789,7 @@ setInterval(() => { if (last && Date.now() - last > 5000) { setHr(null); setConn
 
 // What the microphone understood, for a few seconds (people need to see they were heard correctly)
 let heardTimer = null;
+let notice = "";   // alert status on the calling screen (hub/notify.py)
 function showHeard(text) {
   const h = $("heard"); h.innerHTML = "<small>You said</small>"; h.appendChild(document.createTextNode(text));
   h.classList.add("show"); clearTimeout(heardTimer); heardTimer = setTimeout(() => h.classList.remove("show"), 5000);

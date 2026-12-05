@@ -124,6 +124,22 @@ def check_voice(deep: bool) -> None:
             report("FAIL", "voice synth", str(e))
 
 
+def check_cloud() -> None:
+    """ElevenLabs key and offline cache, n8n alert webhook. Sends nothing (python -m hub.notify --test does)."""
+    key = os.environ.get("ELEVENLABS_API_KEY", "")
+    cache = ROOT / "models" / "tts_cache"
+    cached = len(list(cache.glob("*.wav"))) if cache.exists() else 0
+    if os.environ.get("TTS_BACKEND", "") == "elevenlabs" or key:
+        report("ok" if key else "FAIL", "cloud voice",
+               (f"ElevenLabs key set, {cached} sentences cached offline" if key else "TTS_BACKEND=elevenlabs but no "
+                "ELEVENLABS_API_KEY in .env") + ("" if cached or not key else "; run python scripts/prebake_voice.py"))
+    url = os.environ.get("N8N_WEBHOOK_URL", "")
+    if url and "<" not in url:
+        report("ok", "family alert", f"n8n webhook set ({url.split('/webhook')[0]}...); test: python -m hub.notify --test")
+    else:
+        report("warn", "family alert", "no N8N_WEBHOOK_URL: calls stay simulated (docs/alerts-and-cloud-voice.md)")
+
+
 def check_audio() -> None:
     players = [p for p in ("aplay", "paplay", "afplay") if shutil.which(p)]
     if not players:
@@ -270,6 +286,7 @@ def main() -> None:
     check_oak(a.deep)
     check_phone(a.phone or os.environ.get("EARABLE_WS_URL"))
     check_voice(a.deep)
+    check_cloud()
     check_audio()
     check_microphone()
     check_stt(a.deep)

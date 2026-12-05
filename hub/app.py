@@ -20,6 +20,7 @@ from .brain import Brain, BrainConfig
 from .bus import Bus
 from .messages import (CallRequest, FallEvent, PresenceEvent, SceneSnapshot, SpeakRequest, StressEvent, UiAction,
                        UiState, UserUtterance)
+from .notify import Notifier
 from .reminders import ReminderSchedule
 from .mock import MockEarable, MockInjector, MockPresence, MockScene, ReplayEarable
 
@@ -70,11 +71,17 @@ def _make_speaker(ui: UiServer, backend: str):
 
     try:
         tts = get_tts(backend)
-    except Exception as e:  # noqa: BLE001 - a missing voice must not stop the station
-        log.error("voice %r not available (%s); speech goes to the log only. Check: python -m hub.doctor", backend, e)
-        return None
+    except Exception as e:  # noqa: BLE001 - a missing voice must not make the station silent
+        from voice.tts import MockTTS, _local_fallback
+
+        tts = _local_fallback()
+        if isinstance(tts, MockTTS):
+            log.error("voice %r not available (%s) and no on-device voice; log only. Check: python -m hub.doctor",
+                      backend, e)
+            return None
+        log.error("voice %r not available (%s); using the on-device voice %s instead", backend, e, type(tts).__name__)
     player = get_player()
-    log.info("voice: %s through %s", backend, player.kind)
+    log.info("voice: %s (%s) through %s", backend, type(tts).__name__, player.kind)
     return Speaker(tts, player, on_start=ui.push_speech)
 
 
@@ -105,16 +112,6 @@ def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str):
     log.info("listening: %s speech to text, microphone %s", backend, getattr(mic, "kind", type(mic).__name__))
     return Listener(stt, on_text, on_speech=ui.push_listening,
                     is_muted=speaker.muted if speaker is not None else (lambda: False), source=mic)
-
-
-async def _mock_notifier(q: asyncio.Queue) -> None:
-    """Stands in for the emergency call (T-18)."""
-    while True:
-        m = await q.get()
-        if isinstance(m, CallRequest):
-            log.warning("CALL REQUESTED (simulated): %s", m.reason)
-        else:
-            log.info("stress event: %s %.2f (%s)", m.level, m.score, m.reason)
 
 
 async def _supervise(name: str, factory) -> None:
@@ -179,10 +176,13 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance)
     speaker = _make_speaker(ui, voice)
     listener = _make_listener(bus, ui, speaker, listen) if listen else None
-    q_screen, q_voice, q_note = bus.subscribe(UiState), bus.subscribe(SpeakRequest), bus.subscribe(CallRequest, StressEvent)
+    q_screen, q_voice = bus.subscribe(UiState), bus.subscribe(SpeakRequest)
+    q_note = bus.subscribe(CallRequest, StressEvent, UiState)
+    notifier = Notifier()
+    log.info("alerts: %s", "n8n webhook" if notifier.url else "simulated (no N8N_WEBHOOK_URL)")
     loops = [("brain", lambda: _brain_loop(q_brain, bus, brain)), ("ticker", lambda: _ticker(bus, brain)),
              ("screen", lambda: _ui_adapter(q_screen, ui)), ("voice", lambda: _voice(q_voice, ui, speaker)),
-             ("notifier", lambda: _mock_notifier(q_note)), *sources]
+             ("notifier", lambda: notifier.run(q_note, ui.push_notice)), *sources]
     if listener is not None:
         loops.append(("microphone", listener.run))
     tasks = [asyncio.create_task(_supervise(name, f)) for name, f in loops]

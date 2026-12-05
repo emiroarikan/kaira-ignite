@@ -38,8 +38,9 @@ def main() -> None:
     p.add_argument("--phone", metavar="URL", default=None,
                    help="real OpenEarable through the phone relay, e.g. ws://<phone-ip>:8765/ws (env EARABLE_WS_URL)")
     p.add_argument("--oak", action="store_true", help="real OAK-D camera: eyes follow you, describe, find")
-    p.add_argument("--voice", choices=("mock", "piper", "espeak", "say"), default=None,
-                   help="speech: piper (Jetson default), espeak (fallback), say (Mac), mock (log only). Env TTS_BACKEND")
+    p.add_argument("--voice", choices=("mock", "piper", "espeak", "say", "elevenlabs"), default=None,
+                   help="speech: elevenlabs (cloud, falls back to on-device), piper (Jetson), espeak, say (Mac), "
+                        "mock (log only). Env TTS_BACKEND")
     p.add_argument("--listen", nargs="?", const="whisper", default=None, choices=("whisper", "mock"),
                    help="always-on station microphone with speech to text (env STT_BACKEND); say 'Kaira, ...'")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to show the screen on another device")
