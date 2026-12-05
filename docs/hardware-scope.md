@@ -21,7 +21,7 @@ Related: [README](../README.md) (idea, architecture, plan).
 | Item | What it gives us | Use in project | Notes |
 |---|---|---|---|
 | OpenEarable 2 | Raw PPG (4 channels), optical skin temperature, 9-axis IMU, bone-conduction accelerometer, barometer, two mics, speaker, BLE with LE Audio. Details in section 3 | Stress signals, head motion, BLE signal strength for zones, audio into the ear | Streams over BLE. No heart rate computed on the device, we process the raw PPG ourselves. Prototype, non-medical use only |
-| Jetson Orin Nano Dev Kit | GPU compute, USB, DisplayPort, 40-pin GPIO, I2C, Wi-Fi and Bluetooth card (VERIFY it is fitted) | The hub. Runs BLE client, camera pipeline, decision logic, on-device voice, optional API calls | Needs JetPack flashed to the microSD. Plan time for setup |
+| Jetson Orin Nano Dev Kit | GPU compute, USB, DisplayPort, 40-pin GPIO, I2C, Wi-Fi and Bluetooth card (VERIFY it is fitted) | The hub. Runs the earable reader, camera pipeline, decision logic, on-device voice, optional API calls | Needs JetPack flashed to the microSD. Plan time for setup |
 | OAK-D Lite | Stereo depth, 4K colour, on-board neural network inference over USB-C | Person detection, pose, fall detection, scene frames for the LLM | Runs models without loading the Jetson. Needs the DepthAI library |
 | WowRobo USB camera, 2 MP | Plain USB (UVC) video | Backup or second view | Probably redundant if OAK-D Lite works |
 | Waveshare 7" LCD (H) | 1024x600 display, touch | Status screen for the demo: heart rate, state, last message | Not essential for the product, very useful for the pitch |
@@ -65,7 +65,7 @@ Checked on 2026-12-04 in the `OpenEarable` GitHub organisation (firmware `open-e
 
 | Feature | Needs | Feasibility | Main risk |
 |---|---|---|---|
-| Hub gets live data from the earable | OpenEarable, Jetson BLE | Medium. Depends on the data path | Getting a stable BLE stream, or having to go through a phone |
+| Hub gets live data from the earable | OpenEarable, phone relay over Wi-Fi (D-008) | Medium to high: works on a laptop (T-02) | Stream dropouts (T-21). Direct BLE is a later option |
 | Voice output (on-device TTS: Piper, espeak fallback) | Speaker, Jetson CPU/GPU | High | Speaker connection, voice quality |
 | Stress detection | PPG heart rate, IMU, skin temp | Medium to low for real accuracy. High for a demo with a baseline and threshold | PPG is noisy when the person moves. Skin temperature changes slowly |
 | Calming message | Stress trigger, message templates (or a local LLM), on-device TTS | High once the trigger works | Wording and tone, not tech |
@@ -74,7 +74,7 @@ Checked on 2026-12-04 in the `OpenEarable` GitHub organisation (firmware `open-e
 | Voice question from the person | Mic or earable mic, speech to text | Medium | Mic hardware (risk 3). Earable mic could replace it |
 | Zone-level location (near / far) | BLE signal strength | Medium for near/far. Low for rooms | Signal strength is noisy and body-dependent |
 | Spoken directions | Location plus head direction | Low | Needs good location first. Probably out of scope |
-| Audio into the earphone | LE Audio on an Android phone | Low to medium | Extra phone setup. Keep the station speaker as the default |
+| Audio into the earphone | Phone relay `store_sound` / `play_sound` (section 3, D-009). LE Audio is a separate path | Medium, untested (T-16) | Size limits and latency unknown. Keep the station speaker as the default |
 
 ## 5. Risks and conflicts to solve early
 
@@ -89,7 +89,7 @@ Checked on 2026-12-04 in the `OpenEarable` GitHub organisation (firmware `open-e
 
 **Must have (the demo works with only this):**
 
-- Earable data reaches the Jetson over BLE.
+- Earable data reaches the Jetson through the phone relay (D-008; works on a laptop since T-02).
 - Simple stress rule: heart rate well above the person's own resting baseline, while motion is low.
 - Hub picks a calming message from templates (or a local model), Piper speaks it through the station speaker.
 - Small status screen showing live values and the current state.
@@ -97,7 +97,7 @@ Checked on 2026-12-04 in the `OpenEarable` GitHub organisation (firmware `open-e
 **Stretch 1, camera safety (if the loop works by Saturday):**
 
 - OAK-D Lite fall detection, staged live in the demo.
-- "What do you see?" by button or keyword: grab a frame, send it to a vision model, speak the answer.
+- "What do you see?" by button or keyword: read out the OAK-D detector labels with a spoken template (D-007). A vision model only if one runs on the Jetson (T-19).
 
 **Stretch 2, location (only if time is left):**
 
@@ -113,15 +113,15 @@ Checked on 2026-12-04 in the `OpenEarable` GitHub organisation (firmware `open-e
 
 Tick each when done and note the result. A failure on an early item changes the scope.
 
-- [ ] OpenEarable powers on, shows its sensors in the official phone app
-- [ ] Phone app WebSocket connector on, Jetson (or laptop) reads PPG and IMU through `open-wearables` over Wi-Fi
+- [x] OpenEarable powers on, shows its sensors in the official phone app (T-02)
+- [x] Phone app WebSocket connector on, Jetson (or laptop) reads PPG and IMU through `open-wearables` over Wi-Fi (laptop, T-02; Jetson still to do)
 - [ ] `store_sound` and `play_sound` play a test sound in the earable
 - [ ] Pose detection (OAK-D), Piper and the status screen run together for 10 minutes, watch load with `tegrastats`
 - [ ] Jetson boots JetPack from the microSD
 - [ ] Display works (adapter needed?)
 - [ ] Jetson powered from our supply (cable needed?)
 - [ ] Jetson sees Bluetooth (`bluetoothctl`) and Wi-Fi
-- [ ] Jetson connects to the OpenEarable over BLE and prints heart rate and IMU values
+- [ ] Optional, direct BLE (later): Jetson connects to the OpenEarable over BLE and prints PPG and IMU values (the firmware sends no heart rate)
 - [ ] Speaker plays sound from the Jetson
 - [ ] Piper text to speech plays through the speaker (espeak as fallback)
 - [ ] OAK-D Lite streams video and depth
@@ -132,7 +132,7 @@ Tick each when done and note the result. A failure on an early item changes the 
 
 | Question | Options | Decide by |
 |---|---|---|
-| Data path from earable | Phone app WebSocket relay (documented, Python client exists) or direct BLE (more work) | After the phone relay smoke test |
+| Data path from earable | Phone app WebSocket relay (documented, Python client exists) or direct BLE (more work) | Relay works (T-02); D-008 is accepted after T-16 |
 | Which phone, and its network | Android or iOS; phone hotspot or venue Wi-Fi (venue Wi-Fi may block device-to-device traffic) | Now |
 | Emergency call | See section 9 | After the first loop works |
 | Voice input | Station mic, earable mic, or none | After mic test |
