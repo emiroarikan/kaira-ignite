@@ -170,6 +170,14 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** the app plays `play_sound` on the phone's media output, so it reaches the earphone only if the phone sends media audio to it over Bluetooth. Our Android phone does not support LE Audio, which the OpenEarable needs for that.
 - **Consequence:** T-16 is closed without the earphone speech test. `voice/earphone.py` and `AUDIO_OUTPUT=earphone|both` stay in the code, off by default and untested on a real earphone. The phone's microphone (D-019) and the station speaker are now the whole audio path. The earphone button (T-33) is unaffected. The pitch says the station speaks, not the ear.
 
+## D-021: Station screen look: black glass, light type, a dark glass robot with glowing gradient eyes
+- **Date:** 2026-12-05
+- **Status:** accepted (Emirhan)
+- **Extends:** D-017 (the robot), D-013 (companion-first screen)
+- **Decision:** the screen is pure black with light Inter type (weights 200 to 500) and plain white text buttons, in the manner of a HomePod. The only colour is in the robot and in what it points at. The robot is a dark glass head with two glowing capsule eyes (violet, pink and amber), two ear pods and two antennas with light dots. It has no cream shell, mouth, cheeks or sparkles. Speaking shows as a thin bar of light under the eyes. The mood changes the eye and dot colours: cool blue for breathing, amber for stress, coral for a fall or a call. A fall shows the countdown inside the head and no longer flashes the screen red. The only filled button is "I'm okay"; "Hold to call" is a quiet outlined circle.
+- **Why:** the first version looked generated (cream shell, pastel tiles, coloured background per mode). One accent on black reads calmer, looks closer to a real product, and keeps the text large and high contrast for people with low vision.
+- **Consequence:** only `ui/static/index.html` changed, plus a bundled font file (`ui/static/fonts/Inter-latin-variable.woff2`, 48 KB, SIL Open Font License) so the screen needs no internet. No contract change: the same `UiState`, `UiAction` and expressions as before.
+
 ---
 
 ## Open questions
