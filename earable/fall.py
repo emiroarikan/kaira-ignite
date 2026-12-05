@@ -83,3 +83,27 @@ class FallWatcher:
         peak = float(np.max(mag[i : i + int(0.3 * fs) + 1]) / np.median(mag))
         conf = 0.6 + 0.3 * min(1.0, max(0.0, (peak - 2.5) / 2.5))
         return FallDetection(impact_ts, peak, conf)
+
+
+class WornHistory:
+    """Was the earphone in the ear before an impact? Puts-down-on-a-table looks like a fall (impact, then stillness).
+
+    One entry per feature tick: `add(t, good)` with good = the PPG gave a usable pulse (quality over the pipeline's
+    minimum, or a heart rate). No PPG samples at all counts as not good. `worn_before(impact_t)` looks at the
+    `span_s` seconds before the impact (the last `guard_s` before it are skipped: the motion of the fall itself lowers
+    the quality). Not worn when fewer than `min_good` of the ticks there were good. No ticks in that span (just
+    connected): unknown, so worn, because a missed fall is worse than one needless countdown that can be cancelled.
+    """
+
+    def __init__(self, span_s: float = 5.0, guard_s: float = 0.5, min_good: float = 0.5, keep_s: float = 30.0) -> None:
+        self.span_s, self.guard_s, self.min_good, self.keep_s = span_s, guard_s, min_good, keep_s
+        self._h: list[tuple[float, bool]] = []
+
+    def add(self, t: float, good: bool) -> None:
+        self._h.append((t, good))
+        while self._h and self._h[0][0] < t - self.keep_s:
+            self._h.pop(0)
+
+    def worn_before(self, impact_t: float) -> bool:
+        w = [g for t, g in self._h if impact_t - self.span_s <= t <= impact_t - self.guard_s]
+        return not w or sum(w) / len(w) >= self.min_good

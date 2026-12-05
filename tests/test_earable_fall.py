@@ -111,10 +111,11 @@ class FallRelay(FakeRelay):
         return ev
 
 
-async def _run_phone(relay):
+async def _run_phone(relay, **kw):
     feats, falls = [], []
     src = PhoneEarable("ws://fake", feats.append, period_s=0.05, stall_s=0.4, stale_s=0.2, retry_s=0.05,
-                       client_factory=relay, publish_fall=falls.append)
+                       client_factory=relay, publish_fall=falls.append, **kw)
+    src.impact_lag_s = 0.0 if kw else 3.0
     task = asyncio.create_task(src.run())
     await asyncio.sleep(1.5)
     task.cancel()
@@ -134,3 +135,38 @@ async def test_phone_earable_calm_data_publishes_no_fall():
 def test_no_imu_fall_in_a_real_rest_recording():
     found, peak, secs = imu_falls(load_events(DATA / "eduroam_rest_2min_raw.jsonl"))
     assert secs > 90 and peak < 1.5 and found == []
+
+
+def test_worn_history_rules():
+    from earable.fall import WornHistory
+
+    def hist(good_from, bad_from, n=20):
+        h = WornHistory()
+        for i in range(n):
+            h.add(float(i), good_from <= i < bad_from)
+        return h
+
+    assert hist(0, 20).worn_before(15.0)  # in the ear the whole time
+    assert not hist(100, 100).worn_before(15.0)  # never a usable pulse: on the table
+    assert not hist(0, 8).worn_before(15.0)  # taken out at 8 s, put down at 15 s: the last 5 s are bad
+    assert hist(0, 20).worn_before(15.0) and WornHistory().worn_before(15.0)  # no history: unknown counts as worn
+    h = WornHistory()
+    for i in range(20):
+        h.add(float(i), i < 14.4)  # the motion of the fall itself spoils the last 0.5 s only
+    assert h.worn_before(15.0)
+
+
+class NotWornRelay(FallRelay):
+    """The earbud lies on a table: the PPG channels carry no pulse (flat), the accelerometer still has the impact."""
+
+    def events(self, prefix, axes, offset_s):
+        ev = super().events(prefix, axes, offset_s)
+        if prefix == "ppg":
+            for e in ev:
+                e["values"] = [1000.0 for _ in e["values"]]
+        return ev
+
+
+async def test_phone_earable_ignores_an_imu_fall_when_not_worn():
+    # the fake relay is fast: shrink the look-back to the 1.5 s of the test, there is no 3 s recognition lag
+    assert await _run_phone(NotWornRelay(), worn_kwargs=dict(span_s=1.4, guard_s=0.0)) == []
