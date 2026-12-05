@@ -144,3 +144,16 @@ def test_the_mock_room_puts_things_on_the_table_and_the_chair():
         w.update(scene.snapshot(now=float(t)))
     assert w.best("cup").on and w.best("cup").near == "dining table"
     assert w.best("remote").on and w.best("remote").near == "chair"
+
+
+def test_the_room_is_remembered_across_a_restart(tmp_path):
+    w = WorldModel()
+    feed(w, 0, 5, [o("cup", 0.2, 1.2), o("person", 0.0, 2.0)])
+    w.save(tmp_path / "world.json")
+    w2 = WorldModel()
+    assert w2.load(tmp_path / "world.json") == 1                # the cup, not the person
+    cup = w2.best("cup")
+    assert cup.pos() == w.best("cup").pos() and not w2.visible(cup, 3600.0)
+    feed(w2, 3600, 3602, [o("cup", 0.2, 1.2)])                   # seen again: the same thing, not a second cup
+    assert len([t for t in w2.tracks if t.label == "cup"]) == 1
+    assert WorldModel().load(tmp_path / "missing.json") == 0

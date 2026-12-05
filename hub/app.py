@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import time
+from pathlib import Path
 from typing import Optional
 
 from aiohttp import web
@@ -135,6 +137,17 @@ def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optiona
                     is_muted=speaker.muted if speaker is not None else (lambda: False), source=mic)
 
 
+async def _remember(brain: Brain, path, every_s: float = 10.0) -> None:
+    """Write the room's memory (where things were last seen) to disk whenever it changed."""
+    last = None
+    while True:
+        await asyncio.sleep(every_s)
+        now = brain.world.to_json()
+        if now != last:
+            await asyncio.to_thread(brain.world.save, path)
+            last = now
+
+
 async def _supervise(name: str, factory) -> None:
     """Run a task forever: if it crashes, log it and start it again (a dead hub means a dead station)."""
     while True:
@@ -208,6 +221,11 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
              ("notifier", lambda: notifier.run(q_note, ui.push_notice)), *sources]
     if listener is not None:
         loops.append(("microphone", listener.run))
+    memory = os.environ.get("WORLD_FILE", "data/world.json") if oak else ""  # the mock room is not remembered
+    if memory:
+        n = brain.world.load(Path(memory))
+        log.info("room memory: %s (%d things remembered)", memory, n)
+        loops.append(("memory", lambda: _remember(brain, Path(memory))))
     tasks = [asyncio.create_task(_supervise(name, f)) for name, f in loops]
     try:
         await asyncio.gather(*tasks)

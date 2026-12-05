@@ -20,8 +20,11 @@ describe the room, find things, and draw the live map.
 from __future__ import annotations
 
 import itertools
+import json
 import math
+import os
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Optional
 
 from . import guide
@@ -184,6 +187,38 @@ class WorldModel:
         if not dep:
             return 0.0
         return max(-1.0, min(1.0, lat / (dep * math.tan(math.radians(self.cfg.hfov_deg) / 2))))
+
+    # ---- memory on disk: where things were survives a restart of the station ----
+    _SAVED = ("id", "label", "x", "distance_m", "lat", "first_ts", "ts", "hits", "near", "on", "box")
+
+    def to_json(self) -> str:
+        """Confirmed things (not people) as JSON."""
+        keep = [t for t in self.tracks if t.label != "person" and t.hits >= self.cfg.confirm_hits]
+        return json.dumps([{k: getattr(t, k) for k in self._SAVED} for t in keep])
+
+    def load_json(self, text: str) -> int:
+        """Remembered things from `to_json`; they count as out of sight until seen again. Returns how many."""
+        loaded = []
+        for d in json.loads(text):
+            t = Track(**{k: d.get(k) for k in self._SAVED if k in d})
+            t.box = tuple(t.box) if t.box else None
+            t._anchor = t.pos()
+            loaded.append(t)
+        self.tracks = [t for t in self.tracks if t.label == "person"] + loaded
+        self._ids = itertools.count(max([t.id for t in self.tracks], default=0) + 1)
+        return len(loaded)
+
+    def save(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(self.to_json())
+        os.replace(tmp, path)  # never a half-written file, even if the power goes
+
+    def load(self, path: Path) -> int:
+        try:
+            return self.load_json(Path(path).read_text())
+        except (OSError, ValueError, TypeError):
+            return 0
 
     # ---- helpers ----
     def _lat(self, o) -> Optional[float]:

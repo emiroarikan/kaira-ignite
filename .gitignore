@@ -17,6 +17,8 @@ venv/
 # Data / recordings
 *.log
 recordings/
+data/world.json
+data/world.tmp
 
 # Big or generated files (use download scripts instead)
 *.key
