@@ -495,8 +495,7 @@ function render(s) {
   $("ok").textContent = OK_LABEL[s.mode] || "I'm okay";
   $("again").textContent = s.mode === "describe" ? "Look again" : "Find something else";
   if (s.mode === "calling") $("sub").textContent = notice || "Calling for help…";
-  else notice = "";
-  else if (s.mode !== "breathing") $("sub").textContent = "";
+  else { notice = ""; if (s.mode !== "breathing") $("sub").textContent = ""; }
   if (s.countdown_s != null) {
     if (s.countdown_s > fallTotal || prevMode !== "fall_alert") fallTotal = s.countdown_s;
     $("ring-num").textContent = s.countdown_s;
