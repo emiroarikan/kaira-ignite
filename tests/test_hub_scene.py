@@ -110,8 +110,11 @@ def test_find_remembers_where_and_when_with_furniture_nearby():
     assert spoken(out) == ("Your phone is on your left, near the table, about one and a half metres from me. "
                            "I saw it two minutes ago.")
     assert (ui.mode, ui.expression) == ("find", "happy")
+    phone = b.world.best("cell phone")
     assert ui.pointer == {"label": "cell phone", "x": -0.5, "distance_m": 1.6, "age_s": 120.0,
-                          "right_m": None, "forward_m": None, "guiding": False}
+                          "right_m": None, "forward_m": None, "guiding": False, "id": phone.id}
+    target = [i for i in ui.scene if i.get("target")]           # the find screen shows the map, phone marked
+    assert [i["id"] for i in target] == [phone.id] and target[0]["dep_m"] == 1.6
     assert ui.message == spoken(out)
     assert b.tick(231)[-1].mode == "find"
     after = b.tick(233)[-1]
@@ -411,3 +414,17 @@ def test_touching_the_face_aligns_the_heading_and_says_nothing():
     b.handle(HeadOrientation(ts=100.2, yaw_deg=30.0))
     out = b.handle(UiAction(ts=100.5, action="touch"))
     assert b.heading_aligned(100.6) and not [o for o in out if isinstance(o, SpeakRequest)]
+
+
+def test_map_items_are_metric_with_relations_and_widths():
+    b = Brain(CFG)
+    table = SeenObject(label="dining table", confidence=0.9, x=0.3, distance_m=1.9, box=(0.42, 0.48, 0.88, 0.92))
+    cup = SeenObject(label="cup", confidence=0.9, x=0.22, distance_m=1.7, box=(0.58, 0.45, 0.64, 0.57))
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[table, cup]))
+    scene = last_ui(b.handle(UiAction(ts=103, action="describe"))).scene
+    by = {i["label"]: i for i in scene}
+    lat = 0.3 * 1.9 * math.tan(math.radians(69.0) / 2)
+    assert abs(by["dining table"]["lat_m"] + lat) < 0.02 and by["dining table"]["dep_m"] == 1.9  # mirrored
+    assert 1.1 < by["dining table"]["w_m"] < 1.3                                                 # a real table
+    assert by["cup"]["near"] == "dining table" and by["cup"]["on"] is True

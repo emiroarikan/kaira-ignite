@@ -163,7 +163,7 @@ class BrainConfig:
     find_s: float = 12.0             # ... and the "where is it" screen
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
     scene_min_conf: float = 0.5
-    scene_max_objects: int = 6       # on the screen's map
+    scene_max_objects: int = 10      # on the screen's map
     scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
     near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
     near_dd: float = 0.6
@@ -214,6 +214,7 @@ class Brain:
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
+        self._find_id: Optional[int] = None         # find: the room-model id of the thing looked for (map target)
         self._person: Optional[tuple[float, float, Optional[float]]] = None  # last PresenceEvent: ts, x, distance
         self._depths: deque = deque(maxlen=5)       # the person's last depth readings: the median drops spikes
         self._reminders_due: list[Reminder] = []    # due but not spoken yet (not a good moment)
@@ -259,8 +260,8 @@ class Brain:
         elif self.mode in ("describe", "find"):
             if self.mode == "find" and self._guide is not None:
                 out += self._guide_tick(now)
-            if self.mode == "describe":  # the map follows the room even between camera snapshots
-                self._scene_ui = self._map(now)
+            # the map follows the room (and the person) even between camera snapshots
+            self._scene_ui = self._map(now)
             if self.mode in ("describe", "find") and now - self._mode_since >= (
                     c.describe_s if self.mode == "describe" else c.guide_max_s if self._guide else c.find_s):
                 self._enter_quietly("ok", now)
@@ -469,10 +470,12 @@ class Brain:
         """Update the digital twin of the room. While the map is open it follows every change live."""
         self._scene = snap
         events = self.world.update(snap)
-        if self.mode != "describe":
+        if self.mode not in ("describe", "find"):
             return []
         now = snap.ts
         self._scene_ui = self._map(now)
+        if self.mode == "find":  # the find map follows the room; "has moved" is only said on the describe map
+            return [self._ui(now)]
         out: list = []
         moved = [e.track for e in events if e.kind == "moved"]
         if moved and now - self._moved_said >= self.cfg.moved_say_every_s:
@@ -500,9 +503,11 @@ class Brain:
         me = self._me(now)
         return me.pos() if me is not None else None
 
-    def _map(self, now: float) -> list[dict]:
+    def _map(self, now: float, target_id: Optional[int] = None) -> list[dict]:
         me, pos = self._me(now), self._user_pos(now)
-        items = self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
+        target = target_id if target_id is not None else self._find_id if self.mode == "find" else None
+        items = self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects,
+                                     target_id=target)
         if pos is not None:
             if not (items and items[0].get("you")):  # located by the camera before the room model caught up
                 items.insert(0, {"id": 0, "label": "you", "you": True, "visible": True, "age_s": 0.0, "moved": False})
@@ -510,6 +515,7 @@ class Brain:
             # the same position find and describe use (mirrored: the map is drawn as seen facing the station)
             you["x"] = round(-self.world.image_x_of(*pos), 2)
             you["distance_m"] = round(pos[1], 2)
+            you["lat_m"], you["dep_m"] = round(-pos[0], 2), round(pos[1], 2)
             # which way they face, for the arrow on "You": screen degrees, 0 = up (away from the station), clockwise
             you["facing_deg"] = round(-math.degrees(self.facing(now, *pos)))
             you["aligned"] = self.heading_aligned(now)
@@ -527,7 +533,8 @@ class Brain:
         if rel is not None:
             on = f" on the {friendly(t.near)}," if t.near and _rel(t) == "on" else ""  # "a cup on the table, ahead"
             return f"{_with_article(friendly(t.label))}{on} {guide.around_words(*rel, self.cfg.step_m)}"
-        part = f"{_with_article(friendly(t.label))} {direction_words(-self.world.image_x(t))}"
+        on = f" on the {friendly(t.near)}," if t.near and _rel(t) == "on" else ""
+        part = f"{_with_article(friendly(t.label))}{on} {direction_words(-self.world.image_x(t))}"
         dist = distance_words(t.distance_m)
         if dist:
             part += f" {dist}" if dist.startswith("within") else f" {dist} away"
@@ -569,6 +576,7 @@ class Brain:
             return self._say(now, "I can't look for people yet, but I can tell you what I see.", "listening")
         name = friendly(label)
         mem = self.world.best(label)
+        self._find_id = mem.id if mem is not None else None
         if mem is None and label not in COCO:
             text = f"I'm sorry, I can't recognise your {name} yet. I can look for things like a phone, a cup or a remote."
             return self._say(now, text, "listening")
@@ -583,8 +591,9 @@ class Brain:
             text = self._guided_text(now, name, right, forward, age)
             pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1),
                        "right_m": round(right, 2), "forward_m": round(forward, 2), "guiding": True,
-                       "aligned": self.heading_aligned(now)}
-            out = self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
+                       "aligned": self.heading_aligned(now), "id": mem.id}
+            out = self._enter("find", now, text, expr="happy", answer=text, pointer=pointer,
+                              scene=self._map(now, target_id=mem.id))
             if guide.total_m(right, forward) >= self.cfg.guide_near_m:  # next to it already: nothing to guide
                 self._guide = {"label": label, "name": name, "mem": mem, "say_ts": now, "total": guide.total_m(right, forward),
                                "pos": self._person_pos()}
@@ -602,8 +611,9 @@ class Brain:
             text += f", {dist} from me"
         text += f". I saw it {age_words(age)}."
         pointer = {"label": label, "x": round(vx, 2), "distance_m": mem.distance_m, "age_s": round(age, 1),
-                   "right_m": None, "forward_m": None, "guiding": False}
-        return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer)
+                   "right_m": None, "forward_m": None, "guiding": False, "id": mem.id}
+        return self._enter("find", now, text, expr="happy", answer=text, pointer=pointer,
+                           scene=self._map(now, target_id=mem.id))
 
     # ---- where the person faces: the camera locates them, the earphone says how far they turned ----
     def _align_heading(self, now: float) -> None:
@@ -751,7 +761,7 @@ class Brain:
         return UiState(ts=now, mode=self.mode, message=message,
                        hr_bpm=round(self._hr) if self._hr_fresh(now) else None, countdown_s=countdown,
                        expression=expr, gaze_x=round(self._gaze, 2) if seen else None,
-                       scene=self._scene_ui if self.mode == "describe" else None,
+                       scene=self._scene_ui if self.mode in ("describe", "find") else None,
                        pointer=self._pointer_ui if self.mode == "find" else None)
 
 

@@ -158,23 +158,43 @@ class WorldModel:
             return None
         return min(cands, key=lambda t: (-round(t.ts, 1), t.distance_m if t.distance_m is not None else math.inf))
 
-    def map_items(self, now: float, you_id: Optional[int] = None, limit: int = 8, moved_s: float = 6.0) -> list[dict]:
+    def map_items(self, now: float, you_id: Optional[int] = None, limit: int = 8, moved_s: float = 6.0,
+                  target_id: Optional[int] = None) -> list[dict]:
         """For the screen's map, in VIEWER coordinates (x mirrored: the camera faces the person). The map is the
-        station's top view (the camera is on the station); `you_id` marks the person it talks to ("you": True)."""
+        station's top view (the camera is on the station); `you_id` marks the person it talks to ("you": True),
+        `target_id` the thing being looked for ("target": True, always included)."""
         items, you = [], None
-        for t in self.things(now, include_people=True):
+        shown = self.things(now, include_people=True)
+        shown += [t for t in self.tracks if t.id == target_id and t not in shown]  # held up once: still the target
+        for t in shown:
             if t.label == "person" and not self.visible(t, now):
                 continue
             item = {"id": t.id, "label": t.label, "x": round(-self.image_x(t), 2),
                     "distance_m": None if t.distance_m is None else round(t.distance_m, 2),
+                    # metres, top view: lat_m sideways (+ = right as seen facing the station), dep_m from the station
+                    "lat_m": None if t.lat is None else round(-t.lat, 2),
+                    "dep_m": None if t.distance_m is None else round(t.distance_m, 2),
                     "visible": self.visible(t, now), "age_s": round(now - t.ts, 1),
                     "moved": t.moved_ts is not None and now - t.moved_ts <= moved_s}
+            if t.near:
+                item.update(near=t.near, on=t.on)
+            w = self.width_m(t)
+            if w is not None:
+                item["w_m"] = round(w, 2)
+            if t.id == target_id:
+                item["target"] = True
             if t.id == you_id:
                 you = {**item, "label": "you", "you": True}
             else:
                 items.append(item)
-        visible_first = sorted(items, key=lambda i: not i["visible"])
-        return ([you] if you else []) + visible_first[:limit]
+        ranked = sorted(items, key=lambda i: (not i.get("target", False), not i["visible"]))
+        return ([you] if you else []) + ranked[:limit]
+
+    def width_m(self, t: Track) -> Optional[float]:
+        """Real width from the image box and the depth (a table is about 1.2 m); None without both."""
+        if t.box is None or not t.distance_m:
+            return None
+        return (t.box[2] - t.box[0]) * 2 * t.distance_m * math.tan(math.radians(self.cfg.hfov_deg) / 2)
 
     def image_x(self, t: Track) -> float:
         """Image x of the smoothed position (falls back to the last raw x without depth)."""

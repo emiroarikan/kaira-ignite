@@ -156,7 +156,7 @@ class UiState:
     gaze_x: Optional[float] = None      # where the face looks, -1 .. 1, left to right as you look at the screen.
                                         # The hub mirrors PresenceEvent.x (the camera faces the person), so the
                                         # eyes follow them. None: nobody in view, the eyes wander
-    scene: Optional[list[dict]] = None  # "describe": the live room map from the hub's digital twin (hub/world.py),
+    scene: Optional[list[dict]] = None  # "describe" and "find": the live room map from the hub's digital twin (hub/world.py),
                                         # refreshed every second while the screen is open:
                                         # [{"id": int, "label": str, "x": float, "distance_m": float | None,
                                         #   "visible": bool, "age_s": float, "moved": bool}]
@@ -166,6 +166,11 @@ class UiState:
                                         # it talks to comes first with "you": True, label "you", at their position,
                                         # "facing_deg" (screen degrees, 0 = up/away from the station, clockwise) and
                                         # "aligned" (True when that direction comes from the earphone, not assumed).
+                                        # Also "describe" and "find" (05 Dec, T-32): metric top view "lat_m" (sideways,
+                                        # + = right as seen facing the station) and "dep_m" (metres from the station),
+                                        # None without depth; "near" (furniture label) and "on" (bool) when next to /
+                                        # on furniture; "w_m" real width when the box is known; "target": True for the
+                                        # thing "find" looks for (always in the list). At most 10 things plus "you".
     pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s", "right_m", "forward_m",
                                         # "guiding"} where it was last seen, screen coordinates; None: never seen.
                                         # right_m / forward_m: where it is from where the PERSON stands (metres,
