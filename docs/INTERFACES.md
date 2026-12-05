@@ -146,7 +146,9 @@ class UiState:
                                         # [{"id": int, "label": str, "x": float, "distance_m": float | None,
                                         #   "visible": bool, "age_s": float, "moved": bool}]
                                         # x in screen coordinates like gaze_x (already mirrored). id is stable per
-                                        # thing; visible False = remembered (out of sight); moved = moved in the last 6 s
+                                        # thing; visible False = remembered (out of sight); moved = moved in the last 6 s.
+                                        # The map is the station's top view (the camera is on the station). The person
+                                        # it talks to comes first with "you": True, label "you", at their position.
     pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s", "right_m", "forward_m",
                                         # "guiding"} where it was last seen, screen coordinates; None: never seen.
                                         # right_m / forward_m: where it is from where the PERSON stands (metres,
