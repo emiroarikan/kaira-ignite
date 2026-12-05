@@ -1,0 +1,175 @@
+1796433120 PING 172.23.200.58 (172.23.200.58): 56 data bytes
+1796433120 64 bytes from 172.23.200.58: icmp_seq=0 ttl=64 time=255.957 ms
+1796433121 64 bytes from 172.23.200.58: icmp_seq=1 ttl=64 time=146.986 ms
+1796433123 64 bytes from 172.23.200.58: icmp_seq=2 ttl=64 time=571.541 ms
+1796433123 64 bytes from 172.23.200.58: icmp_seq=3 ttl=64 time=374.604 ms
+1796433124 64 bytes from 172.23.200.58: icmp_seq=4 ttl=64 time=66.690 ms
+1796433125 64 bytes from 172.23.200.58: icmp_seq=5 ttl=64 time=114.659 ms
+1796433127 64 bytes from 172.23.200.58: icmp_seq=6 ttl=64 time=742.082 ms
+1796433127 64 bytes from 172.23.200.58: icmp_seq=7 ttl=64 time=17.074 ms
+1796433128 64 bytes from 172.23.200.58: icmp_seq=8 ttl=64 time=290.925 ms
+1796433129 64 bytes from 172.23.200.58: icmp_seq=9 ttl=64 time=152.909 ms
+1796433131 Request timeout for icmp_seq 10
+1796433132 64 bytes from 172.23.200.58: icmp_seq=11 ttl=64 time=770.915 ms
+1796433132 64 bytes from 172.23.200.58: icmp_seq=12 ttl=64 time=416.229 ms
+1796433134 64 bytes from 172.23.200.58: icmp_seq=13 ttl=64 time=603.205 ms
+1796433134 64 bytes from 172.23.200.58: icmp_seq=14 ttl=64 time=311.698 ms
+1796433135 64 bytes from 172.23.200.58: icmp_seq=15 ttl=64 time=46.922 ms
+1796433137 Request timeout for icmp_seq 16
+1796433137 64 bytes from 172.23.200.58: icmp_seq=16 ttl=64 time=1029.917 ms
+1796433137 64 bytes from 172.23.200.58: icmp_seq=17 ttl=64 time=56.881 ms
+1796433138 64 bytes from 172.23.200.58: icmp_seq=18 ttl=64 time=119.119 ms
+1796433140 64 bytes from 172.23.200.58: icmp_seq=19 ttl=64 time=540.897 ms
+1796433140 64 bytes from 172.23.200.58: icmp_seq=20 ttl=64 time=186.950 ms
+1796433141 64 bytes from 172.23.200.58: icmp_seq=21 ttl=64 time=103.690 ms
+1796433143 64 bytes from 172.23.200.58: icmp_seq=23 ttl=64 time=15.008 ms
+1796433144 64 bytes from 172.23.200.58: icmp_seq=24 ttl=64 time=320.981 ms
+1796433146 64 bytes from 172.23.200.58: icmp_seq=25 ttl=64 time=470.785 ms
+1796433147 Request timeout for icmp_seq 26
+1796433147 64 bytes from 172.23.200.58: icmp_seq=26 ttl=64 time=1061.653 ms
+1796433147 64 bytes from 172.23.200.58: icmp_seq=27 ttl=64 time=440.023 ms
+1796433148 64 bytes from 172.23.200.58: icmp_seq=28 ttl=64 time=150.925 ms
+1796433149 64 bytes from 172.23.200.58: icmp_seq=29 ttl=64 time=95.216 ms
+1796433150 64 bytes from 172.23.200.58: icmp_seq=30 ttl=64 time=30.763 ms
+1796433152 64 bytes from 172.23.200.58: icmp_seq=31 ttl=64 time=603.951 ms
+1796433153 64 bytes from 172.23.200.58: icmp_seq=33 ttl=64 time=233.509 ms
+1796433154 64 bytes from 172.23.200.58: icmp_seq=34 ttl=64 time=9.704 ms
+1796433155 64 bytes from 172.23.200.58: icmp_seq=35 ttl=64 time=7.853 ms
+1796433156 64 bytes from 172.23.200.58: icmp_seq=36 ttl=64 time=11.025 ms
+1796433158 64 bytes from 172.23.200.58: icmp_seq=37 ttl=64 time=823.185 ms
+1796433159 Request timeout for icmp_seq 38
+1796433159 64 bytes from 172.23.200.58: icmp_seq=39 ttl=64 time=401.434 ms
+1796433160 64 bytes from 172.23.200.58: icmp_seq=40 ttl=64 time=101.751 ms
+1796433162 64 bytes from 172.23.200.58: icmp_seq=41 ttl=64 time=490.939 ms
+1796433163 64 bytes from 172.23.200.58: icmp_seq=42 ttl=64 time=605.320 ms
+1796433164 64 bytes from 172.23.200.58: icmp_seq=43 ttl=64 time=576.258 ms
+1796433164 64 bytes from 172.23.200.58: icmp_seq=44 ttl=64 time=228.424 ms
+1796433165 64 bytes from 172.23.200.58: icmp_seq=45 ttl=64 time=132.708 ms
+1796433166 64 bytes from 172.23.200.58: icmp_seq=46 ttl=64 time=311.783 ms
+1796433168 64 bytes from 172.23.200.58: icmp_seq=47 ttl=64 time=801.732 ms
+1796433168 64 bytes from 172.23.200.58: icmp_seq=48 ttl=64 time=321.287 ms
+1796433169 64 bytes from 172.23.200.58: icmp_seq=49 ttl=64 time=358.169 ms
+1796433171 64 bytes from 172.23.200.58: icmp_seq=50 ttl=64 time=493.552 ms
+1796433171 64 bytes from 172.23.200.58: icmp_seq=51 ttl=64 time=14.641 ms
+1796433172 64 bytes from 172.23.200.58: icmp_seq=52 ttl=64 time=221.171 ms
+1796433173 64 bytes from 172.23.200.58: icmp_seq=53 ttl=64 time=13.955 ms
+1796433174 64 bytes from 172.23.200.58: icmp_seq=54 ttl=64 time=30.408 ms
+1796433175 64 bytes from 172.23.200.58: icmp_seq=55 ttl=64 time=117.181 ms
+1796433176 64 bytes from 172.23.200.58: icmp_seq=56 ttl=64 time=109.084 ms
+1796433177 64 bytes from 172.23.200.58: icmp_seq=57 ttl=64 time=140.579 ms
+1796433179 64 bytes from 172.23.200.58: icmp_seq=58 ttl=64 time=384.523 ms
+1796433179 64 bytes from 172.23.200.58: icmp_seq=59 ttl=64 time=8.864 ms
+1796433180 64 bytes from 172.23.200.58: icmp_seq=60 ttl=64 time=110.972 ms
+1796433182 64 bytes from 172.23.200.58: icmp_seq=61 ttl=64 time=679.160 ms
+1796433182 64 bytes from 172.23.200.58: icmp_seq=62 ttl=64 time=98.545 ms
+1796433184 Request timeout for icmp_seq 63
+1796433185 64 bytes from 172.23.200.58: icmp_seq=64 ttl=64 time=592.955 ms
+1796433185 64 bytes from 172.23.200.58: icmp_seq=65 ttl=64 time=84.878 ms
+1796433186 64 bytes from 172.23.200.58: icmp_seq=66 ttl=64 time=21.321 ms
+1796433187 64 bytes from 172.23.200.58: icmp_seq=67 ttl=64 time=64.536 ms
+1796433188 64 bytes from 172.23.200.58: icmp_seq=68 ttl=64 time=109.065 ms
+1796433189 64 bytes from 172.23.200.58: icmp_seq=69 ttl=64 time=7.493 ms
+1796433190 64 bytes from 172.23.200.58: icmp_seq=70 ttl=64 time=43.980 ms
+1796433191 64 bytes from 172.23.200.58: icmp_seq=71 ttl=64 time=114.635 ms
+1796433192 64 bytes from 172.23.200.58: icmp_seq=72 ttl=64 time=11.841 ms
+1796433193 64 bytes from 172.23.200.58: icmp_seq=73 ttl=64 time=9.737 ms
+1796433195 64 bytes from 172.23.200.58: icmp_seq=74 ttl=64 time=586.681 ms
+1796433196 Request timeout for icmp_seq 75
+1796433196 64 bytes from 172.23.200.58: icmp_seq=76 ttl=64 time=198.482 ms
+1796433197 64 bytes from 172.23.200.58: icmp_seq=77 ttl=64 time=172.097 ms
+1796433199 64 bytes from 172.23.200.58: icmp_seq=78 ttl=64 time=367.888 ms
+1796433199 64 bytes from 172.23.200.58: icmp_seq=79 ttl=64 time=146.725 ms
+1796433201 64 bytes from 172.23.200.58: icmp_seq=80 ttl=64 time=334.724 ms
+1796433201 64 bytes from 172.23.200.58: icmp_seq=81 ttl=64 time=9.014 ms
+1796433202 64 bytes from 172.23.200.58: icmp_seq=82 ttl=64 time=33.692 ms
+1796433203 64 bytes from 172.23.200.58: icmp_seq=83 ttl=64 time=74.053 ms
+1796433204 64 bytes from 172.23.200.58: icmp_seq=84 ttl=64 time=129.200 ms
+1796433205 64 bytes from 172.23.200.58: icmp_seq=85 ttl=64 time=9.253 ms
+1796433206 64 bytes from 172.23.200.58: icmp_seq=86 ttl=64 time=46.369 ms
+1796433207 64 bytes from 172.23.200.58: icmp_seq=87 ttl=64 time=91.317 ms
+1796433208 64 bytes from 172.23.200.58: icmp_seq=88 ttl=64 time=39.264 ms
+1796433209 64 bytes from 172.23.200.58: icmp_seq=89 ttl=64 time=49.830 ms
+1796433211 Request timeout for icmp_seq 90
+1796433212 Request timeout for icmp_seq 91
+1796433213 Request timeout for icmp_seq 92
+1796433214 Request timeout for icmp_seq 93
+1796433215 Request timeout for icmp_seq 94
+1796433216 Request timeout for icmp_seq 95
+1796433217 Request timeout for icmp_seq 96
+1796433218 Request timeout for icmp_seq 97
+1796433219 Request timeout for icmp_seq 98
+1796433220 Request timeout for icmp_seq 99
+1796433221 Request timeout for icmp_seq 100
+1796433222 Request timeout for icmp_seq 101
+1796433223 Request timeout for icmp_seq 102
+1796433224 Request timeout for icmp_seq 103
+1796433225 Request timeout for icmp_seq 104
+1796433226 Request timeout for icmp_seq 105
+1796433227 Request timeout for icmp_seq 106
+1796433228 Request timeout for icmp_seq 107
+1796433229 Request timeout for icmp_seq 108
+1796433230 Request timeout for icmp_seq 109
+1796433231 Request timeout for icmp_seq 110
+1796433232 Request timeout for icmp_seq 111
+1796433233 Request timeout for icmp_seq 112
+1796433234 Request timeout for icmp_seq 113
+1796433235 Request timeout for icmp_seq 114
+1796433236 Request timeout for icmp_seq 115
+1796433237 Request timeout for icmp_seq 116
+1796433238 Request timeout for icmp_seq 117
+1796433239 Request timeout for icmp_seq 118
+1796433240 Request timeout for icmp_seq 119
+1796433241 Request timeout for icmp_seq 120
+1796433242 Request timeout for icmp_seq 121
+1796433243 Request timeout for icmp_seq 122
+1796433244 64 bytes from 172.23.200.58: icmp_seq=123 ttl=64 time=239.771 ms
+1796433245 64 bytes from 172.23.200.58: icmp_seq=124 ttl=64 time=358.939 ms
+1796433246 64 bytes from 172.23.200.58: icmp_seq=125 ttl=64 time=67.109 ms
+1796433247 64 bytes from 172.23.200.58: icmp_seq=126 ttl=64 time=86.922 ms
+1796433248 64 bytes from 172.23.200.58: icmp_seq=127 ttl=64 time=147.297 ms
+1796433249 64 bytes from 172.23.200.58: icmp_seq=128 ttl=64 time=133.228 ms
+1796433250 64 bytes from 172.23.200.58: icmp_seq=129 ttl=64 time=140.538 ms
+1796433251 64 bytes from 172.23.200.58: icmp_seq=130 ttl=64 time=312.989 ms
+1796433251 64 bytes from 172.23.200.58: icmp_seq=131 ttl=64 time=7.552 ms
+1796433253 64 bytes from 172.23.200.58: icmp_seq=132 ttl=64 time=44.041 ms
+1796433254 64 bytes from 172.23.200.58: icmp_seq=133 ttl=64 time=26.680 ms
+1796433255 64 bytes from 172.23.200.58: icmp_seq=134 ttl=64 time=37.520 ms
+1796433256 64 bytes from 172.23.200.58: icmp_seq=135 ttl=64 time=33.270 ms
+1796433256 64 bytes from 172.23.200.58: icmp_seq=136 ttl=64 time=9.714 ms
+1796433258 64 bytes from 172.23.200.58: icmp_seq=137 ttl=64 time=9.331 ms
+1796433259 64 bytes from 172.23.200.58: icmp_seq=138 ttl=64 time=62.730 ms
+1796433260 64 bytes from 172.23.200.58: icmp_seq=139 ttl=64 time=8.343 ms
+1796433261 64 bytes from 172.23.200.58: icmp_seq=140 ttl=64 time=65.001 ms
+1796433262 64 bytes from 172.23.200.58: icmp_seq=141 ttl=64 time=72.134 ms
+1796433263 64 bytes from 172.23.200.58: icmp_seq=142 ttl=64 time=85.004 ms
+1796433264 64 bytes from 172.23.200.58: icmp_seq=143 ttl=64 time=8.249 ms
+1796433265 64 bytes from 172.23.200.58: icmp_seq=144 ttl=64 time=338.158 ms
+1796433266 64 bytes from 172.23.200.58: icmp_seq=145 ttl=64 time=155.553 ms
+1796433267 64 bytes from 172.23.200.58: icmp_seq=146 ttl=64 time=129.983 ms
+1796433268 64 bytes from 172.23.200.58: icmp_seq=147 ttl=64 time=128.682 ms
+1796433269 64 bytes from 172.23.200.58: icmp_seq=148 ttl=64 time=223.018 ms
+1796433270 64 bytes from 172.23.200.58: icmp_seq=149 ttl=64 time=162.906 ms
+1796433271 64 bytes from 172.23.200.58: icmp_seq=150 ttl=64 time=187.374 ms
+1796433272 64 bytes from 172.23.200.58: icmp_seq=151 ttl=64 time=113.944 ms
+1796433273 64 bytes from 172.23.200.58: icmp_seq=152 ttl=64 time=325.323 ms
+1796433274 64 bytes from 172.23.200.58: icmp_seq=153 ttl=64 time=18.383 ms
+1796433275 64 bytes from 172.23.200.58: icmp_seq=154 ttl=64 time=7.562 ms
+1796433276 64 bytes from 172.23.200.58: icmp_seq=155 ttl=64 time=12.676 ms
+1796433277 64 bytes from 172.23.200.58: icmp_seq=156 ttl=64 time=7.196 ms
+1796433278 64 bytes from 172.23.200.58: icmp_seq=157 ttl=64 time=8.125 ms
+1796433279 64 bytes from 172.23.200.58: icmp_seq=158 ttl=64 time=8.861 ms
+1796433280 64 bytes from 172.23.200.58: icmp_seq=159 ttl=64 time=10.035 ms
+1796433281 64 bytes from 172.23.200.58: icmp_seq=160 ttl=64 time=8.043 ms
+1796433282 64 bytes from 172.23.200.58: icmp_seq=161 ttl=64 time=12.173 ms
+1796433283 64 bytes from 172.23.200.58: icmp_seq=162 ttl=64 time=13.675 ms
+1796433284 64 bytes from 172.23.200.58: icmp_seq=163 ttl=64 time=10.278 ms
+1796433285 64 bytes from 172.23.200.58: icmp_seq=164 ttl=64 time=7.229 ms
+1796433286 64 bytes from 172.23.200.58: icmp_seq=165 ttl=64 time=7.986 ms
+1796433287 64 bytes from 172.23.200.58: icmp_seq=166 ttl=64 time=13.186 ms
+1796433288 64 bytes from 172.23.200.58: icmp_seq=167 ttl=64 time=7.474 ms
+1796433289 64 bytes from 172.23.200.58: icmp_seq=168 ttl=64 time=8.681 ms
+1796433290 64 bytes from 172.23.200.58: icmp_seq=169 ttl=64 time=43.495 ms
+1796433293 
+1796433293 --- 172.23.200.58 ping statistics ---
+1796433293 170 packets transmitted, 131 packets received, 22.9% packet loss
+1796433293 round-trip min/avg/max/stddev = 7.196/192.536/1061.653/228.142 ms
