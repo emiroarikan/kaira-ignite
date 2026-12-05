@@ -117,3 +117,48 @@ async def test_on_end_after_a_sentence_played_to_the_end():
     await asyncio.sleep(0.3)
     task.cancel()
     assert ended == ["short one"]
+
+
+async def test_a_long_new_answer_plays_sentence_by_sentence_while_the_next_is_made():
+    log = []
+
+    class SlowTTS:
+        def synth(self, text):
+            log.append(("synth", text))
+            time.sleep(0.1)
+            return tone(0.3)
+
+    class LogPlayer(Player):
+        async def play(self, wav):
+            log.append(("play", None))
+            await asyncio.sleep(0.3)
+            log.append(("played", None))
+
+    started, ended = [], []
+
+    async def on_start(text, urgent):
+        started.append(text)
+
+    sp = Speaker(SlowTTS(), LogPlayer("none"), on_start=on_start, on_end=ended.append)
+    text = "Oh! I can see a cup on the table, close to you. Out of sight, I remember your keys by the sofa."
+    q: asyncio.Queue = asyncio.Queue()
+    task = asyncio.create_task(sp.run(q))
+    q.put_nowait(req(text))
+    await asyncio.sleep(1.2)
+    task.cancel()
+    assert [t for k, t in log if k == "synth"] == ["Oh! I can see a cup on the table, close to you.",
+                                                   "Out of sight, I remember your keys by the sofa."]
+    assert [k for k, _ in log] == ["synth", "play", "synth", "played", "play", "played"]  # made while playing
+    assert started == [text] and ended == [text]           # one caption, one "finished" for the whole answer
+
+
+def test_cached_and_short_texts_are_not_split():
+    class DiskTTS(FakeTTS):
+        def cached(self, text):
+            return text.startswith("Prebaked")
+
+    sp = Speaker(DiskTTS(), Player("none"))
+    assert sp.parts("Prebaked. A fixed sentence that is long enough to be split otherwise.") == [
+        "Prebaked. A fixed sentence that is long enough to be split otherwise."]
+    assert sp.parts("Yes? I'm listening.") == ["Yes? I'm listening."]
+    assert len(sp.parts("Your phone is on the table, to your right. I saw it a minute ago.")) == 2

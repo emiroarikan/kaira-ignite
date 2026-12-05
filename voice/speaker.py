@@ -5,6 +5,8 @@
 - A normal sentence that waited more than `stale_s` is skipped (it is no longer true).
 - Synthesis runs in a thread so the hub's event loop never blocks; repeated sentences come from a cache,
   which matters on the Jetson (Piper takes ~0.5-1 s per sentence there).
+- Pipelining: a long answer that is not cached yet (describe, find) is cut into sentences; the first one plays
+  as soon as it is ready while the next is synthesised. Cached text (the prebaked fixed sentences) plays whole.
 - `on_start(text, urgent)` is called when a sentence starts playing, so the screen can move the mouth.
 - `on_end(text)` is called when a sentence has played to the end (not when it was cut off), so the brain can
   start the reply window then.
@@ -16,6 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from collections import OrderedDict, deque
 from typing import Awaitable, Callable, Optional
@@ -34,8 +37,9 @@ OnEnd = Callable[[str], None]
 class Speaker:
     def __init__(self, tts: TTS, player: Player, on_start: Optional[OnStart] = None, cache_size: int = 64,
                  stale_s: float = 20.0, clock: Callable[[], float] = time.time,
-                 on_end: Optional[OnEnd] = None) -> None:
+                 on_end: Optional[OnEnd] = None, split_min_chars: int = 60) -> None:
         self.tts, self.player, self.on_start, self.on_end = tts, player, on_start, on_end
+        self.split_min_chars = split_min_chars
         self.stale_s, self.clock = stale_s, clock
         self._cache: OrderedDict[str, bytes] = OrderedDict()
         self._playing = False
@@ -59,23 +63,51 @@ class Speaker:
             with contextlib.suppress(Exception):
                 await self.synth(t)
 
+    def _is_cached(self, text: str) -> bool:
+        cached = getattr(self.tts, "cached", None)  # CachedFallbackTTS: on disk (prebaked)
+        return text in self._cache or bool(cached and cached(text))
+
+    def parts(self, text: str) -> list[str]:
+        """The pieces to synthesise one after the other: sentences of a long, not yet cached text."""
+        if len(text) < self.split_min_chars or self._is_cached(text):
+            return [text]
+        out: list[str] = []
+        for s in re.split(r"(?<=[.!?])\s+", text.strip()):
+            if out and len(out[-1]) < 25:  # "Oh!" alone sounds clipped: keep very short bits with the next one
+                out[-1] += " " + s
+            else:
+                out.append(s)
+        return [p for p in out if p]
+
     async def _say(self, req: SpeakRequest) -> None:
         urgent = req.priority == "urgent"
+        parts = self.parts(req.text)
+        nxt: Optional[asyncio.Future] = asyncio.ensure_future(self.synth(parts[0]))
+        started = False
         try:
-            wav = await self.synth(req.text)
-        except Exception as e:  # noqa: BLE001 - a broken voice must never stop the hub
-            log.error("speech synthesis failed: %s", e)
-            if self.on_start:
-                await self.on_start(req.text, urgent)  # the screen still shows the caption
-            return
-        if self.on_start:
-            await self.on_start(req.text, urgent)
-        self._playing = True
-        try:
-            await self.player.play(wav)
+            for i in range(len(parts)):
+                try:
+                    wav = await nxt
+                except Exception as e:  # noqa: BLE001 - a broken voice must never stop the hub
+                    log.error("speech synthesis failed: %s", e)
+                    if not started and self.on_start:
+                        await self.on_start(req.text, urgent)  # the screen still shows the caption
+                    return
+                # the next sentence is synthesised while this one plays
+                nxt = asyncio.ensure_future(self.synth(parts[i + 1])) if i + 1 < len(parts) else None
+                if not started:
+                    started = True
+                    if self.on_start:
+                        await self.on_start(req.text, urgent)  # the whole text: one caption, one mouth
+                self._playing = True
+                try:
+                    await self.player.play(wav)
+                finally:
+                    self._playing = False
+                    self._quiet_until = time.time() + 0.6  # the room echo dies down
         finally:
-            self._playing = False
-            self._quiet_until = time.time() + 0.6  # the room echo dies down
+            if nxt is not None and not nxt.done():
+                nxt.cancel()
         if self.on_end:  # not reached when the sentence was cut off (CancelledError)
             try:
                 self.on_end(req.text)
