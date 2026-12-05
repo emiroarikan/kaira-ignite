@@ -118,3 +118,29 @@ def test_a_second_cup_while_the_first_is_missed_for_a_frame_is_a_second_cup():
     ev = feed(w, 11, 11, [o("cup", 0.6, 2.5)])                   # a second cup appears as the first is missed
     ev += feed(w, 12, 15, [o("cup", -0.5, 1.0), o("cup", 0.6, 2.5)])
     assert len([t for t in w.tracks if t.label == "cup"]) == 2 and not [e for e in ev if e.kind == "moved"]
+
+
+def ob(label, x, d, box):
+    return SeenObject(label=label, confidence=0.9, x=x, distance_m=d, box=box)
+
+
+def test_a_cup_resting_on_the_table_is_on_it_and_one_in_front_is_only_near():
+    w = WorldModel()
+    table = ob("dining table", 0.3, 1.9, (0.42, 0.48, 0.88, 0.92))
+    on = ob("cup", 0.22, 1.7, (0.58, 0.45, 0.64, 0.57))        # bottom edge on the table top, similar depth
+    front = ob("cell phone", 0.3, 1.3, (0.62, 0.80, 0.68, 0.86))  # lower in the image: on the floor in front
+    for t in range(0, 4):
+        w.update(SceneSnapshot(ts=float(t), objects=[table, on, front]))
+    cup, phone = w.best("cup"), w.best("cell phone")
+    assert (cup.near, cup.on) == ("dining table", True)
+    assert (phone.near, phone.on) == ("dining table", False)
+
+
+def test_the_mock_room_puts_things_on_the_table_and_the_chair():
+    from hub.mock import MockScene
+    random.seed(3)
+    scene, w = MockScene(bus=None, miss_rate=0.0), WorldModel()
+    for t in range(0, 4):
+        w.update(scene.snapshot(now=float(t)))
+    assert w.best("cup").on and w.best("cup").near == "dining table"
+    assert w.best("remote").on and w.best("remote").near == "chair"

@@ -76,6 +76,7 @@ class SeenObject:
     confidence: float          # 0..1
     x: float                   # centre in the camera image, -1 (left) .. 1 (right)
     distance_m: Optional[float] = None  # from stereo depth; None without depth
+    box: Optional[tuple[float, float, float, float]] = None  # xmin, ymin, xmax, ymax in the image, 0..1; None: unknown
 
 
 @dataclass

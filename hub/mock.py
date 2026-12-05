@@ -126,6 +126,22 @@ MOVING_OBJECTS = [
 ]
 
 
+# Rough real sizes (width m, height m) and where the box's bottom edge sits in the image (0 top .. 1 bottom), so the
+# mock boxes stack like a real camera's: small things rest on the table top or the chair seat.
+_SIZES = {"chair": (0.5, 0.9, 0.90), "dining table": (1.2, 0.75, 0.92), "tv": (1.0, 0.6, 0.45),
+          "potted plant": (0.4, 0.8, 0.88), "person": (0.5, 1.7, 0.98)}
+_SMALL = (0.12, 0.15, 0.57)
+_HALF_W = math.tan(math.radians(69.0) / 2)  # OAK-D Lite colour camera: half width of the view at 1 m
+
+
+def mock_box(label: str, x: float, d: float) -> tuple[float, float, float, float]:
+    """An image box (0..1) for a thing of this kind at camera x (-1..1) and distance d."""
+    w_m, h_m, bottom = _SIZES.get(label, _SMALL)
+    cx, half = (x + 1) / 2, w_m / (d * 2 * _HALF_W) / 2
+    h = min(0.95, h_m / (d * 0.9))
+    return (round(max(0.0, cx - half), 3), round(max(0.0, bottom - h), 3), round(min(1.0, cx + half), 3), bottom)
+
+
 class MockScene:
     """Fake object detector: a SceneSnapshot every second with a plausible room, a little jitter and now
     and then a missed object, plus a person while `presence.present`."""
@@ -144,12 +160,13 @@ class MockScene:
         for label, x, d in FIXED_OBJECTS + MOVING_OBJECTS[self.layout]:
             if random.random() < self.miss_rate:
                 continue  # the detector misses things now and then
+            ox = round(max(-1.0, min(1.0, x + random.uniform(-0.02, 0.02))), 2)
+            od = round(max(0.3, d + random.uniform(-0.05, 0.05)), 2)
             objects.append(SeenObject(label=label, confidence=round(random.uniform(0.55, 0.92), 2),
-                                      x=round(max(-1.0, min(1.0, x + random.uniform(-0.02, 0.02))), 2),
-                                      distance_m=round(max(0.3, d + random.uniform(-0.05, 0.05)), 2)))
+                                      x=ox, distance_m=od, box=mock_box(label, ox, od)))
         if self.presence is not None and self.presence.present:
-            objects.append(SeenObject(label="person", confidence=0.9,
-                                      x=round(0.7 * math.sin(now / 4), 2), distance_m=round(1.8 + 0.4 * math.sin(now / 7), 2)))
+            px, pd = round(0.7 * math.sin(now / 4), 2), round(1.8 + 0.4 * math.sin(now / 7), 2)
+            objects.append(SeenObject(label="person", confidence=0.9, x=px, distance_m=pd, box=mock_box("person", px, pd)))
         return SceneSnapshot(ts=now, objects=objects)
 
     async def run(self) -> None:

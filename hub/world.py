@@ -14,6 +14,8 @@ describe the room, find things, and draw the live map.
   `move_hold_s`; or a thing that has been gone for `carried_after_s` while a new one of the same kind is confirmed
   elsewhere (it was carried). The new one must be confirmed first, so one false detection never moves a thing.
 - People are tracked too (so the brain can leave out the one asking) but forgotten after `person_keep_s`.
+- Relations to furniture: "on" when the thing's box stands on the furniture's box in the image (its bottom edge
+  inside the furniture box, centre within its width) at a similar depth; else "near" when close in metres.
 """
 from __future__ import annotations
 
@@ -25,7 +27,8 @@ from typing import Optional
 from . import guide
 from .messages import SceneSnapshot
 
-FURNITURE = ("dining table", "chair", "couch", "bed", "tv")
+FURNITURE = ("dining table", "chair", "couch", "bed", "tv", "bench", "sink", "refrigerator", "oven", "toilet")
+SURFACES = ("dining table", "chair", "couch", "bed", "bench", "sink", "refrigerator", "oven", "toilet")  # can hold things
 
 
 @dataclass
@@ -38,7 +41,9 @@ class Track:
     first_ts: float
     ts: float                     # last seen
     hits: int = 1
-    near: Optional[str] = None    # a piece of furniture next to it
+    near: Optional[str] = None    # a piece of furniture next to it (or under it, see `on`)
+    on: bool = False              # standing on `near` (the cup is ON the table), not just next to it
+    box: Optional[tuple[float, float, float, float]] = None  # last image box, 0..1
     moved_ts: Optional[float] = None
     _anchor: Optional[tuple[float, float]] = field(default=None, repr=False)  # where it "lives"
     _away_since: Optional[float] = field(default=None, repr=False)
@@ -70,6 +75,7 @@ class WorldConfig:
     forget_s: float = 6 * 3600.0
     near_dx_m: float = 0.5        # "near the table": within this sideways and near_dd_m in depth
     near_dd_m: float = 0.6
+    on_dd_m: float = 0.8          # "on the table": boxes stacked in the image and depths this close
 
 
 class WorldModel:
@@ -124,7 +130,7 @@ class WorldModel:
         furniture = [t for t in self.tracks if t.label in FURNITURE and t.pos()]
         for t in self.tracks:
             if t.id in matched and t.label not in FURNITURE:
-                t.near = self._near(t, furniture)
+                t.near, t.on = self._relation(t, furniture)
         for t in self.tracks:  # newly confirmed things
             if t.id in matched and t.hits == c.confirm_hits and t.label != "person":
                 events.append(WorldEvent("appeared", t))
@@ -212,6 +218,7 @@ class WorldModel:
         else:
             t.distance_m, t.lat = o.distance_m, lat
         t.x, t.ts = o.x, now
+        t.box = getattr(o, "box", None) or t.box
         if jump:
             t._anchor, t._away_since = t.pos(), None
 
@@ -223,10 +230,14 @@ class WorldModel:
                 and now - t.ts >= self.cfg.carried_after_s]
         return gone[0] if len(gone) == 1 else None
 
-    def _near(self, t: Track, furniture: list[Track]) -> Optional[str]:
+    def _relation(self, t: Track, furniture: list[Track]) -> tuple[Optional[str], bool]:
+        """(furniture label, on) for the piece the thing stands on, else the nearest one next to it; (None, False)."""
         p = t.pos()
         if p is None:
-            return None
+            return None, False
+        on = [f for f in furniture if f.label in SURFACES and self._stands_on(t, f)]
+        if on:
+            return min(on, key=lambda f: abs(f.distance_m - p[1])).label, True
         best, best_d = None, math.inf
         for f in furniture:
             fp = f.pos()
@@ -235,7 +246,18 @@ class WorldModel:
             dx, dd = abs(fp[0] - p[0]), abs(fp[1] - p[1])
             if dx <= self.cfg.near_dx_m and dd <= self.cfg.near_dd_m and dx + dd < best_d:
                 best, best_d = f.label, dx + dd
-        return best
+        return best, False
+
+    def _stands_on(self, t: Track, f: Track) -> bool:
+        """Its box rests on the furniture's box (seen from the front: bottom edge inside it, centre within its
+        width) and the depths agree, so it is not just in front of or behind it."""
+        if t.box is None or f.box is None or f.pos() is None or t.distance_m is None:
+            return False
+        tx0, ty0, tx1, ty1 = t.box
+        fx0, fy0, fx1, fy1 = f.box
+        cx = (tx0 + tx1) / 2
+        return (fx0 <= cx <= fx1 and fy0 - 0.03 <= ty1 <= fy0 + 0.6 * (fy1 - fy0)
+                and abs(t.distance_m - f.distance_m) <= self.cfg.on_dd_m)
 
     def _forget(self, now: float) -> None:
         c = self.cfg

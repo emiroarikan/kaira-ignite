@@ -57,7 +57,8 @@ def centre_x(det) -> float:
 
 def seen_objects(detections: list, labels: list, min_conf: float) -> list[SeenObject]:
     return [SeenObject(label=label_name(d, labels), confidence=round(float(d.confidence), 2),
-                       x=round(centre_x(d), 3), distance_m=distance_m(d))
+                       x=round(centre_x(d), 3), distance_m=distance_m(d),
+                       box=tuple(round(float(max(0.0, min(1.0, v))), 3) for v in (d.xmin, d.ymin, d.xmax, d.ymax)))
             for d in detections if d.confidence >= min_conf]
 
 

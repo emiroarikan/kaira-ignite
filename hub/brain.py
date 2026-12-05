@@ -505,7 +505,8 @@ class Brain:
     def _where_words(self, t: Track, me: Optional[Track] = None) -> str:
         rel = self._from_person(me, t)
         if rel is not None:
-            return f"{_with_article(friendly(t.label))} {guide.around_words(*rel, self.cfg.step_m)}"
+            on = f" on the {friendly(t.near)}," if t.near and _rel(t) == "on" else ""  # "a cup on the table, ahead"
+            return f"{_with_article(friendly(t.label))}{on} {guide.around_words(*rel, self.cfg.step_m)}"
         part = f"{_with_article(friendly(t.label))} {direction_words(-self.world.image_x(t))}"
         dist = distance_words(t.distance_m)
         if dist:
@@ -534,7 +535,7 @@ class Brain:
             text = "I can't see anything I recognise right now."
         if remembered:  # the twin remembers what is hidden or out of view
             r = sorted(remembered, key=lambda t: -t.ts)[:2]
-            words = [f"{_with_article(friendly(t.label))}" + (f" near the {friendly(t.near)}" if t.near else "")
+            words = [f"{_with_article(friendly(t.label))}" + (f" {_rel(t)} the {friendly(t.near)}" if t.near else "")
                      for t in r]
             text += " Out of sight, I remember " + " and ".join(words) + "."
         return self._enter("describe", now, text, expr="listening", answer=text, scene=self._map(now))
@@ -573,7 +574,7 @@ class Brain:
         where = "straight ahead of me" if abs(vx) <= 0.12 else direction_words(vx)
         text = f"Your {name} is {where}"
         if mem.near:
-            text += f", near the {friendly(mem.near)}"
+            text += f", {_rel(mem)} the {friendly(mem.near)}"
         dist = distance_words(mem.distance_m)
         if dist == "within arm's reach":
             text += ", within arm's reach of me"
@@ -737,6 +738,11 @@ class Brain:
                        expression=expr, gaze_x=round(self._gaze, 2) if seen else None,
                        scene=self._scene_ui if self.mode == "describe" else None,
                        pointer=self._pointer_ui if self.mode == "find" else None)
+
+
+def _rel(t: Track) -> str:
+    """'on' (the cup is on the table) or 'near' (next to it)."""
+    return "on" if getattr(t, "on", False) else "near"
 
 
 def _greeting(ts: float) -> str:
