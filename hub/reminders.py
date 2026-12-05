@@ -41,9 +41,28 @@ def clock_words(hour: int, minute: int) -> str:
     h = _HOURS[hour % 12]
     if minute == 0:
         return f"{h} o'clock"
+    if minute == 15:
+        return f"quarter past {h}"
     if minute == 30:
         return f"half past {h}"
-    return f"{h} {minute:02d}"
+    if minute == 45:
+        return f"quarter to {_HOURS[(hour + 1) % 12]}"
+    if minute < 10:
+        return f"{h} oh {_ONES[minute]}"
+    return f"{h} {_minute_words(minute)}"
+
+
+_ONES = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve",
+         "thirteen", "fourteen", "fifteen", "sixteen", "seventeen", "eighteen", "nineteen"]
+_TENS = {2: "twenty", 3: "thirty", 4: "forty", 5: "fifty"}
+
+
+def _minute_words(m: int) -> str:
+    """10..59 as words: 'twelve', 'fifty-six' (a text-to-speech voice reads '56' oddly after 'four')."""
+    if m < 20:
+        return _ONES[m]
+    tens, ones = divmod(m, 10)
+    return _TENS[tens] + (f"-{_ONES[ones]}" if ones else "")
 
 
 def parse(item: dict) -> Reminder:

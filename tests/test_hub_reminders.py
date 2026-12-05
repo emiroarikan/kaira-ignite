@@ -28,7 +28,7 @@ def test_parse_and_words():
             continue
         raise AssertionError(bad)
     assert [clock_words(*c) for c in ((9, 0), (14, 30), (0, 0), (17, 5))] == [
-        "nine o'clock", "half past two", "twelve o'clock", "five 05"]
+        "nine o'clock", "half past two", "twelve o'clock", "five oh five"]
     assert Reminder("Time for your tablets.", clock=(9, 0)).spoken() == "It's nine o'clock. Time for your tablets."
     assert Reminder("Water?", every_s=60).spoken() == "Water?"
     assert Reminder("Tablets.", clock=(9, 0)).spoken(at(14, 30)) == "It's half past two. Tablets."
