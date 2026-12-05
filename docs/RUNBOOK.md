@@ -59,6 +59,8 @@ Speech: start with `--listen`. The station's microphone listens all the time but
 
 Keys on the keyboard (mock and live): `1` I'm okay, `2` stress (fake earable only), `4` fall by camera, `5` call, `7` fall by IMU, `8` fake person in/out (mock), `9` move the fake cup and phone (mock), `0` next reminder, `[` `]` turn the fake head, `b` earphone button, `t` type a sentence as if spoken.
 
+**Fall beat on stage:** a second fall (key `4` or `7`, or a real one) within 15 s of tapping **I'm okay** is ignored on purpose (`fall_ignore_after_ok_s` in `hub/brain.py`), so wait 15 s between two fall beats. During a fall alert or a call, a spoken plain "no" ("nope", "no I'm not") does not cancel: the countdown carries on, and "No, help me" counts as help. To cancel by voice say "I'm okay", "I'm fine", "cancel", "never mind" or "stop", or tap **I'm okay**. The earphone button never cancels a call.
+
 ## Pass B: the Jetson alone
 
 One-time setup (internet needed once):
