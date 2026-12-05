@@ -99,3 +99,22 @@ def test_two_cups_side_by_side_stay_two_cups():
     w = WorldModel()
     ev = feed(w, 0, 10, [o("cup", -0.2, 1.0), o("cup", 0.3, 1.0)], jitter=0.02)
     assert len([t for t in w.tracks if t.label == "cup"]) == 2 and not [e for e in ev if e.kind == "moved"]
+
+
+def test_one_false_detection_does_not_move_a_remembered_thing():
+    w = WorldModel()
+    feed(w, 0, 10, [o("cell phone", -0.5, 1.0)])
+    pid = w.best("cell phone").id
+    feed(w, 11, 20, [])                                          # phone out of sight
+    ev = feed(w, 21, 21, [o("cell phone", 0.7, 2.8)])            # a single stray detection elsewhere
+    ev += feed(w, 22, 30, [])
+    phone = [t for t in w.tracks if t.id == pid][0]
+    assert abs(phone.distance_m - 1.0) < 0.01 and not [e for e in ev if e.kind == "moved"]
+
+
+def test_a_second_cup_while_the_first_is_missed_for_a_frame_is_a_second_cup():
+    w = WorldModel()
+    feed(w, 0, 10, [o("cup", -0.5, 1.0)])
+    ev = feed(w, 11, 11, [o("cup", 0.6, 2.5)])                   # a second cup appears as the first is missed
+    ev += feed(w, 12, 15, [o("cup", -0.5, 1.0), o("cup", 0.6, 2.5)])
+    assert len([t for t in w.tracks if t.label == "cup"]) == 2 and not [e for e in ev if e.kind == "moved"]

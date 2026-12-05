@@ -368,3 +368,21 @@ def test_guided_find_after_a_head_turn_says_ahead_not_towards_me():
     text = spoken(b.handle(UserUtterance(ts=104.2, text="Kaira, where is my cup?")))
     # the cup lies between them and the station: "back" is right, "away from me" (old wording) was wrong
     assert "steps back" in text and "away from me" not in text and "towards me" not in text, text
+
+
+def test_a_cup_missed_in_one_frame_is_still_in_view_when_described():
+    b = Brain(CFG)
+    for t in range(100, 104):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.2, 1.5), obj("person", 0.0, 2.5)]))
+    b.handle(SceneSnapshot(ts=104, objects=[obj("person", 0.0, 2.5)]))    # the cup is missed once
+    text = spoken(b.handle(UiAction(ts=104.2, action="describe")))
+    assert "I can see a cup" in text and "Out of sight" not in text, text
+
+
+def test_a_stale_track_left_by_walking_away_is_not_you():
+    b = Brain(CFG)
+    for t in range(100, 103):
+        b.handle(SceneSnapshot(ts=t, objects=[obj("person", 0.0, 1.0)]))
+    b.handle(SceneSnapshot(ts=103, objects=[obj("person", 0.0, 2.0)]))   # walked 1 m away in a second: a new track
+    me = b._me(103)
+    assert me is not None and abs(me.distance_m - 2.0) < 0.01

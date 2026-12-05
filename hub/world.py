@@ -11,7 +11,8 @@ describe the room, find things, and draw the live map.
 - A thing that is not seen any more is kept with its last position (visible False): the room keeps its
   furniture while someone stands in front of it, and "find" can still say where the phone was.
 - Moved: a confirmed thing whose smoothed position stays more than `move_m` from where it used to be for
-  `move_hold_s`; or a thing that disappeared and a new one of the same kind shows up elsewhere (it was carried).
+  `move_hold_s`; or a thing that has been gone for `carried_after_s` while a new one of the same kind is confirmed
+  elsewhere (it was carried). The new one must be confirmed first, so one false detection never moves a thing.
 - People are tracked too (so the brain can leave out the one asking) but forgotten after `person_keep_s`.
 """
 from __future__ import annotations
@@ -63,7 +64,7 @@ class WorldConfig:
     move_m: float = 0.4
     move_hold_s: float = 2.0
     visible_s: float = 3.0        # not seen for this long: shown as remembered, not as in view
-    carried_after_s: float = 0.0  # not seen in this frame (or for this long) and the same kind appears elsewhere: carried
+    carried_after_s: float = 2.0  # gone this long and the same kind is confirmed elsewhere: it was carried
     person_keep_s: float = 3.0
     flicker_keep_s: float = 600.0  # seen once: kept for "find" (held up briefly) but never drawn on the map
     forget_s: float = 6 * 3600.0
@@ -105,17 +106,20 @@ class WorldModel:
             for i, o in enumerate(mine):
                 if i in used_d:
                     continue
-                carried = self._carried(label, now, matched)
-                if carried is not None:  # the same thing, picked up and put down elsewhere
-                    self._place(carried, o, now, jump=True)
-                    carried.moved_ts = now
-                    matched.add(carried.id)
-                    events.append(WorldEvent("moved", carried))
-                    continue
                 t = Track(next(self._ids), label, o.x, o.distance_m, self._lat(o), now, now)
                 t._anchor = t.pos()
                 self.tracks.append(t)
                 matched.add(t.id)
+        for t in [t for t in self.tracks if t.id in matched and t.hits == c.confirm_hits and t.label != "person"]:
+            old = self._carried(t, now, matched)
+            if old is not None:  # the same thing, picked up and put down elsewhere: keep its id and memory
+                old.x, old.distance_m, old.lat, old.ts = t.x, t.distance_m, t.lat, now
+                old.hits += t.hits
+                old._anchor, old._away_since, old.moved_ts = old.pos(), None, now
+                self.tracks.remove(t)
+                matched.discard(t.id)
+                matched.add(old.id)
+                events.append(WorldEvent("moved", old))
         self._forget(now)
         furniture = [t for t in self.tracks if t.label in FURNITURE and t.pos()]
         for t in self.tracks:
@@ -211,13 +215,13 @@ class WorldModel:
         if jump:
             t._anchor, t._away_since = t.pos(), None
 
-    def _carried(self, label: str, now: float, matched: set[int]) -> Optional[Track]:
-        """A confirmed thing of this kind that has been out of sight for a while: probably the one we see now."""
-        if label == "person":
-            return None
-        gone = [t for t in self.tracks if t.label == label and t.id not in matched
-                and t.hits >= self.cfg.confirm_hits and now - t.ts >= self.cfg.carried_after_s]
-        return max(gone, key=lambda t: t.ts) if len(gone) == 1 else None
+    def _carried(self, new: Track, now: float, matched: set[int]) -> Optional[Track]:
+        """The one confirmed thing of this kind that has been out of sight for a while, older than the new one:
+        probably the same thing, now seen elsewhere. None when there are none or several (then it is a second one)."""
+        gone = [t for t in self.tracks if t.label == new.label and t is not new and t.id not in matched
+                and t.first_ts < new.first_ts and t.hits >= self.cfg.confirm_hits
+                and now - t.ts >= self.cfg.carried_after_s]
+        return gone[0] if len(gone) == 1 else None
 
     def _near(self, t: Track, furniture: list[Track]) -> Optional[str]:
         p = t.pos()

@@ -472,10 +472,13 @@ class Brain:
         return out + [self._ui(now)]
 
     def _me(self, now: float) -> Optional[Track]:
-        """The nearest person in view: almost always the one asking, so never described to themselves."""
+        """The person in view who is asking: the most recently seen, then the nearest. A person walking fast can leave
+        a stale track behind for a few seconds; the fresh one wins, so that ghost is never 'you'."""
         people = [t for t in self.world.things(now, include_people=True)
                   if t.label == "person" and self.world.visible(t, now)]
-        return people[0] if people else None
+        if not people:
+            return None
+        return min(people, key=lambda t: (-round(t.ts, 1), t.distance_m if t.distance_m is not None else math.inf))
 
     def _map(self, now: float) -> list[dict]:
         me = self._me(now)
@@ -514,8 +517,10 @@ class Brain:
         things = [t for t in self.world.things(now, include_people=True) if t is not me]
         if located:  # nearest to the person first, not nearest to the station
             things.sort(key=lambda t: math.hypot(*self._from_person(me, t)) if t.pos() else math.inf)
-        in_view = [t for t in things if t.ts == snap.ts]
-        remembered = [t for t in things if t.ts != snap.ts and t.label != "person" and now - t.ts <= self.cfg.remember_s]
+        # in view: seen within the last few seconds (one missed frame does not hide a cup), like the map; people only
+        # in the latest frame, since they move and an old track of the person asking could be described to them
+        in_view = [t for t in things if (t.ts == snap.ts if t.label == "person" else self.world.visible(t, now))]
+        remembered = [t for t in things if t not in in_view and t.label != "person" and now - t.ts <= self.cfg.remember_s]
         if in_view:
             parts = [self._where_words(t, me if located else None) for t in in_view[:self.cfg.scene_say_max]]
             text = "I can see " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]) + "."
