@@ -15,6 +15,7 @@ import logging
 import math
 import statistics
 import time
+from collections import deque
 from dataclasses import dataclass
 from typing import Optional
 
@@ -214,6 +215,7 @@ class Brain:
         self._scene_ui: Optional[list[dict]] = None
         self._pointer_ui: Optional[dict] = None
         self._person: Optional[tuple[float, float, Optional[float]]] = None  # last PresenceEvent: ts, x, distance
+        self._depths: deque = deque(maxlen=5)       # the person's last depth readings: the median drops spikes
         self._reminders_due: list[Reminder] = []    # due but not spoken yet (not a good moment)
         self._reminder_text: Optional[str] = None   # shown while a spoken reminder is up
         self._reminder_until = 0.0
@@ -400,7 +402,12 @@ class Brain:
     def _presence(self, p: PresenceEvent) -> list:
         c, now = self.cfg, p.ts
         back = self._seen_ts is None or now - self._seen_ts >= c.greet_after_s
-        self._person = (now, p.x, p.distance_m)
+        if self._person is None or now - self._person[0] > 1.0:  # a new sighting: old depths are someone else's
+            self._depths.clear()
+        if p.distance_m is not None:
+            self._depths.append(p.distance_m)
+        # x is already smoothed on the camera; depth is not, and stereo depth on a person jumps now and then
+        self._person = (now, p.x, statistics.median(self._depths) if self._depths else None)
         self._seen_ts, self._gaze = now, max(-1.0, min(1.0, -p.x))  # mirrored: the camera faces the person
         if back and self.mode == "ok":
             log.info("person arrived")
@@ -484,26 +491,39 @@ class Brain:
             return None
         return min(people, key=lambda t: (-round(t.ts, 1), t.distance_m if t.distance_m is not None else math.inf))
 
-    def _map(self, now: float) -> list[dict]:
+    def _user_pos(self, now: float) -> Optional[tuple[float, float]]:
+        """Where the person asking stands (sideways m, depth m, camera frame): the 10 Hz camera presence with its
+        depth median while fresh, else their 1 Hz room-model track. None when nobody is located."""
+        p = self._person
+        if p is not None and p[2] is not None and now - p[0] <= self.cfg.guide_person_fresh_s:
+            return self._person_pos()
         me = self._me(now)
+        return me.pos() if me is not None else None
+
+    def _map(self, now: float) -> list[dict]:
+        me, pos = self._me(now), self._user_pos(now)
         items = self.world.map_items(now, you_id=me.id if me else None, limit=self.cfg.scene_max_objects + 2)
-        if items and items[0].get("you") and me is not None and me.pos() is not None:
-            # which way they face, for the arrow on "You": screen degrees, 0 = up (away from the station), clockwise;
-            # mirrored like x because the map is drawn as you see it when you face the station
-            items[0]["facing_deg"] = round(-math.degrees(self.facing(now, *me.pos())))
-            items[0]["aligned"] = self._anchor is not None and now - self._anchor[2] <= self.cfg.heading_anchor_s
+        if pos is not None:
+            if not (items and items[0].get("you")):  # located by the camera before the room model caught up
+                items.insert(0, {"id": 0, "label": "you", "you": True, "visible": True, "age_s": 0.0, "moved": False})
+            you = items[0]
+            # the same position find and describe use (mirrored: the map is drawn as seen facing the station)
+            you["x"] = round(-self.world.image_x_of(*pos), 2)
+            you["distance_m"] = round(pos[1], 2)
+            # which way they face, for the arrow on "You": screen degrees, 0 = up (away from the station), clockwise
+            you["facing_deg"] = round(-math.degrees(self.facing(now, *pos)))
+            you["aligned"] = self.heading_aligned(now)
         return items
 
-    def _from_person(self, me: Optional[Track], t: Track) -> Optional[tuple[float, float]]:
+    def _from_person(self, pos: Optional[tuple[float, float]], t: Track, now: float) -> Optional[tuple[float, float]]:
         """(right_m, forward_m) of a thing as the PERSON sees it (the camera is on the station, not on the person):
         from where they stand, facing the way the earphone says (or the station). None if a position is unknown."""
-        if me is None or me.pos() is None or t.pos() is None:
+        if pos is None or t.pos() is None:
             return None
-        now = self.world.last_ts or me.ts
-        return self._relative(now, *me.pos(), *t.pos())
+        return self._relative(now, *pos, *t.pos())
 
-    def _where_words(self, t: Track, me: Optional[Track] = None) -> str:
-        rel = self._from_person(me, t)
+    def _where_words(self, t: Track, pos: Optional[tuple[float, float]], now: float) -> str:
+        rel = self._from_person(pos, t, now)
         if rel is not None:
             on = f" on the {friendly(t.near)}," if t.near and _rel(t) == "on" else ""  # "a cup on the table, ahead"
             return f"{_with_article(friendly(t.label))}{on} {guide.around_words(*rel, self.cfg.step_m)}"
@@ -517,17 +537,17 @@ class Brain:
         snap = self._scene
         if snap is None or now - snap.ts > self.cfg.scene_fresh_s:
             return self._say(now, "I'm sorry, my eyes aren't ready yet. Ask me again a little later.", "listening")
-        me = self._me(now)
-        located = me is not None and me.pos() is not None
+        me, pos = self._me(now), self._user_pos(now)
+        located = pos is not None
         things = [t for t in self.world.things(now, include_people=True) if t is not me]
         if located:  # nearest to the person first, not nearest to the station
-            things.sort(key=lambda t: math.hypot(*self._from_person(me, t)) if t.pos() else math.inf)
+            things.sort(key=lambda t: math.hypot(*self._from_person(pos, t, now)) if t.pos() else math.inf)
         # in view: seen within the last few seconds (one missed frame does not hide a cup), like the map; people only
         # in the latest frame, since they move and an old track of the person asking could be described to them
         in_view = [t for t in things if (t.ts == snap.ts if t.label == "person" else self.world.visible(t, now))]
         remembered = [t for t in things if t not in in_view and t.label != "person" and now - t.ts <= self.cfg.remember_s]
         if in_view:
-            parts = [self._where_words(t, me if located else None) for t in in_view[:self.cfg.scene_say_max]]
+            parts = [self._where_words(t, pos, now) for t in in_view[:self.cfg.scene_say_max]]
             text = "I can see " + (parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + ", and " + parts[-1]) + "."
             if not located:  # the directions are from the station's side then: say so
                 text = "I can't see where you are, so imagine standing in front of me. " + text
@@ -588,15 +608,10 @@ class Brain:
     # ---- where the person faces: the camera locates them, the earphone says how far they turned ----
     def _align_heading(self, now: float) -> None:
         """The person faces the station right now (tapped it, spoke to it): remember which earphone yaw that is."""
-        h, me = self._head, self._me(now)
-        if h is None or now - h[0] > 2.0:
+        h, pos = self._head, self._user_pos(now)
+        if h is None or now - h[0] > 2.0 or pos is None:
             return
-        if me is not None and me.pos() is not None:   # "you" on the map (room model)
-            pl, pd = me.pos()
-        elif self._person and self._person[2] is not None and now - self._person[0] <= 2.0:
-            pl, pd = self._person_pos()
-        else:
-            return
+        pl, pd = pos
         self._anchor = (math.atan2(-pl, -pd), h[1], now)
         log.info("head direction aligned to the room (yaw %.0f deg)", h[1])
 

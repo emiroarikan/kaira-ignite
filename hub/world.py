@@ -177,7 +177,13 @@ class WorldModel:
         """Image x of the smoothed position (falls back to the last raw x without depth)."""
         if t.lat is None or not t.distance_m:
             return t.x
-        return max(-1.0, min(1.0, t.lat / (t.distance_m * math.tan(math.radians(self.cfg.hfov_deg) / 2))))
+        return self.image_x_of(t.lat, t.distance_m)
+
+    def image_x_of(self, lat: float, dep: float) -> float:
+        """Image x (-1..1) of a point `lat` metres sideways at `dep` metres."""
+        if not dep:
+            return 0.0
+        return max(-1.0, min(1.0, lat / (dep * math.tan(math.radians(self.cfg.hfov_deg) / 2))))
 
     # ---- helpers ----
     def _lat(self, o) -> Optional[float]:

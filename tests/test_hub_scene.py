@@ -386,3 +386,19 @@ def test_a_stale_track_left_by_walking_away_is_not_you():
     b.handle(SceneSnapshot(ts=103, objects=[obj("person", 0.0, 2.0)]))   # walked 1 m away in a second: a new track
     me = b._me(103)
     assert me is not None and abs(me.distance_m - 2.0) < 0.01
+
+
+def test_one_depth_spike_does_not_move_the_person():
+    b = Brain(CFG)
+    for i, d in enumerate([2.0, 2.0, 2.0, 5.5, 2.0]):           # stereo depth jumps once
+        b.handle(PresenceEvent(ts=100 + i * 0.1, x=0.0, distance_m=d))
+        assert abs(b._user_pos(100 + i * 0.1)[1] - 2.0) < 0.01
+
+
+def test_you_are_on_the_map_from_the_camera_before_the_room_model_catches_up():
+    b = Brain(CFG)
+    b.handle(SceneSnapshot(ts=100, objects=[obj("cup", 0.2, 1.5)]))
+    b.handle(SceneSnapshot(ts=101, objects=[obj("cup", 0.2, 1.5)]))
+    b.handle(PresenceEvent(ts=101.5, x=0.5, distance_m=2.0))  # walked in between two snapshots
+    you = b._map(101.6)[0]
+    assert you["you"] and you["distance_m"] == 2.0 and you["x"] == -0.5   # mirrored for the viewer
