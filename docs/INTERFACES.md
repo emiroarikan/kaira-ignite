@@ -6,7 +6,7 @@ The contracts between modules. If you change anything here, do it in the same co
 
 For now everything runs in one process. The hub owns an `asyncio` event bus; modules publish and subscribe to the message types below. If we later split processes, the same messages go over JSON (local WebSocket or ZeroMQ, to be decided in `DECISIONS.md`).
 
-All timestamps are `ts: float`, Unix seconds. Optional fields may be `None`.
+All timestamps are `ts: float`, Unix seconds on the hub's clock. Optional fields may be `None`. The earable's own timestamps (microseconds, device clock) are converted on arrival; if in doubt, stamp a message with the hub's `time.time()` when it arrives. The decision logic compares message times with its own clock, so a skewed `ts` delays or hides alerts.
 
 ## Messages
 
@@ -14,7 +14,7 @@ All timestamps are `ts: float`, Unix seconds. Optional fields may be `None`.
 from dataclasses import dataclass
 from typing import Literal, Optional
 
-# earable -> hub
+# earable -> hub: not used. The pipeline sends SignalChunk and EarableFeatures instead; kept for reference
 @dataclass
 class EarableSample:
     ts: float
@@ -37,7 +37,8 @@ class SignalChunk:
                            # "bone_acc.x", "optical_temp", "mic.inner", "mic.outer" (names follow open-wearables)
     samples: list[float]
 
-# earable (signal processing) -> hub: derived features (proposed)
+# earable (signal processing) -> hub: derived features, about once per second. In use: earable/messages.py,
+# read by hub/brain.py. No PPG for 2 s (stream dropout): hr_bpm is None and quality 0
 @dataclass
 class EarableFeatures:
     ts: float
