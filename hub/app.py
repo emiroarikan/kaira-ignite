@@ -8,6 +8,7 @@ import time
 from aiohttp import web
 
 from earable.messages import EarableFeatures
+from earable.phone_ws import PhoneEarable
 from ui.server import UiServer
 
 from .brain import Brain, BrainConfig
@@ -58,13 +59,19 @@ async def _mock_notifier(bus: Bus) -> None:
             log.info("stress event: %s %.2f (%s)", m.level, m.score, m.reason)
 
 
-async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool = False) -> None:
+async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool = False,
+              phone_url: str | None = None) -> None:
     if not mock:
         raise SystemExit("Only --mock exists so far: the real earable, vision and voice backends are not written yet.")
     bus, brain = Bus(), Brain(cfg)
-    earable = ReplayEarable(bus) if replay else MockEarable(bus)
-    if replay:
+    if phone_url:
+        earable = PhoneEarable(phone_url, bus.publish)
+        log.info("earable: real OpenEarable through the phone relay at %s", phone_url)
+    elif replay:
+        earable = ReplayEarable(bus)
         log.info("earable: replaying a real recording through EarableProcessor (key 2 plays it faster)")
+    else:
+        earable = MockEarable(bus)
 
     async def on_action(a: dict) -> None:
         bus.publish(UiAction(ts=a["ts"], action=a["action"]))
