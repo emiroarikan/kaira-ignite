@@ -46,7 +46,7 @@ class UiState:
     expression: Optional[Literal["neutral", "happy", "listening", "calm", "concerned"]] = None
     gaze_x: Optional[float] = None  # -1 .. 1, left to right as you look at the screen; None: nobody in view
     scene: Optional[list[dict]] = None  # "describe": [{"label", "x", "distance_m"}], x in screen coordinates
-    pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s"}, or None if never seen
+    pointer: Optional[dict] = None      # "find": {"label", "x", "distance_m", "age_s", "right_m", "forward_m", "guiding"}, or None
 
 
 @dataclass
