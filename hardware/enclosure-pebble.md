@@ -27,4 +27,4 @@ It writes `hardware/enclosure/pebble/` (`enclosure_pebble.blend`, `stl/shell.stl
 
 Assembly, cables, the camera pocket, the speakers (outside) and every size variable are the same as the duo; see [enclosure-duo.md](enclosure-duo.md). The pebble-only variables are at the top of `enclosure_pebble.py`: `R_FRONT`, `EDGE`, `TOP_MARGIN`, `EAR_R`, `EAR_X`, `EAR_UP`, `EAR_DEPTH` and `JET_SIDE_CLEAR`.
 
-The shell needs a printer bed of at least 245 x 235 mm. To fit a smaller bed, use smaller ears (`EAR_R`) or set `EAR_UP` lower. If `EAR_UP` goes below 0.4, the ears overlap the flat face and the shell stops being watertight.
+The shell is 239 x 232 mm on the bed, too big for the Prusa Core One (250 x 220) either way round, so **print it on the Core One L** (300 x 300). The cover fits either printer. For the Core One instead, the shell must come below 220 mm: lower `EAR_UP` to 0.4 and use smaller ears (`EAR_R` about 12), or drop the ears. If `EAR_UP` goes below 0.4, the ears overlap the flat face and the shell stops being watertight.

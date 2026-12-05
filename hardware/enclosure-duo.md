@@ -44,7 +44,7 @@ Speakers are not in the enclosure: the Hama E80 stand next to it. Their 3.5 mm p
 
 - **Shell:** face down on the bed, open back facing up. It needs no supports: the camera slot, ribs and rails all grow up from the face, and the bosses have cones under them. The floor and the side vents are at 80° because of the tilt, which prints fine.
 - **Cover:** flat, posts up.
-- The shell is 239 x 190 mm on the bed and 136 mm tall. That needs a bed of at least 245 x 195 mm (Bambu and Prusa MK4 fit; an Ender 3 at 220 x 220 does not). For a smaller bed, lower `LEFT_GAP` and `RIGHT_GAP` (each 1 mm saves 2 mm), if the adapters allow it. The time is not known yet; load the STLs in a slicer.
+- **Printers (KIT, seen 2026-12-05):** Prusa Core One (250 x 220 x 270 mm) and Prusa Core One L (300 x 300 x 330 mm). The shell is 239 x 190 mm on the bed and 136 mm tall. It fits the Core One with the 239 mm side along X (250), which leaves about 5 mm each side, so a brim on that axis may not fit. The Core One L has plenty of room, so use it if one is free. The cover (233 x 158 flat) fits either. The time is not known yet; load the STLs in PrusaSlicer.
 
 ## Sizes: change them, then rebuild
 
