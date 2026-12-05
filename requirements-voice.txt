@@ -1,0 +1,2 @@
+# piper-tts: on-device neural TTS (D-007). Kept apart from requirements.txt so `pip install -r requirements.txt` and the Mac mock never depend on it. Install on the Jetson: pip install -r requirements-voice.txt
+piper-tts
