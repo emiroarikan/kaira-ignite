@@ -46,6 +46,9 @@ def main() -> None:
                         "speaker) or both. Env AUDIO_OUTPUT")
     p.add_argument("--listen", nargs="?", const="whisper", default=None, choices=("whisper", "mock"),
                    help="always-on station microphone with speech to text (env STT_BACKEND); say 'Kaira, ...'")
+    p.add_argument("--llm", choices=("templates", "claude", "mock"), default=None,
+                   help="words: fixed templates, or a language model that rewords describe answers and answers small "
+                        "talk (claude needs LLM_API_KEY; mock is offline). Env LLM_BACKEND")
     p.add_argument("--host", default="127.0.0.1", help="use 0.0.0.0 to show the screen on another device")
     p.add_argument("--port", type=int, default=8080)
     p.add_argument("--slow", action="store_true", help="real timings (60 s baseline) instead of the short demo ones")
@@ -67,7 +70,8 @@ def main() -> None:
     cfg = BrainConfig() if a.slow else BrainConfig.demo()
     cfg.person_name = os.environ.get("PERSON_NAME", "").strip()  # greetings use it ("Good morning, Anna!")
     try:
-        asyncio.run(run(a.mock, a.host, a.port, cfg, a.replay, a.phone, a.oak, a.voice, a.listen, a.audio_out))
+        asyncio.run(run(a.mock, a.host, a.port, cfg, a.replay, a.phone, a.oak, a.voice, a.listen, a.audio_out,
+                        (a.llm or os.environ.get("LLM_BACKEND", "templates")).lower()))
     except KeyboardInterrupt:
         pass
 

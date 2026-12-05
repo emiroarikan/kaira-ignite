@@ -25,8 +25,8 @@ from . import guide
 from .reminders import Reminder, ReminderSchedule
 from .world import Track, WorldConfig, WorldModel
 from . import intent
-from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot,
-                       SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
+from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, LlmReply, LlmRequest, PresenceEvent,
+                       SceneSnapshot, SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +56,8 @@ EXPRESSIONS = {
 # Fall alert: the second prompt says the call is coming (both are prebaked; they must never wait for the network).
 FALL_PROMPT = "Can you hear me? If you're alright, tap I'm okay."
 FALL_LAST_PROMPT = "I'm going to call for help in a moment. If you're alright, tap I'm okay."
+SORRY = "Sorry, I didn't catch that. You can ask me what's around, or where your phone is."
+LOOK_LEAD_IN = "Let me have a look."  # said at once while the language model rewords the answer (prebaked)
 # A few ways to say the frequent sentences, used in turn so the station does not sound like a recording
 WAKE_REPLIES = ("Yes? I'm listening.", "I'm here. What can I do for you?", "I'm listening. Go ahead.")
 THANKS_WORDS = ("You're welcome.", "Any time.", "It's my pleasure.")
@@ -174,6 +176,7 @@ class BrainConfig:
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
     scene_min_conf: float = 0.5
     person_name: str = ""            # PERSON_NAME: greetings use it ("Good morning, Anna!")
+    llm: bool = False                # a language model rewords describe answers and answers small talk (hub/llm.py)
     scene_max_objects: int = 10      # on the screen's map
     scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
     near_dx: float = 0.25            # "near the table": within this in x and near_dd metres in distance
@@ -237,6 +240,8 @@ class Brain:
         self._asked: Optional[tuple[str, object]] = None  # the yes/no question just asked: ("reminder", r) | ("breathe", None)
         self._snoozed: list[tuple[float, Reminder]] = []  # (due again at, reminder) after "not yet"
         self._turn: dict[str, int] = {}             # which variant of a frequent sentence comes next
+        self._llm_ref = 0
+        self._llm_wait: Optional[dict] = None       # the LlmRequest waiting for its reply: ref, kind, mode start, expr
 
     # ---- input ----
     def handle(self, msg: object) -> list:
@@ -257,6 +262,8 @@ class Brain:
             return []
         if isinstance(msg, EarableButton):
             return self._button(msg.ts)
+        if isinstance(msg, LlmReply):
+            return self._llm_reply(msg)
         return []
 
     def tick(self, now: float) -> list:
@@ -417,8 +424,38 @@ class Brain:
             return self._say(now, f"{_greeting(now, self.cfg.person_name)}! How can I help?", "happy")
         if k in ("yes", "okay"):
             return []  # nothing was asked: a plain "okay" after an answer needs no reply
-        return self._say(now, "Sorry, I didn't catch that. You can ask me what's around, or where your phone is.",
-                          "listening")
+        if self.cfg.llm and self.mode in ("ok", "describe", "find") and i.text:
+            return [self._ask_llm(now, "chat", i.text, SORRY, "happy", self._chat_context(now))]
+        return self._say(now, SORRY, "listening")
+
+    # ---- language model (hub/llm.py): asked, then the reply comes back as an LlmReply ----
+    def _ask_llm(self, now: float, kind: str, text: str, fallback: str, expr: str, context: str = "") -> LlmRequest:
+        self._llm_ref += 1
+        self._llm_wait = {"ref": self._llm_ref, "kind": kind, "since": self._mode_since, "expr": expr}
+        return LlmRequest(ts=now, ref=self._llm_ref, kind=kind, text=text, fallback=fallback, context=context)
+
+    def _llm_reply(self, r: LlmReply) -> list:
+        """Say the reply, unless the moment has passed: a newer question, "stop", or the mode changed meanwhile."""
+        w = self._llm_wait
+        if w is None or r.ref != w["ref"] or self._mode_since != w["since"]:
+            return []
+        self._llm_wait = None
+        if w["kind"] == "describe":
+            if self.mode != "describe":
+                return []
+            self._answer = r.text  # the screen shows the words that are spoken
+        return self._say(r.ts, r.text, w["expr"])
+
+    def _chat_context(self, now: float) -> str:
+        t = time.localtime(now)
+        parts = [f"It is {time.strftime('%A %-d %B, %H:%M', t)}."]
+        if self.cfg.person_name:
+            parts.append(f"The person's name is {self.cfg.person_name}.")
+        seen = sorted({friendly(x.label) for x in self.world.things(now) if self.world.visible(x, now)
+                       and x.label != "person"})
+        if seen:
+            parts.append("The camera sees: " + ", ".join(seen) + ".")
+        return " ".join(parts)
 
     def _button(self, now: float) -> list:
         """The earphone button: a hands-free "I'm okay" / "done" / "I'm listening" (no screen, no microphone needed)."""
@@ -463,6 +500,7 @@ class Brain:
             self._enter_quietly("ok", now)
         self._listen_until = 0.0  # the conversation is over: back to the wake word
         self._expr_until = 0.0
+        self._llm_wait = None     # and a reworded answer still on its way is not said
         return [SpeakRequest(ts=now, text="", priority="urgent", interrupt=True), self._ui(now)]
 
     def speech_finished(self, now: float) -> None:
@@ -664,6 +702,9 @@ class Brain:
             words = [f"{_with_article(friendly(t.label))}" + (f" {_rel(t)} the {friendly(t.near)}" if t.near else "")
                      for t in r]
             text += " Out of sight, I remember " + " and ".join(words) + "."
+        if self.cfg.llm and in_view:  # a prebaked lead-in now; the reworded answer follows (or the template, if slow)
+            out = self._enter("describe", now, LOOK_LEAD_IN, expr="listening", answer=text, scene=self._map(now))
+            return out + [self._ask_llm(now, "describe", text, text, "listening")]
         return self._enter("describe", now, text, expr="listening", answer=text, scene=self._map(now))
 
     def _find(self, now: float, target: Optional[str]) -> list:

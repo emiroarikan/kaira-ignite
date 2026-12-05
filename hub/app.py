@@ -22,8 +22,10 @@ from ui.server import UiServer
 from . import intent
 from .brain import FALL_LAST_PROMPT, FALL_PROMPT, Brain, BrainConfig, arrival_words
 from .bus import Bus
-from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, PresenceEvent, SceneSnapshot,
-                       SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
+from .llm import get_llm
+from .llm import serve as llm_serve
+from .messages import (CallRequest, EarableButton, FallEvent, HeadOrientation, LlmReply, LlmRequest, PresenceEvent,
+                       SceneSnapshot, SpeakRequest, StressEvent, UiAction, UiState, UserUtterance)
 from .notify import Notifier
 from .reminders import ReminderSchedule
 from .mock import MockEarable, MockInjector, MockPresence, MockScene, ReplayEarable
@@ -139,6 +141,17 @@ def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optiona
                     barge_in=lambda text: intent.parse(text).kind == "stop")
 
 
+def _make_llm(backend: str):
+    """The scoped language model (hub/llm.py), or None: templates only (also when the key is missing)."""
+    try:
+        llm = get_llm(backend)
+    except Exception as e:  # noqa: BLE001 - no model must not stop the station: the templates speak
+        log.error("language model %r not available (%s); using the fixed sentences", backend, e)
+        return None
+    log.info("words: %s", f"templates, reworded by {type(llm).__name__}" if llm else "templates")
+    return llm
+
+
 async def _remember(brain: Brain, path, every_s: float = 10.0) -> None:
     """Write the room's memory (where things were last seen) to disk whenever it changed."""
     last = None
@@ -165,8 +178,10 @@ async def _supervise(name: str, factory) -> None:
 
 async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool = False,
               phone_url: str | None = None, oak: bool = False, voice: str = "mock", listen: str | None = None,
-              audio_out: str = "speaker") -> None:
+              audio_out: str = "speaker", llm_backend: str = "templates") -> None:
     reminders = ReminderSchedule.from_file()
+    llm = _make_llm(llm_backend)
+    cfg.llm = llm is not None
     bus, brain = Bus(), Brain(cfg, reminders)
     if phone_url:
         earable = PhoneEarable(phone_url, bus.publish, publish_fall=bus.publish, publish_heading=bus.publish,
@@ -214,7 +229,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
              "8 person walks in or out, 9 move the cup and the phone, 0 next reminder, b earphone button)", host, port)
 
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance,
-                            HeadOrientation, EarableButton)
+                            HeadOrientation, EarableButton, LlmReply)
     speaker = _make_speaker(ui, voice, earable, audio_out, brain)
     listener = _make_listener(bus, ui, speaker, listen, brain) if listen else None
     q_screen, q_voice = bus.subscribe(UiState), bus.subscribe(SpeakRequest)
@@ -227,6 +242,10 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
              ("notifier", lambda: notifier.run(q_note, ui.push_notice)), *sources]
     if listener is not None:
         loops.append(("microphone", listener.run))
+    if llm is not None:
+        q_llm = bus.subscribe(LlmRequest)
+        timeout = float(os.environ.get("LLM_TIMEOUT_S", "1.5"))
+        loops.append(("language model", lambda: llm_serve(llm, q_llm, bus.publish, timeout)))
     memory = os.environ.get("WORLD_FILE", "data/world.json") if oak else ""  # the mock room is not remembered
     if memory:
         n = brain.world.load(Path(memory))

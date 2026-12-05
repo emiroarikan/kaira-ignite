@@ -36,3 +36,7 @@ def test_fillers_are_prebaked():
 
     for f in FILLERS:
         assert f in FIXED, f
+
+
+def test_the_describe_lead_in_is_prebaked():
+    assert brain.LOOK_LEAD_IN in FIXED
