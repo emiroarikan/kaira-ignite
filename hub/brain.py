@@ -477,10 +477,10 @@ class Brain:
         (quietly); during a fall alert or a call it means "I'm okay", as before."""
         if self.mode in ("fall_alert", "calling"):
             return self._act(UiAction(ts=now, action="im_ok"))
-        if self.mode == "breathing":
+        if self.mode in ("stress", "breathing"):
             self._relax_until = None
             self._cooldown_until = now + self.cfg.cooldown_s
-        if self.mode in ("describe", "find", "breathing"):
+        if self.mode in ("describe", "find", "stress", "breathing"):
             self._enter_quietly("ok", now)
         self._listen_until = 0.0  # the conversation is over: back to the wake word
         self._expr_until = 0.0
@@ -861,6 +861,9 @@ class Brain:
     def _enter(self, mode: str, now: float, say: str, urgent: bool = False, expr: Optional[str] = None,
                answer: Optional[str] = None, scene: Optional[list] = None, pointer: Optional[dict] = None) -> list:
         log.info("mode %s -> %s", self.mode, mode)
+        if self._reminder_text is not None and self._asked is not None and self._asked[0] == "reminder":
+            # cut off before the person answered (a fall, stress, a new question): it comes back later
+            self._snoozed.append((now + self.cfg.reminder_snooze_s, replace(self._asked[1], clock=None)))
         self.mode, self._mode_since = mode, now
         self._answer, self._scene_ui, self._pointer_ui = answer, scene, pointer
         self._guide = None
