@@ -14,7 +14,7 @@ from ui.server import UiServer
 from .brain import Brain, BrainConfig
 from .bus import Bus
 from .messages import CallRequest, FallEvent, PresenceEvent, SpeakRequest, StressEvent, UiAction, UiState
-from .mock import MockEarable, MockInjector, MockPresence, ReplayEarable
+from .mock import MockEarable, MockInjector, MockPresence, MockScene, ReplayEarable
 
 log = logging.getLogger(__name__)
 
@@ -77,7 +77,8 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         bus.publish(UiAction(ts=a["ts"], action=a["action"]))
 
     presence = MockPresence(bus)  # key 8: a fake person; with --oak the real camera runs next to it
-    sources = [earable.run(), presence.run()]
+    scene = None if oak else MockScene(bus, presence)  # with --oak the camera publishes the snapshots
+    sources = [earable.run(), presence.run()] + ([scene.run()] if scene else [])
     camera = None
     if oak:
         from vision.oak import OakPresence
@@ -86,7 +87,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
         sources.append(detector.run())
         camera = lambda: detector.latest_jpeg  # noqa: E731
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
-    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence), camera=camera)
+    ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene), camera=camera)
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
