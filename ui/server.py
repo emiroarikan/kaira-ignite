@@ -40,7 +40,7 @@ class UiServer:
         self.on_action = on_action
         self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
         self.camera = camera      # /camera shows it (debug view of the person detector)
-        self.debug = debug  # debug keys 1-7 (mock runs only, see index.html)
+        self.debug = debug  # debug keys 1-0 (mock runs only, see index.html)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
                             "countdown_s": None, "expression": None, "gaze_x": None, "scene": None,
                             "pointer": None}
@@ -99,6 +99,10 @@ class UiServer:
                       "scene": scene, "pointer": pointer}
         await self._broadcast()
 
+    async def push_speech(self, text: str, urgent: bool = False) -> None:
+        """Tell the screen what is being spoken: the mouth talks and the sentence shows as a caption."""
+        await self._send(json.dumps({"type": "speak", "text": text, "urgent": urgent}))
+
     def _payload(self) -> str:
         return json.dumps({
             "type": "state", "debug": self.debug, **self.state,
@@ -106,7 +110,9 @@ class UiServer:
         })
 
     async def _broadcast(self) -> None:
-        payload = self._payload()
+        await self._send(self._payload())
+
+    async def _send(self, payload: str) -> None:
         for ws in list(self._clients):
             try:
                 await ws.send_str(payload)
@@ -142,7 +148,8 @@ class UiServer:
             await self.on_debug(data["mode"])
         elif data.get("type") == "debug" and self.debug and data.get("mode") in MODES:
             countdown = FALL_COUNTDOWN_S if data["mode"] == "fall_alert" else None
-            await self.push_state(data["mode"], MESSAGES[data["mode"]], self.state.get("hr_bpm"), countdown)
+            mode = data["mode"]
+            await self.push_state(mode, MESSAGES[mode], self.state.get("hr_bpm"), countdown)
 
 
 EVENT_LABELS = {

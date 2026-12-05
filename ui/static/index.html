@@ -5,22 +5,25 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KAIRA Companion</title>
 <style>
-  /* Companion-first screen (D-013): the face is the centre, vitals sit in a small corner pill. */
+  /* Companion-first screen (D-013): the face is the centre, vitals sit in a small corner pill.
+     Performance (Jetson Orin Nano, Chromium): only transform and opacity are animated, no filters, no canvas. */
   :root { --bg:#1c2541; --fg:#ffffff; --face:#FFF1E0; --accent:#FFB38A; --btn:rgba(255,255,255,.13); }
   body[data-mode="stress"]     { --bg:#4a3410; --accent:#FFD166; }
   body[data-mode="breathing"]  { --bg:#25285e; --accent:#B8C4FF; --face:#EEF0FF; }
   body[data-mode="fall_alert"], body[data-mode="calling"] { --bg:#7a0b0b; --accent:#FFB3B3; --face:#ffffff; }
   body[data-mode="guiding"]    { --bg:#0b2f5a; --accent:#9CC9FF; }
+  body[data-mode="describe"]   { --bg:#17304a; --accent:#8FD6FF; }
+  body[data-mode="find"]       { --bg:#3a2a52; --accent:#E3C2FF; }
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
   body { background:var(--bg); color:var(--fg); font-family:system-ui, -apple-system, "Segoe UI", sans-serif;
-         display:flex; flex-direction:column; padding:14px 28px 20px; gap:6px; transition:background .5s;
+         display:flex; flex-direction:column; padding:14px 28px 20px; gap:6px; transition:background .6s;
          user-select:none; -webkit-user-select:none; touch-action:manipulation; overflow:hidden; }
   body[data-mode="fall_alert"] { animation:alarm 1.6s ease-in-out infinite; }
   @keyframes alarm { 50% { background:#9a1212; } }
 
   /* header: greeting and clock on the left, the subtle vitals pill on the right */
-  header { display:flex; justify-content:space-between; align-items:center; font-size:22px; }
+  header { display:flex; justify-content:space-between; align-items:center; font-size:22px; flex:none; }
   #hello { opacity:.85; }
   #clock { font-variant-numeric:tabular-nums; margin-left:10px; opacity:.85; }
   #pill { display:flex; align-items:center; gap:8px; padding:5px 14px; border-radius:999px; background:rgba(0,0,0,.28);
@@ -35,14 +38,17 @@
   @keyframes beat { 0%, 60%, 100% { transform:scale(1); } 15% { transform:scale(1.25); } 30% { transform:scale(1.05); } }
 
   main { flex:1; min-height:0; display:flex; flex-direction:column; justify-content:center; align-items:center;
-         text-align:center; gap:4px; }
+         text-align:center; gap:4px; position:relative; }
+  #left { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px; min-height:0; width:100%; }
 
   /* ---- the companion face; sizes in em so it scales with the screen height ---- */
-  #stage { position:relative; display:flex; align-items:center; justify-content:center; }
+  #stage { position:relative; display:flex; align-items:center; justify-content:center; flex:none; }
   #halo { position:absolute; width:30em; height:30em; border-radius:50%; background:var(--accent); opacity:0;
           font-size:clamp(6px, 1.7vh, 13px); transform:scale(.85); transition:opacity .6s; }
   body[data-mode="breathing"] #halo { opacity:.16; }
-  #face { --gx:0; --gy:0; --tilt:0deg; position:relative; width:40em; height:24em; font-size:clamp(6px, 1.7vh, 13px); }
+  #face { --gx:0; --gy:0; --tilt:0deg; position:relative; width:40em; height:24em; font-size:clamp(6px, 1.7vh, 13px);
+          transition:font-size .5s ease; }
+  #squash { position:absolute; inset:0; transform-origin:50% 92%; }
   #bob { position:absolute; inset:0; animation:idle 5s ease-in-out infinite; }
   @keyframes idle { 50% { transform:translateY(-.35em) scale(1.012); } }
   /* gaze: the whole face shifts, the eyes a bit more, and the pupils slide inside the eyes */
@@ -58,33 +64,68 @@
   .eye { position:relative; width:100%; height:100%; border-radius:4em; background:var(--face); overflow:hidden;
          transition:transform .09s ease-in, background .5s; }
   #face.blink .eye { transform:scaleY(.07); }
+  #face.slowblink .eye { transition-duration:.25s; }
   /* happy eyes: a bg-coloured lid over the lower half turns each eye into a smiling crescent. It sits outside
      the eye's clipping, so it also hides the eye's anti-aliased edge */
   .lid { position:absolute; left:-15%; width:130%; top:52%; height:56%; border-radius:50% 50% 0 0 / 70% 70% 0 0;
          background:var(--bg); opacity:0; transform:translateY(35%); transition:transform .35s, opacity .35s, background .5s; }
+  /* sparkle in happy eyes: a small four-point star that twinkles (opacity and transform only) */
+  .spark { position:absolute; left:10%; top:8%; width:2.8em; height:2.8em; background:#fff; opacity:0;
+           clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); }
+  .spark.s2 { left:60%; top:22%; width:1.5em; height:1.5em; }
+  #face[data-expr="happy"] .spark { animation:twinkle 1.8s ease-in-out infinite; }
+  #face[data-expr="happy"] .spark.s2 { animation-delay:.7s; }
+  @keyframes twinkle { 0%, 100% { opacity:.2; transform:scale(.6); } 40% { opacity:1; transform:scale(1.15); } }
   .brow { position:absolute; top:.6em; width:8em; height:1.1em; border-radius:1em; background:var(--face); opacity:0;
           transition:opacity .35s, transform .35s; }
   .brow.l { left:9em; } .brow.r { left:23em; }
-  .cheek { position:absolute; top:14.2em; width:5em; height:2.4em; border-radius:50%; background:#ff8fa3; opacity:0;
-           filter:blur(.3em); transition:opacity .4s; }
-  .cheek.l { left:4.5em; } .cheek.r { left:30.5em; }
-  #mouth { position:absolute; left:14em; top:16.5em; width:12em; height:5em; overflow:visible; }
+  .cheek { position:absolute; top:13.8em; width:6em; height:3.2em; border-radius:50%; opacity:0; transition:opacity .5s;
+           background:radial-gradient(closest-side, rgba(255,120,150,.95), rgba(255,120,150,0)); }
+  .cheek.l { left:4em; } .cheek.r { left:30em; }
+  #mouth { position:absolute; left:14em; top:16.5em; width:12em; height:5em; overflow:visible; transition:opacity .08s; }
   #mouth path { fill:none; stroke:var(--face); stroke-width:9; stroke-linecap:round; transition:d .45s, stroke .5s; }
+  /* talking mouth: an open shape that is scaled up and down in a random rhythm by the script */
+  #mopen { position:absolute; left:16.5em; top:17em; width:7em; height:5.2em; border-radius:50% 50% 50% 50% / 35% 35% 65% 65%;
+           background:var(--face); overflow:hidden; transform-origin:50% 0; transform:scale(1, 0); opacity:0;
+           transition:transform .075s ease-out, opacity .08s; }
+  #mopen::after { content:""; position:absolute; left:18%; right:18%; bottom:-30%; height:65%; border-radius:50%; background:#ff8fa3; }
+  #face.talking #mopen { opacity:1; }
+  #face.talking #mouth { opacity:0; }
+  .z { position:absolute; left:7.8em; top:.35em; font-size:4.2em; font-weight:800; color:var(--accent); opacity:0; display:none; }
+  #face.sleepy .z { display:block; animation:zfloat 3.8s ease-in infinite; }
+  #face.sleepy .z:nth-of-type(2) { animation-delay:1.25s; } #face.sleepy .z:nth-of-type(3) { animation-delay:2.5s; }
+  @keyframes zfloat { 0% { opacity:0; transform:translate(0,2em) scale(.45); } 20% { opacity:1; }
+                      100% { opacity:0; transform:translate(2.4em,-3.6em) scale(1); } }
 
   #face[data-expr="happy"] .lid { opacity:1; transform:none; }
-  #face[data-expr="happy"] .cheek { opacity:.55; }
+  #face[data-expr="happy"] .cheek { opacity:.7; }
   #face[data-expr="listening"] { --tilt:-5deg; }
   #face[data-expr="listening"] .eye-wrap { scale:1.06; }
   #face[data-expr="calm"] .eye-wrap { scale:1 .13; }
-  #face[data-expr="calm"] .cheek { opacity:.25; }
+  #face[data-expr="calm"] .cheek { opacity:.12; }
   #face[data-expr="concerned"] .eye-wrap { scale:.9 .82; }
   #face[data-expr="concerned"] .brow { opacity:1; }
   #face[data-expr="concerned"] .brow.l { transform:translateY(.4em) rotate(-14deg); }
   #face[data-expr="concerned"] .brow.r { transform:translateY(.4em) rotate(14deg); }
+  #face.sleepy[data-expr="neutral"] .eye-wrap { scale:1 .4; translate:calc(var(--gx) * 1.6em) 1.6em; }
+  #face.sleepy[data-expr="neutral"] .pupil { transform:translate(0, .6em); }
+  #face.sleepy[data-expr="neutral"] .cheek { opacity:.35; }
+  #face.sleepy #bob { animation-duration:9s; }
+
+  /* little animations on the whole face (transform only): happy hop, wake-up stretch, giggle squish */
+  #squash.hop { animation:hop .8s cubic-bezier(.3,.6,.4,1); }
+  @keyframes hop { 0% { transform:none; } 18% { transform:scale(1.07,.88); } 46% { transform:translateY(-2.4em) scale(.95,1.07); }
+                   74% { transform:scale(1.07,.9); } 88% { transform:scale(.98,1.03); } 100% { transform:none; } }
+  #squash.stretch { animation:stretch 1s ease-in-out; }
+  @keyframes stretch { 0% { transform:none; } 30% { transform:translateY(-.8em) scale(.93,1.13); } 55% { transform:scale(1.06,.94); }
+                       80% { transform:scale(.99,1.02); } 100% { transform:none; } }
+  #squash.giggle { animation:giggle .3s ease-in-out infinite alternate; }
+  @keyframes giggle { from { transform:scale(1.035,.95) rotate(-1.4deg); } to { transform:scale(.97,1.04) rotate(1.4deg); } }
 
   /* message, with the fall countdown ring beside it */
   #msgrow { display:flex; align-items:center; justify-content:center; gap:20px; }
-  #message { font-size:50px; font-weight:700; line-height:1.12; max-width:900px; }
+  #message { font-size:50px; font-weight:700; line-height:1.12; max-width:900px; transition:opacity .18s; }
+  #message.swap { opacity:0; }
   #sub { font-size:28px; opacity:.9; min-height:1.2em; }
   #ring { display:none; position:relative; width:96px; height:96px; flex:none; }
   #ring svg { transform:rotate(-90deg); }
@@ -95,25 +136,104 @@
   body[data-mode="fall_alert"] #ring { display:block; }
   body[data-mode="calling"] #message { font-size:56px; }
 
+  /* what is being spoken, shown for a moment under the face */
+  #msgbox { position:relative; }
+  #caption { position:absolute; left:50%; top:50%; width:max-content; max-width:900px; font-size:36px; font-weight:600; line-height:1.15; color:var(--accent);
+             opacity:0; transform:translate(-50%,-50%); transition:opacity .6s; pointer-events:none; }
+  #caption.show { opacity:1; transition-duration:.2s; }
+  #caption.urgent { font-weight:800; color:#fff; }
+  #msgbox.captioning #message { opacity:0; }
+  body[data-mode="describe"] #caption, body[data-mode="find"] #caption { display:none; }
+
+  /* ---- describe and find: the face shrinks to the upper left, the right side shows the map or the arrow ---- */
+  #right { display:none; flex:1; min-width:0; height:100%; position:relative; animation:fadein .6s ease-out; }
+  @keyframes fadein { from { opacity:0; } to { opacity:1; } }
+  body[data-mode="describe"] main, body[data-mode="find"] main { flex-direction:row; align-items:stretch; gap:20px; }
+  body[data-mode="describe"] #left, body[data-mode="find"] #left { width:320px; flex:none; justify-content:flex-start; padding-top:2px; }
+  body[data-mode="describe"] #face, body[data-mode="find"] #face { font-size:clamp(3px, 1.05vh, 8px); }
+  body[data-mode="describe"] #halo, body[data-mode="find"] #halo { display:none; }
+  body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:31px; max-width:320px; overflow:hidden; }
+  body[data-mode="describe"] #right, body[data-mode="find"] #right { display:block; }
+  #map, #finder { position:absolute; inset:0; display:none; }
+  body[data-mode="describe"] #map { display:block; }
+  body[data-mode="find"] #finder { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
+  #map-svg { position:absolute; inset:0; width:100%; height:100%; }
+  #map-svg .ring { fill:none; stroke:rgba(255,255,255,.22); stroke-width:2; stroke-dasharray:6 8; }
+  #map-svg .rlabel { fill:rgba(255,255,255,.55); font-size:17px; }
+  #map-svg .fan { fill:rgba(255,255,255,.05); }
+  .chip { position:absolute; left:0; top:0; display:flex; align-items:center; gap:10px; padding:5px 15px 5px 10px; border-radius:999px;
+          background:rgba(255,255,255,.17); border:2px solid rgba(255,255,255,.35); white-space:nowrap; animation:pop .45s cubic-bezier(.3,1.4,.5,1) backwards; }
+  .chip svg { width:33px; height:33px; flex:none; fill:none; stroke:var(--accent); stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .chip b { font-size:25px; line-height:1; display:block; }
+  .chip small { font-size:17px; opacity:.85; display:block; line-height:1.05; margin-top:1px; }
+  @keyframes pop { from { opacity:0; transform:var(--pos) scale(.5); } }
+  #map-empty { position:absolute; left:0; right:0; top:34%; text-align:center; font-size:28px; opacity:.8; }
+  #disc { width:min(46vh, 280px); aspect-ratio:1; border-radius:50%; background:rgba(255,255,255,.1); border:3px solid rgba(255,255,255,.3);
+          display:flex; align-items:center; justify-content:center; }
+  #disc svg { width:72%; height:72%; fill:var(--fg); transition:transform .9s cubic-bezier(.3,.9,.3,1); }
+  #disc .q { display:none; font-size:120px; font-weight:800; color:var(--accent); opacity:.85; }
+  #finder.lost #disc { border-style:dashed; animation:breathe 4s ease-in-out infinite; }
+  #finder.lost #disc svg { display:none; } #finder.lost #disc .q { display:block; }
+  @keyframes breathe { 50% { opacity:.55; } }
+  #findtext { font-size:34px; font-weight:800; line-height:1.15; max-width:560px; }
+  #findtext small { display:block; font-size:24px; font-weight:600; opacity:.85; margin-top:4px; }
+
   /* buttons: companion actions when all is well, a big "I'm okay" otherwise; "Call for help" always (hold 2 s) */
-  .row { display:flex; gap:14px; }
+  .row { display:flex; gap:12px; flex:none; }
   button { font:inherit; border:0; cursor:pointer; position:relative; overflow:hidden; touch-action:none; color:var(--fg); }
   button:active { transform:scale(.97); }
-  .act { flex:1; height:100px; border-radius:24px; background:var(--btn); border:2px solid rgba(255,255,255,.22);
-         font-size:24px; font-weight:700; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; }
-  .act svg { width:34px; height:34px; fill:none; stroke:var(--accent); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
+  .act { flex:1; min-width:0; height:100px; border-radius:24px; background:var(--btn); border:2px solid rgba(255,255,255,.22);
+         font-size:22px; font-weight:700; line-height:1.1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:0 6px; }
+  .act svg { width:32px; height:32px; fill:none; stroke:var(--accent); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
   #ok { flex:1; height:100px; border-radius:24px; font-size:44px; font-weight:800; background:var(--fg); color:#102; display:none; }
+  #again { flex:.8; height:100px; border-radius:24px; font-size:28px; font-weight:700; background:var(--btn); border:2px solid rgba(255,255,255,.3); display:none; }
   body:not([data-mode="ok"]) #ok { display:block; }
+  body[data-mode="describe"] #again, body[data-mode="find"] #again { display:block; }
   body:not([data-mode="ok"]) .act { display:none; }
-  #call { width:240px; height:100px; border-radius:24px; font-size:28px; font-weight:800; background:#c62828; border:3px solid #fff; flex:none; }
+  #call { width:200px; height:100px; border-radius:24px; font-size:26px; font-weight:800; background:#c62828; border:3px solid #fff; flex:none; }
   #call .fill { position:absolute; inset:0 auto 0 0; width:0; background:rgba(255,255,255,.35); }
   #call .fill.go { width:100%; transition:width 2s linear; }
   #call span { position:relative; }
   #call small { display:block; font-size:17px; font-weight:600; opacity:.9; }
   body[data-mode="calling"] #call { display:none; }
 
+  /* "Find my..." overlay */
+  #overlay { position:fixed; inset:0; background:rgba(5,8,20,.72); display:none; align-items:center; justify-content:center; z-index:10; }
+  #overlay.open { display:flex; animation:fadein .25s ease-out; }
+  #panel { width:min(900px, 94vw); padding:18px 22px 20px; border-radius:30px; background:#26304f; border:2px solid rgba(255,255,255,.3);
+           display:flex; flex-direction:column; gap:12px; }
+  #panel h2 { margin:0; text-align:center; font-size:36px; }
+  #tiles { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; }
+  .tile { height:max(90px, 17vh); border-radius:22px; background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.3);
+          font-size:34px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:14px; }
+  .tile svg { width:56px; height:56px; fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  #cancel { height:90px; border-radius:22px; background:transparent; border:2px solid rgba(255,255,255,.35); font-size:30px; font-weight:700; }
+
+  @media (max-width: 900px) {
+    body { padding:10px 18px 14px; }
+    .act { font-size:17px; } .act svg { width:26px; height:26px; }
+    #call { width:150px; font-size:21px; } #call small { font-size:14px; }
+    #ok { font-size:34px; } #again { font-size:22px; }
+    #message { font-size:42px; }
+    .tile { font-size:28px; } .tile svg { width:44px; height:44px; } #panel h2 { font-size:30px; }
+    body[data-mode="describe"] #left, body[data-mode="find"] #left { width:250px; }
+    body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:25px; max-width:250px; }
+    .chip { padding:3px 11px 3px 7px; gap:7px; } .chip svg { width:26px; height:26px; } .chip b { font-size:20px; } .chip small { font-size:14px; }
+    #findtext { font-size:27px; } #findtext small { font-size:20px; } #map-svg .rlabel { font-size:14px; }
+  }
+  @media (max-height: 520px) {
+    .act, #ok, #again, #call { height:90px; }
+    #cancel { height:90px; }
+    #panel { padding:12px 18px 14px; gap:8px; } #panel h2 { font-size:28px; }
+    body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:26px; }
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    body[data-mode="fall_alert"], #bob, #pill svg { animation:none; }
+    body[data-mode="fall_alert"], #bob, #pill svg, .spark, #finder.lost #disc { animation:none; }
+    #squash { animation:none !important; }
+    #face.sleepy .z { animation:none; opacity:.8; }
+    #face.sleepy .z:nth-of-type(2) { transform:translate(1em,-1.6em); } #face.sleepy .z:nth-of-type(3) { transform:translate(2em,-3.2em); }
+    .chip { animation:none; } #right, #overlay.open { animation:none; }
   }
 </style>
 </head>
@@ -127,29 +247,43 @@
   </span>
 </header>
 <main>
-  <div id="stage" aria-hidden="true">
-    <div id="halo"></div>
-    <div id="face" data-expr="neutral">
-      <div id="bob"><div id="look">
-        <div class="brow l"></div><div class="brow r"></div>
-        <div class="eye-wrap l"><div class="eye"><div class="pupil"></div></div><div class="lid"></div></div>
-        <div class="eye-wrap r"><div class="eye"><div class="pupil"></div></div><div class="lid"></div></div>
-        <div class="cheek l"></div><div class="cheek r"></div>
-        <svg id="mouth" viewBox="0 0 120 50"><path id="mouth-path" d="M30 18 Q60 40 90 18"/></svg>
-      </div></div>
+  <div id="left">
+    <div id="stage" aria-hidden="true">
+      <div id="halo"></div>
+      <div id="face" data-expr="neutral">
+        <div id="squash"><div id="bob"><div id="look">
+          <div class="brow l"></div><div class="brow r"></div>
+          <div class="eye-wrap l"><div class="eye"><div class="pupil"></div><i class="spark"></i><i class="spark s2"></i></div><div class="lid"></div></div>
+          <div class="eye-wrap r"><div class="eye"><div class="pupil"></div><i class="spark"></i><i class="spark s2"></i></div><div class="lid"></div></div>
+          <div class="cheek l"></div><div class="cheek r"></div>
+          <svg id="mouth" viewBox="0 0 120 50"><path id="mouth-path" d="M30 18 Q60 40 90 18"/></svg>
+          <div id="mopen"></div>
+        </div></div></div>
+        <span class="z">z</span><span class="z">z</span><span class="z">z</span>
+      </div>
+    </div>
+    <div id="msgrow">
+      <div id="ring" aria-hidden="true">
+        <svg width="96" height="96" viewBox="0 0 96 96">
+          <circle class="track" cx="48" cy="48" r="42"/>
+          <circle class="bar" id="ring-bar" cx="48" cy="48" r="42" stroke-dasharray="263.9" stroke-dashoffset="0"/>
+        </svg>
+        <div id="ring-num">20</div>
+      </div>
+      <div id="msgbox"><div id="message" role="status" aria-live="assertive">…</div><div id="caption" aria-hidden="true"></div></div>
+    </div>
+    <div id="sub"></div>
+  </div>
+  <div id="right">
+    <div id="map" aria-hidden="true"><svg id="map-svg"></svg><div id="chips"></div><div id="map-empty"></div></div>
+    <div id="finder">
+      <div id="disc" aria-hidden="true">
+        <svg id="arrow" viewBox="0 0 100 100"><path d="M50 8 L86 52 H64 V92 H36 V52 H14 Z" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+        <span class="q">?</span>
+      </div>
+      <div id="findtext"></div>
     </div>
   </div>
-  <div id="msgrow">
-    <div id="ring" aria-hidden="true">
-      <svg width="96" height="96" viewBox="0 0 96 96">
-        <circle class="track" cx="48" cy="48" r="42"/>
-        <circle class="bar" id="ring-bar" cx="48" cy="48" r="42" stroke-dasharray="263.9" stroke-dashoffset="0"/>
-      </svg>
-      <div id="ring-num">20</div>
-    </div>
-    <div id="message" role="status" aria-live="assertive">…</div>
-  </div>
-  <div id="sub"></div>
 </main>
 <div class="row">
   <button class="act" data-action="check_in" aria-label="How am I doing?">
@@ -157,21 +291,36 @@
     How am I?</button>
   <button class="act" data-action="relax" aria-label="Breathe with me">
     <svg viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg>
-    Breathe with me</button>
-  <button class="act" data-action="describe" aria-label="What's in front of me?">
+    Breathe</button>
+  <button class="act" data-action="describe" aria-label="What is around me?">
     <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-    What's in front?</button>
+    What's around?</button>
+  <button class="act" id="findbtn" aria-label="Find my things">
+    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
+    Find my…</button>
+  <button id="again"></button>
   <button id="ok">I'm okay</button>
   <button id="call"><div class="fill"></div><span>Call for help<small>hold 2 seconds</small></span></button>
 </div>
+<div id="overlay" role="dialog" aria-label="What are you looking for?">
+  <div id="panel">
+    <h2>What are you looking for?</h2>
+    <div id="tiles"></div>
+    <button id="cancel">Never mind</button>
+  </div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
-const face = $("face");
+const face = $("face"), squash = $("squash");
+const params = new URLSearchParams(location.search);
+const SLEEP_MS = (parseFloat(params.get("sleep")) || 60) * 1000; // ?sleep=2 makes the sleepy state easy to test
 let ws, last = 0, mode = "ok", fallTotal = 20; // fallTotal: the first countdown value of this alert, for the ring
-let gazeFromHub = null;
+let gazeFromHub = null, hubExpr = "neutral", giggleUntil = 0, lastActivity = Date.now(), sleepy = false;
+let lastFindTarget = null, overlayTimer = null, lastScene = "", lastPointer = "";
 
 // When the hub sends no expression (standalone UI mock), pick one from the mode.
-const MODE_EXPR = { ok:"neutral", stress:"listening", breathing:"calm", fall_alert:"concerned", calling:"concerned", guiding:"listening" };
+const MODE_EXPR = { ok:"neutral", stress:"listening", breathing:"calm", fall_alert:"concerned", calling:"concerned", guiding:"listening",
+                    describe:"listening", find:"listening" };
 const MOUTH = {
   neutral:   "M30 18 Q60 40 90 18",
   happy:     "M22 12 Q60 52 98 12",
@@ -179,23 +328,70 @@ const MOUTH = {
   calm:      "M36 20 Q60 34 84 20",
   concerned: "M34 34 Q60 18 86 34",
 };
-const OK_LABEL = { stress:"I'm okay", breathing:"I feel better", fall_alert:"I'm okay", calling:"Cancel call, I'm okay", guiding:"I'm back" };
+const OK_LABEL = { stress:"I'm okay", breathing:"I feel better", fall_alert:"I'm okay", calling:"Cancel call, I'm okay", guiding:"I'm back",
+                   describe:"Thanks", find:"Thanks, found it" };
+
+const NAMES = { "cell phone":"phone", tv:"television", "dining table":"table", "potted plant":"plant", person:"someone", handbag:"bag",
+                couch:"sofa", remote:"remote", cup:"cup", bottle:"bottle", book:"book", laptop:"laptop", chair:"chair", bed:"bed",
+                backpack:"backpack", "wine glass":"glass", bowl:"bowl", clock:"clock", vase:"vase", keyboard:"keyboard", mouse:"mouse",
+                umbrella:"umbrella", suitcase:"suitcase" };
+const ICONS = {
+  "cell phone":'<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  cup:'<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5z"/><path d="M16 10.5h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3.5v2.5M12 3.5v2.5"/>',
+  remote:'<rect x="8" y="2.5" width="8" height="19" rx="3"/><circle cx="12" cy="7.5" r="1.3"/><path d="M10.5 12h3M10.5 15h3M10.5 18h3"/>',
+  bottle:'<path d="M10 2.5h4v3.5l1.5 2.5V20a1.5 1.5 0 0 1-1.5 1.5h-4A1.5 1.5 0 0 1 8.5 20V8.5L10 6z"/><path d="M8.5 12.5h7"/>',
+  book:'<path d="M4 5a2 2 0 0 1 2-2h13v14H6a2 2 0 0 0-2 2z"/><path d="M4 19a2 2 0 0 0 2 2h13v-4"/>',
+  handbag:'<path d="M5 9h14l1 11H4z"/><path d="M8.5 9V7a3.5 3.5 0 0 1 7 0v2"/>',
+  tv:'<rect x="2.5" y="4.5" width="19" height="12.5" rx="2"/><path d="M8 20.5h8M12 17v3.5"/>',
+  "dining table":'<rect x="3" y="7" width="18" height="3" rx="1"/><path d="M6 10v10M18 10v10"/>',
+  "potted plant":'<path d="M8 21h8l1-6H7z"/><path d="M12 15V9"/><path d="M12 11c0-4 3-6 6-6 0 4-2 6-6 6z"/><path d="M12 13c0-3-2-5-5-5 0 3 2 5 5 5z"/>',
+  person:'<circle cx="12" cy="7" r="3.5"/><path d="M5 21c0-4.5 3-7 7-7s7 2.5 7 7"/>',
+  chair:'<path d="M7 3v10h10"/><path d="M7 13h10v3H7zM8 16v5M16 16v5"/>',
+  couch:'<path d="M5 11V8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v3"/><path d="M2.5 12a2 2 0 0 1 4 0v2h11v-2a2 2 0 0 1 4 0v5h-19z"/><path d="M5 17v2M19 17v2"/>',
+  laptop:'<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M2.5 19h19l-2-4h-15z"/>',
+  bed:'<path d="M3 18V6M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-8v5"/><circle cx="6.5" cy="11" r="1.8"/>',
+  _:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="1.2"/>',
+};
+const icon = label => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[label] || ICONS._}</svg>`;
+const nice = label => NAMES[label] || label;
+const TILES = [["Phone","cell phone"], ["Cup","cup"], ["Remote","remote"], ["Bottle","bottle"], ["Book","book"], ["Bag","handbag"]];
 
 function setConn(on) { $("pill").classList.toggle("off", !on); }
 function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj)); }
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-function setExpression(expr) {
+/* ---------- face ---------- */
+function setExpression(expr, allowHop) {
   if (!MOUTH[expr]) expr = "neutral";
   if (face.dataset.expr === expr) return;
+  const before = face.dataset.expr;
   face.dataset.expr = expr;
   const p = $("mouth-path");
   p.setAttribute("d", MOUTH[expr]);
   p.style.d = `path("${MOUTH[expr]}")`; // Chromium animates the mouth shape; other browsers just switch it
+  if (expr === "happy" && before !== "happy" && allowHop) play("hop", 800);
+}
+function applyExpr() { setExpression(Date.now() < giggleUntil ? "happy" : hubExpr, Date.now() >= giggleUntil); }
+
+// Play a one-shot animation class on the squash wrapper.
+let playTimer = null;
+function play(name, ms) {
+  if (reduced) return;
+  squash.className = ""; void squash.offsetWidth; squash.classList.add(name);
+  clearTimeout(playTimer); playTimer = setTimeout(() => squash.classList.remove(name), ms);
 }
 
+// Gaze is the sum of a base target (camera, or the wandering) and a short micro-glance.
+const gz = { x:0, y:0, jx:0, jy:0 };
+function applyLook() {
+  const c = v => Math.max(-1, Math.min(1, v)).toFixed(2);
+  face.style.setProperty("--gx", c(gz.x + gz.jx));
+  face.style.setProperty("--gy", c(gz.y + gz.jy));
+}
 function look(x, y) {
-  face.style.setProperty("--gx", Math.max(-1, Math.min(1, x)).toFixed(2));
-  face.style.setProperty("--gy", Math.max(-1, Math.min(1, y)).toFixed(2));
+  const far = Math.abs(x - gz.x) > .7;
+  gz.x = x; gz.y = y; applyLook();
+  if (far) setTimeout(() => blinkOnce(), 120);   // people blink while their eyes jump far
 }
 
 function setHr(bpm) {
@@ -205,17 +401,44 @@ function setHr(bpm) {
   if (has) $("pill").querySelector("svg").style.animationDuration = `${(60 / Math.max(30, bpm)).toFixed(2)}s`;
 }
 
+/* ---------- sleepy ---------- */
+function touchActivity() { lastActivity = Date.now(); if (sleepy) wake(); }
+function fallAsleep() { sleepy = true; face.classList.add("sleepy"); look(0, .15); }
+function wake() {
+  if (!sleepy) return;
+  sleepy = false; face.classList.remove("sleepy"); lastActivity = Date.now();
+  play("stretch", 1000);
+}
+setInterval(() => {
+  if (!sleepy && mode === "ok" && gazeFromHub == null && !$("overlay").classList.contains("open") && Date.now() - lastActivity > SLEEP_MS) fallAsleep();
+}, 1000);
+addEventListener("pointerdown", touchActivity, true);
+addEventListener("keydown", touchActivity, true);
+
+/* ---------- state from the hub ---------- */
+function setMessage(text) {
+  const m = $("message");
+  if (m.textContent === text) return;
+  if (reduced || !m.textContent || m.textContent === "…") { m.textContent = text; return; }
+  m.classList.add("swap");
+  setTimeout(() => { m.textContent = text; m.classList.remove("swap"); }, 180);
+}
+
 function render(s) {
-  const prevMode = mode;
+  const prevMode = mode, prevGaze = gazeFromHub;
   mode = s.mode;
   document.body.dataset.mode = s.mode;
-  $("message").textContent = s.message;
+  setMessage(s.message);
   setHr(s.hr_bpm);
-  setExpression(s.expression || MODE_EXPR[s.mode]);
+  hubExpr = s.expression || MODE_EXPR[s.mode] || "neutral";
   gazeFromHub = s.gaze_x == null ? null : s.gaze_x;
+  if (mode !== prevMode || (gazeFromHub != null && prevGaze == null)) { lastActivity = Date.now(); wake(); }
+  if (gazeFromHub != null) lastActivity = Date.now();
+  applyExpr();
   // People rarely stand at the very edge of the image, so the camera position is amplified for the eyes.
   if (gazeFromHub != null) look(gazeFromHub * 1.6, -0.1);
   $("ok").textContent = OK_LABEL[s.mode] || "I'm okay";
+  $("again").textContent = s.mode === "describe" ? "Look again" : "Find something else";
   if (s.mode === "calling") $("sub").textContent = "Your contact is being notified";
   else if (s.mode !== "breathing") $("sub").textContent = "";
   if (s.countdown_s != null) {
@@ -223,16 +446,148 @@ function render(s) {
     $("ring-num").textContent = s.countdown_s;
     $("ring-bar").style.strokeDashoffset = 263.9 * (1 - Math.max(0, s.countdown_s) / fallTotal);
   }
+  if (s.mode === "describe") { const k = JSON.stringify(s.scene); if (k !== lastScene || prevMode !== "describe") { lastScene = k; drawMap(s.scene || []); } }
+  if (s.mode === "find") { const k = JSON.stringify(s.pointer); if (k !== lastPointer || prevMode !== "find") { lastPointer = k; drawFinder(s.pointer); } }
+  if (s.mode !== "describe" && s.mode !== "find") { lastScene = ""; lastPointer = ""; }
+  if (s.mode !== "ok") closeOverlay();
   last = Date.now();
   setConn(true);
 }
 
+/* ---------- describe: top-down map ---------- */
+const SVGNS = "http://www.w3.org/2000/svg";
+function drawMap(scene) {
+  const map = $("map"), W = map.clientWidth, H = map.clientHeight;
+  const svg = $("map-svg"); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.innerHTML = "";
+  const chips = $("chips"); chips.innerHTML = "";
+  $("map-empty").textContent = scene.length ? "" : "I don't see anything I know";
+  const cx = W / 2, cy = H - 34;
+  const R = Math.max(80, Math.min(W / 2 - 62, cy - 40)), SPAN = 66 * Math.PI / 180;
+  // distance rings every metre up to 4 m, and a soft fan for the camera's view
+  const pt = (r, a) => [cx + r * Math.sin(a), cy - r * Math.cos(a)];
+  let html = `<path class="fan" d="M${cx} ${cy} L${pt(R, -SPAN).join(" ")} A${R} ${R} 0 0 1 ${pt(R, SPAN).join(" ")} Z"/>`;
+  for (let m = 1; m <= 4; m++) {
+    const r = R * m / 4, a = pt(r, -SPAN), b = pt(r, SPAN);
+    html += `<path class="ring" d="M${a.join(" ")} A${r} ${r} 0 0 1 ${b.join(" ")}"/><text class="rlabel" x="${b[0] + 6}" y="${b[1] + 4}">${m} m</text>`;
+  }
+  html += `<circle cx="${cx}" cy="${cy}" r="26" fill="var(--face)"/><circle cx="${cx - 9}" cy="${cy - 3}" r="3.6" fill="#141a30"/><circle cx="${cx + 9}" cy="${cy - 3}" r="3.6" fill="#141a30"/>`
+        + `<path d="M${cx - 8} ${cy + 7} q8 6 16 0" stroke="#141a30" stroke-width="3" fill="none" stroke-linecap="round"/>`;
+  svg.innerHTML = html;
+  const items = scene.slice(0, 8).map((o, i) => {
+    const d = o.distance_m, rr = d == null ? 2 / 3 : Math.max(.3, Math.min(1, d / 4));
+    const a = Math.max(-1, Math.min(1, o.x || 0)) * SPAN, [x, y] = pt(R * rr, a);
+    const el = document.createElement("div"); el.className = "chip"; el.style.animationDelay = `${i * 70}ms`;
+    el.innerHTML = `${icon(o.label)}<div><b>${nice(o.label)}</b>${d == null ? "" : `<small>${d < 10 ? d.toFixed(1) : Math.round(d)} m</small>`}</div>`;
+    chips.appendChild(el);
+    return { el, x, y, w: el.offsetWidth, h: el.offsetHeight };
+  });
+  // push overlapping chips apart (and away from the station), keep them inside the map
+  const pad = 8;
+  for (let it = 0; it < 150; it++) {
+    for (let i = 0; i < items.length; i++) for (let j = i + 1; j < items.length; j++) {
+      const a = items[i], b = items[j];
+      const ox = (a.w + b.w) / 2 + pad - Math.abs(a.x - b.x), oy = (a.h + b.h) / 2 + pad - Math.abs(a.y - b.y);
+      if (ox > 0 && oy > 0) {
+        if (oy < ox) { const s = (a.y <= b.y ? -1 : 1) * oy / 2; a.y += s; b.y -= s; }
+        else { const s = (a.x <= b.x ? -1 : 1) * ox / 2; a.x += s; b.x -= s; }
+      }
+    }
+    for (const a of items) {
+      const sx = (a.w / 2 + 34) - Math.abs(a.x - cx), sy = (a.h / 2 + 34) - Math.abs(a.y - cy);   // the station
+      if (sx > 0 && sy > 0) a.y -= sy;
+      a.x = Math.max(a.w / 2 + 2, Math.min(W - a.w / 2 - 2, a.x));
+      a.y = Math.max(a.h / 2 + 2, Math.min(H - a.h / 2 - 2, a.y));
+    }
+  }
+  for (const a of items) { const t = `translate(${(a.x - a.w / 2).toFixed(0)}px, ${(a.y - a.h / 2).toFixed(0)}px)`; a.el.style.setProperty("--pos", t); a.el.style.transform = t; }
+}
+
+/* ---------- find: arrow and text ---------- */
+function ago(s) {
+  if (s == null) return "";
+  if (s < 15) return "just now";
+  if (s < 90) return `${Math.round(s)} sec ago`;
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  return `${Math.round(s / 3600)} h ago`;
+}
+function drawFinder(p) {
+  const f = $("finder"), t = $("findtext");
+  f.classList.toggle("lost", !p);
+  if (!p) {
+    t.innerHTML = `${lastFindTarget ? nice(lastFindTarget) + " · not" : "Not"} seen yet<small>I'll keep looking</small>`;
+    return;
+  }
+  $("arrow").style.transform = `rotate(${(Math.max(-1, Math.min(1, p.x || 0)) * 80).toFixed(0)}deg)`;
+  const parts = [nice(p.label)];
+  if (p.distance_m != null) parts.push(`about ${p.distance_m < 10 ? p.distance_m.toFixed(1).replace(/\.0$/, "") : Math.round(p.distance_m)} m`);
+  if (p.age_s != null) parts.push(ago(p.age_s));
+  t.textContent = parts.join(" · ");
+}
+
+/* ---------- "Find my..." overlay ---------- */
+$("tiles").innerHTML = TILES.map(([name, label]) => `<button class="tile" data-label="${label}">${icon(label)}${name}</button>`).join("");
+function openOverlay() {
+  $("overlay").classList.add("open");
+  clearTimeout(overlayTimer); overlayTimer = setTimeout(closeOverlay, 10000);
+}
+function closeOverlay() { $("overlay").classList.remove("open"); clearTimeout(overlayTimer); }
+$("findbtn").addEventListener("click", openOverlay);
+$("again").addEventListener("click", () => { if (mode === "describe") send({ type: "action", action: "describe" }); else openOverlay(); });
+$("cancel").addEventListener("click", closeOverlay);
+$("overlay").addEventListener("click", e => { if (e.target === $("overlay")) closeOverlay(); });
+$("tiles").addEventListener("click", e => {
+  const b = e.target.closest(".tile"); if (!b) return;
+  lastFindTarget = b.dataset.label;
+  send({ type: "action", action: "find", target: b.dataset.label });
+  setExpression("listening"); closeOverlay();
+});
+$("panel").addEventListener("pointerdown", () => { if ($("overlay").classList.contains("open")) { clearTimeout(overlayTimer); overlayTimer = setTimeout(closeOverlay, 10000); } });
+
+/* ---------- speech: the mouth talks, the sentence shows as a caption ---------- */
+let talkTimer = null, talkEnd = 0, capTimer = null;
+const mo = $("mopen");
+function talk(ms) {
+  talkEnd = Date.now() + ms; face.classList.add("talking");
+  clearTimeout(talkTimer);
+  let opened = false, syll = 0;
+  (function step() {
+    if (Date.now() >= talkEnd) { mo.style.transform = "scale(1,0)"; face.classList.remove("talking"); return; }
+    opened = !opened; let wait;
+    if (opened) { mo.style.transform = `scale(${(.7 + Math.random() * .35).toFixed(2)},${(.3 + Math.random() * .7).toFixed(2)})`; wait = 70 + Math.random() * 120; syll++; }
+    else { mo.style.transform = `scale(${(.8 + Math.random() * .2).toFixed(2)},${(.04 + Math.random() * .1).toFixed(2)})`; wait = 40 + Math.random() * 80; }
+    if (!opened && syll >= 3 + Math.random() * 4) { wait += 160 + Math.random() * 200; syll = 0; }   // a small pause between words
+    talkTimer = setTimeout(step, wait);
+  })();
+}
+function speak(text, urgent) {
+  touchActivity();
+  talk(Math.max(1200, Math.min(12000, text.length * 65)));
+  const same = text.trim() === $("message").textContent.trim();
+  const cap = $("caption");
+  clearTimeout(capTimer);
+  const box = $("msgbox");
+  if (same) { cap.classList.remove("show"); box.classList.remove("captioning"); return; }   // the big message already shows these words
+  cap.textContent = text; cap.classList.toggle("urgent", !!urgent);
+  void cap.offsetWidth; cap.classList.add("show"); box.classList.add("captioning");
+  capTimer = setTimeout(() => { cap.classList.remove("show"); box.classList.remove("captioning"); }, Math.max(1200, Math.min(12000, text.length * 65)) + 1500);
+}
+
+/* ---------- touch the face: a giggle, local only ---------- */
+$("stage").addEventListener("pointerdown", () => {
+  if (mode === "fall_alert" || mode === "calling") return;
+  giggleUntil = Date.now() + 2000; applyExpr();
+  play("giggle", 2000); talk(900);
+  setTimeout(() => { if (Date.now() >= giggleUntil) applyExpr(); }, 2050);
+});
+
+/* ---------- connection and buttons ---------- */
 function connect() {
   ws = new WebSocket(`ws://${location.host}/ws`);
   ws.onopen = () => setConn(true);
   ws.onclose = () => { setConn(false); setTimeout(connect, 1000); };
   ws.onmessage = e => {
     const s = JSON.parse(e.data);
+    if (s.type === "speak") { speak(String(s.text || ""), s.urgent); return; }
     if (s.type !== "state") return;
     window.debugOn = s.debug;
     render(s);
@@ -240,7 +595,7 @@ function connect() {
 }
 
 // Companion buttons: the face reacts at once, the hub answers with words and the real expression.
-document.querySelectorAll(".act").forEach(b => b.addEventListener("click", () => {
+document.querySelectorAll(".act[data-action]").forEach(b => b.addEventListener("click", () => {
   setExpression("listening");
   send({ type: "action", action: b.dataset.action });
 }));
@@ -260,23 +615,35 @@ $("ok").addEventListener("click", () => send({ type: "action", action: "im_ok" }
   btn.addEventListener("contextmenu", e => e.preventDefault());
 })();
 
-// Blinking: every 2.5-6 s, sometimes twice. Not while the eyes are closed (calm).
+/* ---------- life: blinking, wandering eyes, micro-glances (timers, no animation loop) ---------- */
+function blinkOnce() {
+  if (face.dataset.expr === "calm") return;
+  face.classList.add("blink");
+  setTimeout(() => face.classList.remove("blink"), sleepy ? 260 : 120);
+}
+// Natural timing: mostly 2.5-6 s apart, sometimes a quick double blink, sometimes a long pause. Slow and lazy when sleepy.
 (function blink() {
-  if (face.dataset.expr !== "calm") {
-    face.classList.add("blink");
-    setTimeout(() => face.classList.remove("blink"), 130);
-    if (Math.random() < 0.2) setTimeout(() => { face.classList.add("blink"); setTimeout(() => face.classList.remove("blink"), 130); }, 320);
-  }
-  setTimeout(blink, 2500 + Math.random() * 3500);
+  blinkOnce();
+  if (!sleepy && Math.random() < 0.18) setTimeout(blinkOnce, 300);
+  setTimeout(blink, sleepy ? 4000 + Math.random() * 3000 : Math.random() < 0.12 ? 7000 + Math.random() * 3000 : 2500 + Math.random() * 3500);
 })();
 
 // Nobody in view (no gaze from the camera): the eyes wander a little, so the face feels alive.
 (function wander() {
-  if (gazeFromHub == null) {
+  if (gazeFromHub == null && !sleepy) {
     const centre = Math.random() < 0.4;
     look(centre ? 0 : (Math.random() * 1.2 - 0.6), centre ? 0 : (Math.random() * 0.8 - 0.4));
   }
   setTimeout(wander, 2200 + Math.random() * 2800);
+})();
+
+// Micro-glances: a tiny quick flick of the eyes now and then, also while someone is watched.
+(function glance() {
+  if (!sleepy && mode !== "calm") {
+    gz.jx = (Math.random() - .5) * .5; gz.jy = (Math.random() - .5) * .3; applyLook();
+    setTimeout(() => { gz.jx = 0; gz.jy = 0; applyLook(); }, 350 + Math.random() * 450);
+  }
+  setTimeout(glance, 3000 + Math.random() * 4500);
 })();
 
 // Breathing: 4 s in, 6 s out, phase taken from the clock so it stays in rhythm. The face and the halo breathe.
@@ -307,12 +674,15 @@ tickClock(); setInterval(tickClock, 1000);
 // Stale data is worse than no data: show "--" if nothing arrived for 5 s.
 setInterval(() => { if (last && Date.now() - last > 5000) { setHr(null); setConn(false); } }, 1000);
 
-// Mock runs only: keys 1-8 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu, presence).
+// Mock runs only: keys 1-8 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu, presence), 9 describe, 0 find.
 // Standalone `python -m ui --mock` shows the mode; under the hub they inject events.
 addEventListener("keydown", e => {
-  const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding", "7":"fall_imu", "8":"presence" }[e.key];
+  // under the hub: 8 a person walks in or out, 9 moves the cup and phone, 0 fires the next reminder
+  const m = { "1":"ok", "2":"stress", "3":"breathing", "4":"fall_alert", "5":"calling", "6":"guiding", "7":"fall_imu", "8":"presence",
+              "9":"move_object", "0":"reminder" }[e.key];
   if (m && window.debugOn) send({ type: "debug", mode: m });
 });
+if (params.get("overlay")) openOverlay();   // for screenshots
 connect();
 </script>
 </body>
