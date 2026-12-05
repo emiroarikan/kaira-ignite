@@ -393,7 +393,7 @@ class Brain:
                 return self._act(UiAction(ts=now, action="im_ok"))
             return self._say(now, "Good. I'm glad to hear it.", "happy") if k == "im_ok" else []
         if alert:
-            return []  # during an alert only help, yes, no and "I'm okay" count
+            return []  # during an alert only help, yes and "I'm okay" count
         if k == "thanks":
             if self.mode in ("describe", "find"):
                 return self._act(UiAction(ts=now, action="im_ok"))
