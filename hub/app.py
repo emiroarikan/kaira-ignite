@@ -51,7 +51,14 @@ async def _ui_adapter(q: asyncio.Queue, ui: UiServer) -> None:
 # Sentences we want ready before they are needed: the first fall prompt must not wait for synthesis.
 WARM_UP = ["Oh! Are you alright? If you can, tap I'm okay.", "Can you hear me? If you're alright, tap I'm okay.",
            "I'm calling someone to help you now. Stay still, you're not alone.",
-           "Oh, I'm so glad you're okay. I'll stay right here.", "Hello! It's lovely to see you."]
+           "Oh, I'm so glad you're okay. I'll stay right here."]
+
+
+def _warm_up() -> list[str]:
+    """WARM_UP plus the greeting for the time of day it is now (the arrival greeting is the first thing said)."""
+    from .brain import _greeting
+
+    return WARM_UP + [f"{_greeting(time.time())}! It's lovely to see you."]
 
 
 async def _mock_voice(q: asyncio.Queue, ui: UiServer) -> None:
@@ -102,7 +109,7 @@ async def _voice(q: asyncio.Queue, ui: UiServer, speaker) -> None:
     if speaker is None:
         await _mock_voice(q, ui)
         return
-    asyncio.create_task(speaker.warm_up(WARM_UP))
+    asyncio.create_task(speaker.warm_up(_warm_up()))
     await speaker.run(q)
 
 

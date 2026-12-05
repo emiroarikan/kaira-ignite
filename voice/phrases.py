@@ -30,4 +30,6 @@ FIXED = [
     # finding things
     "You're getting close.", "You're right next to it now. Well done!",
     "A little more to your left.", "A little more to your right.",
+    "A little further towards me.", "A little back, away from me.", "A little further ahead.", "A little back.",
+    "I can't look for people yet, but I can tell you what I see.",
 ]
