@@ -138,7 +138,7 @@ def imu_falls(events: Iterable[Event], period_s: float = 1.0) -> tuple[list[Fall
     acc = [e for e in events if e.prefix == "acc"]
     if not acc:
         return [], 0.0, 0.0
-    proc, watcher, found, now, peak = EarableProcessor(), FallWatcher(), [], acc[0].rx + period_s, 0.0
+    proc, watcher, found, now = EarableProcessor(), FallWatcher(), [], acc[0].rx + period_s
     for e in acc:
         while e.rx > now:
             det = watcher.check(proc)
@@ -178,6 +178,9 @@ def format_report(rs: list[Report]) -> str:
 
 def main(argv: list[str] | None = None) -> None:
     args = sys.argv[1:] if argv is None else argv
+    if {"-h", "--help"} & set(args):
+        print(__doc__)
+        return
     files = [Path(a) for a in args] or default_files()
     rs = []
     for p in files:

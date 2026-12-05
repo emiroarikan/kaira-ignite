@@ -2,8 +2,9 @@
 
     MicSource (30 ms blocks) -> Segmenter (energy VAD) -> STT in a thread -> on_text(text)
 
-- `MicSource` backends: sounddevice (PortAudio), arecord (Linux/ALSA subprocess), none, and FakeMic for tests.
-  Choose with MIC_BACKEND=auto|sounddevice|arecord|none and MIC_DEVICE (name or index; ALSA name for arecord).
+- `MicSource` backends: sounddevice (PortAudio), arecord (Linux/ALSA subprocess), phone (the phone's microphone
+  over a WebSocket, voice/phonemic.py), none, and FakeMic for tests.
+  Choose with MIC_BACKEND=auto|sounddevice|arecord|phone|none and MIC_DEVICE (name or index; ALSA name for arecord).
 - `Segmenter` is pure: feed it blocks, it tells you when a speech segment starts and ends.
 - `Listener` glues it together. It drops audio while the station speaks (so it does not hear itself) and never
   blocks the event loop: transcription runs in a thread on a small queue; if it falls behind, the oldest
@@ -18,7 +19,6 @@ import asyncio
 import contextlib
 import logging
 import os
-import queue
 import shutil
 import subprocess
 import sys
@@ -259,6 +259,7 @@ class ArecordMic(MicSource):
                 if self._proc is not None:
                     with contextlib.suppress(Exception):
                         self._proc.kill()
+                        self._proc.wait()  # no zombie per retry
             if not self._stop.is_set():
                 log.error("arecord stopped; retrying in 3 s (device unplugged?)")
                 self._stop.wait(3)
@@ -278,11 +279,11 @@ def _sd_input_devices() -> list[str]:
 
 
 def resolve_backend(backend: Optional[str] = None) -> str:
-    """The concrete backend (sounddevice | arecord | none) for MIC_BACKEND, resolving "auto"."""
+    """The concrete backend (sounddevice | arecord | phone | none) for MIC_BACKEND, resolving "auto"."""
     backend = (backend or os.environ.get("MIC_BACKEND", "auto")).lower()
     if backend != "auto":
-        if backend not in ("sounddevice", "arecord", "none"):
-            raise ValueError(f"unknown MIC_BACKEND {backend!r} (auto | sounddevice | arecord | none)")
+        if backend not in ("sounddevice", "arecord", "phone", "none"):
+            raise ValueError(f"unknown MIC_BACKEND {backend!r} (auto | sounddevice | arecord | phone | none)")
         return backend
     with contextlib.suppress(Exception):
         if _sd_input_devices():
@@ -292,13 +293,20 @@ def resolve_backend(backend: Optional[str] = None) -> str:
     return "none"
 
 
-def get_mic(backend: Optional[str] = None, device: Optional[str] = None) -> MicSource:
+def get_mic(backend: Optional[str] = None, device: Optional[str] = None,
+            phone_ips: Optional[list[str]] = None) -> MicSource:
     b = resolve_backend(backend)
     device = device or os.environ.get("MIC_DEVICE") or None
     if b == "sounddevice":
         return SoundDeviceMic(device)
     if b == "arecord":
         return ArecordMic(device)
+    if b == "phone":  # the phone's microphone over a WebSocket (D-019)
+        from .phonemic import PhoneMic
+
+        extra = [x.strip() for x in os.environ.get("PHONE_MIC_ALLOW", "").split(",")]
+        return PhoneMic(int(os.environ["PHONE_MIC_PORT"]) if os.environ.get("PHONE_MIC_PORT") else None,
+                        allow_from=list(phone_ips or []) + extra)
     return NullMic()
 
 

@@ -20,7 +20,6 @@ import os
 import ssl
 import threading
 import time
-import urllib.error
 import wave
 from pathlib import Path
 from typing import Optional
@@ -29,7 +28,6 @@ log = logging.getLogger(__name__)
 
 HOST = "api.elevenlabs.io"
 PATH = "/v1/text-to-speech/{voice}?output_format=pcm_{rate}"
-API = "https://" + HOST + PATH
 DEFAULT_VOICE = "21m00Tcm4TlvDq8ikWAM"   # "Rachel", a calm premade voice; set ELEVENLABS_VOICE_ID for another
 DEFAULT_MODEL = "eleven_flash_v2_5"      # the low-latency model
 
@@ -130,9 +128,11 @@ class CachedFallbackTTS:
             try:
                 wav = self.primary.synth(text)
                 self.cache_dir.mkdir(parents=True, exist_ok=True)
-                p.write_bytes(wav)
+                tmp = p.with_suffix(f".{threading.get_ident()}.tmp")  # warm-up and speaker may write the same text
+                tmp.write_bytes(wav)
+                tmp.replace(p)  # whole file or none: a half-written wav must never count as cached
                 return wav
-            except (urllib.error.URLError, OSError, RuntimeError, ValueError) as e:
+            except (OSError, RuntimeError, ValueError) as e:
                 self._down_until = time.time() + self.retry_after_s
                 log.warning("cloud voice failed (%s); on-device voice for the next %.0f s", e, self.retry_after_s)
         return self.fallback.synth(text)

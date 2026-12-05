@@ -20,18 +20,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Consequence:** Everything must install on aarch64 with the Jetson's Python.
 
 ## D-003: Voice runs locally by default; ElevenLabs is optional
-- **Date:** 2026-12-04
-- **Status:** superseded by D-007
-- **Decision:** Text to speech sits behind one interface (`voice/`, see `docs/INTERFACES.md`) with swappable backends:
-  1. `piper`: default, offline neural TTS on the Jetson.
-  2. `elevenlabs`: used only if we get an API key from the partner.
-  3. `espeak`: robotic last-resort fallback that always works.
-  4. `mock`: writes the text to the log, for development.
-
-  The backend is chosen with `TTS_BACKEND` in `.env`.
-- **Why:** We may not get an ElevenLabs key. Venue Wi-Fi is unreliable. Local voice has lower latency and a better privacy story for elderly users.
-- **Alternatives:** Kokoro (more natural voice, heavier, worth a try if the Jetson keeps up), Coqui XTTS (too heavy), a phone's built-in TTS.
-- **Speech to text:** same pattern. Default is local Whisper (`faster-whisper` or `whisper.cpp`), with a `mock` backend. Not needed for the first slice.
+- **Status:** superseded by D-007. Full text: [docs/archive/decisions-superseded.md](docs/archive/decisions-superseded.md#d-003-voice-runs-locally-by-default-elevenlabs-is-optional)
 
 ## D-004: Location is zone-level, not distance in metres
 - **Date:** 2026-12-04
@@ -72,12 +61,8 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** The relay is documented and has an official Python client. Direct BLE has no ready client and depends on the Jetson's Bluetooth.
 - **Consequence:** We need one phone, and a network both devices share (phone hotspot is the safe choice). `earable/` has a `phone_ws` backend (real), plus `mock`. Accept once T-02 and T-16 pass.
 
-## D-009: Voice can play in the earphone through the phone relay
-- **Date:** 2026-12-04
-- **Status:** proposed
-- **Decision:** Besides the station speaker (D-006), the hub can send synthesized speech to the earable with the WebSocket `store_sound` and `play_sound` calls. The station speaker stays as the fallback.
-- **Why:** Speech in the ear suits visually impaired users better and needs no LE Audio phone. Limits on size and latency are unknown.
-- **Consequence:** Accept after T-16 shows it works. Does not replace D-006 until then.
+## D-009: Voice can play in the earphone through the phone relay (superseded by D-020)
+- **Status:** superseded by D-020. Full text: [docs/archive/decisions-superseded.md](docs/archive/decisions-superseded.md#d-009-voice-can-play-in-the-earphone-through-the-phone-relay-superseded-by-d-020)
 
 ## D-010: Touchscreen UI is a local web page in a kiosk browser
 - **Date:** 2026-12-04
@@ -140,7 +125,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 
 ## D-017: The companion is a small cute robot, drawn in HTML/CSS (no React or WebGL on the station)
 - **Date:** 2026-12-05
-- **Status:** proposed (Emirhan owns `ui/`, please confirm)
+- **Status:** accepted (Emirhan, 2026-12-05)
 - **Extends:** D-013 (companion face), D-010 (UI is one local web page)
 - **Decision:** The face becomes a small robot instead of a human cartoon: warm shell, dark glass visor, two glowing capsule eyes, ear pods with antennas. No pupils, brows or tongue. Feelings show through lids that change the eye shape, the antennas and whole-body motion: happy domes, closed arcs when calm, a worried slant, heart eyes on touch. The look comes from a requested React Three Fiber "robot-hero" component, but it is ported to the existing page, not installed.
 - **Why:** Research on older users is mixed. In still-image studies they lean towards human faces, but the uncanny valley gets deeper with motion, and ElliQ (built for older adults) avoids a face on purpose so it feels neither childish nor creepy. Screen-eye robots (Vector, EMO) stay readable and cute with eye shape alone. The React component would need Node, React, three.js, Tailwind and shadcn on the Jetson. It loads its `Environment preset="studio"` HDR from a CDN at runtime, which fails offline at the venue. It renders WebGL shadows next to the OAK-D and Piper (T-17), and it is a shop landing page (nav, "Buy Now", mouse following) rather than a touch kiosk.
@@ -148,19 +133,42 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 
 ## D-018: A scoped cloud language model rewords two kinds of answers; everything else stays templates
 - **Date:** 2026-12-05
-- **Status:** proposed (both humans agree first; Emirhan owns `hub/`)
+- **Status:** accepted (Emirhan, 2026-12-05; Bahadır wrote it)
 - **Answers:** the open question "Which LLM, if any, writes the spoken sentences"; replaces the LLM part of D-014 item 4
 - **Decision:** `LLM_BACKEND=claude` sends two kinds of requests to Claude Haiku 5.5 (`claude-haiku-5-5`, effort low) through the Messages API: the describe answer, reworded warmly with the facts kept, and speech the rules do not understand (small talk). Help, falls, calls, find directions, reminders and heart-rate numbers never go to the model. Every request carries the template as its fallback, said when the model is off, slower than 1.5 s or fails. Default `templates`: nothing is sent anywhere. Standard library HTTPS (like `voice/cloud.py`), so no new package on the Jetson.
 - **Why:** ElevenLabs makes the voice sound human, but the words were fixed templates: the same sentence every time, and "Sorry, I didn't catch that" for anything outside about 12 intents. A local model on the Orin Nano would compete with Whisper, Piper and Chromium for the 8 GB and add seconds; a small cloud model answers in well under a second and the template covers every failure.
 - **Amendment (no Anthropic key):** `LLM_BACKEND=elevenlabs` does the same through an ElevenLabs agent (text conversation API, alpha): create the agent in the ElevenLabs dashboard, paste `SYSTEM` from `hub/llm.py` as its system prompt, pick a Claude model, turn off its first message and tools, and set `ELEVENLABS_AGENT_ID`. It uses the existing `ELEVENLABS_API_KEY`, billed from ElevenLabs credits. A fresh conversation per answer, prepared in advance. Latency is not documented: measure with `hub.doctor --deep`.
 - **Consequence:** `LLM_API_KEY` in `.env` only (backend claude). What the person says outside the safety intents, and what the camera sees, leaves the station when the model is on (say so in the pitch). Describe answers start with a prebaked "Let me have a look." so the wait is not silent. Not yet measured on venue Wi-Fi.
 
+## D-019: The station hears through the phone's microphone (browser page, WebSocket), not the SEN0487
+- **Date:** 2026-12-05
+- **Status:** accepted (Emirhan)
+- **Extends:** D-008 (the phone is already in the demo and on the station's network)
+- **Decision:** `MIC_BACKEND=phone`. The station serves a small page at `https://<station-ip>:8443/`. The phone opens it, taps "Start microphone", and the browser streams 16 kHz mono audio over a WebSocket (`voice/phonemic.py`). From there it is an ordinary `MicSource`, so mute while the station speaks, barge-in and Whisper are unchanged. The SEN0487 and the USB/arecord backends stay as options.
+- **Why:** the earphone's own microphone cannot stream through the phone app (it records to SD only), the SEN0487's wiring is still open (T-01), and the phone is in the demo anyway. A web page needs no app and no new package (aiohttp and numpy are already in).
+- **Consequence:** one tap the first time; after that the page starts by itself whenever it is opened (home-screen shortcut), and the station accepts audio only from the phone the earphone relay uses (`--phone` URL; `PHONE_MIC_ALLOW` adds more). A fully hands-off start needs a native app on the phone, which we do not build. The page must stay open with the screen on (it asks for a wake lock); a phone in the pocket with a locked screen stops sending. The browser only allows the microphone on HTTPS, so the station makes a self-signed certificate (`openssl`, `models/phone_mic/`) and the phone shows a warning once: Advanced, Proceed. The audio travels over the local network unencrypted by anything but that certificate and goes nowhere else. The phone's echo cancellation and noise suppression are on. Adds the phone-to-station delay (tens of ms) to the reply time.
+
+## D-020: Speech comes out of the station speaker, not the earphone
+- **Date:** 2026-12-05
+- **Status:** accepted (Emirhan)
+- **Supersedes:** D-009 (voice in the earphone)
+- **Decision:** `AUDIO_OUTPUT=speaker` (the default). The station speaks through the Hama speaker. The earphone only senses (heart rate, motion).
+- **Why:** the app plays `play_sound` on the phone's media output, so it reaches the earphone only if the phone sends media audio to it over Bluetooth. Our Android phone does not support LE Audio, which the OpenEarable needs for that.
+- **Consequence:** T-16 is closed without the earphone speech test. `voice/earphone.py` and `AUDIO_OUTPUT=earphone|both` stay in the code, off by default and untested on a real earphone. The phone's microphone (D-019) and the station speaker are now the whole audio path. The earphone button (T-33) is unaffected. The pitch says the station speaks, not the ear.
+
+## D-021: Station screen look: black glass, light type, a dark glass robot with glowing gradient eyes
+- **Date:** 2026-12-05
+- **Status:** accepted (Emirhan)
+- **Extends:** D-017 (the robot), D-013 (companion-first screen)
+- **Decision:** the screen is pure black with light Inter type (weights 200 to 500) and plain white text buttons, in the manner of a HomePod. The only colour is in the robot and in what it points at. The robot is a dark glass head with two glowing capsule eyes (violet, pink and amber), two ear pods and two antennas with light dots. It has no cream shell, mouth, cheeks or sparkles. Speaking shows as a thin bar of light under the eyes. The mood changes the eye and dot colours: cool blue for breathing, amber for stress, coral for a fall or a call. A fall shows the countdown inside the head and no longer flashes the screen red. The only filled button is "I'm okay"; "Hold to call" is a quiet outlined circle.
+- **Why:** the first version looked generated (cream shell, pastel tiles, coloured background per mode). One accent on black reads calmer, looks closer to a real product, and keeps the text large and high contrast for people with low vision.
+- **Consequence:** only `ui/static/index.html` changed, plus a bundled font file (`ui/static/fonts/Inter-latin-variable.woff2`, 48 KB, SIL Open Font License) so the screen needs no internet. No contract change: the same `UiState`, `UiAction` and expressions as before.
+
 ---
 
 ## Open questions
 
-- ~~Which LLM, if any, writes the spoken sentences and describes scenes?~~ Proposed in D-018.
-- Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?
-- How does the emergency "Call" button work (simulated alert, Android automation)? See `docs/hardware-scope.md` section 9.
-- Is n8n part of the build or only a nice-to-have?
+- ~~Which LLM, if any, writes the spoken sentences and describes scenes?~~ Answered in D-018.
+- ~~Which phone do we use (Android or iOS), and how do the phone and Jetson share a network?~~ Answered: an Android phone, and the Jetson joins its hotspot (D-020, T-16).
+- ~~How does the emergency "Call" button work, and is n8n part of the build?~~ Answered in D-016 (proposed): an alert through an n8n webhook; the call itself stays simulated.
 - Which model finds objects for "What's in front of me?" (T-19)? Options: YOLO on the OAK-D Lite (fixed labels, no Jetson load), an open-vocabulary detector on the Jetson (NanoOWL, YOLOE), or SAM 3 (needs Python 3.12, while JetPack 6 has 3.10, and is untested on the Orin Nano).

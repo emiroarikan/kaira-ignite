@@ -38,6 +38,16 @@ CASES = [
     ("Done", "okay", None, False),
     ("Okay, where is my phone", "find", "phone", False),  # "okay" only counts on its own
     ("Not yet", "no", None, False),
+    ("No, help me!", "help", None, False),               # "no" to "are you alright?" is not "I'm okay"
+    ("No please help", "help", None, False),
+    ("No, I'm fine", "im_ok", None, False),              # an explicit okay wins over a leading "no"
+    ("No I'm okay", "im_ok", None, False),
+    ("Nope, I'm good", "im_ok", None, False),
+    ("No I'm not", "no", None, False),
+    ("Nope", "no", None, False),
+    ("No help needed", "im_ok", None, False),
+    ("No, I don't need help", "im_ok", None, False),
+    ("No thanks", "no", None, False),
     ("Kaira", "wake", None, True),
     ("Hey Kaira", "wake", None, True),
     ("Kaira, good morning", "greeting", None, True),

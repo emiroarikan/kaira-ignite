@@ -14,17 +14,6 @@ All timestamps are `ts: float`, Unix seconds on the hub's clock. Optional fields
 from dataclasses import dataclass
 from typing import Literal, Optional
 
-# earable -> hub: not used. The pipeline sends SignalChunk and EarableFeatures instead; kept for reference
-@dataclass
-class EarableSample:
-    ts: float
-    hr_bpm: Optional[float] = None
-    spo2_pct: Optional[float] = None
-    skin_temp_c: Optional[float] = None
-    acc: Optional[tuple[float, float, float]] = None   # m/s^2
-    gyro: Optional[tuple[float, float, float]] = None  # deg/s
-    rssi_dbm: Optional[float] = None                   # as seen by the hub
-
 # earable -> hub: raw signal chunks. Confirmed on our device in T-02 (docs/earable-device.md):
 # the relay sends one sample per event (device timestamp in microseconds), so the reader groups
 # samples into chunks. Demo rates: ppg.* and acc/gyro/mag 50 Hz, optical_temp 4 Hz.
@@ -62,13 +51,6 @@ class FallEvent:
     ts: float
     confidence: float     # 0..1
     source: Literal["camera", "imu"]
-
-# earable / hub -> hub
-@dataclass
-class ZoneEvent:
-    ts: float
-    zone: str             # e.g. "near_station", "far", "kitchen"
-    confidence: float
 
 # earable -> hub: which way the head is turned (earable/heading.py), about 5 times a second. Yaw from the gyroscope
 # about gravity (independent of how the earphone sits), optionally corrected by the magnetometer (off by default, EARABLE_MAG_GAIN).
@@ -238,6 +220,7 @@ hub -> page:
   text: the speech was cut off ("stop"), so the mouth and the caption stop.
 - `{"type": "heard", "text": str}`: what the microphone understood (shown as "You said ...").
 - `{"type": "listening", "on": bool}`: someone is speaking right now (ear badge, listening face).
+- `{"type": "notice", "text": str}`: a status line for the calling screen ("Your family has been notified", hub/notify.py).
 
 page -> hub:
 - `{"type": "action", "action": UiAction.action, "target": str?}`: a button.

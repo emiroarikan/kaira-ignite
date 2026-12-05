@@ -1,4 +1,4 @@
-"""IMU fall detection: free-fall dip, impact spike, then stillness (T-15, second FallEvent source).
+"""IMU fall detection: impact spike, then stillness (T-15, second FallEvent source).
 
 Works on a window of accelerometer samples (n, 3) at a fixed rate. The unit does not matter:
 the window's median magnitude is taken as 1 g, so m/s^2 and g both work.

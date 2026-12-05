@@ -168,14 +168,6 @@ T = math.tan(math.radians(guide.HFOV_DEG) / 2)
 
 def test_guide_geometry():
     assert guide.lateral_m(0.5, 2.0) == 0.5 * 2.0 * T
-    # The person at the centre, 2 m away; a cup at image x=+0.5, 1 m away: lateral 0.5*T = 0.34 m on the image
-    # right = the person's LEFT (they face the camera), and 1 m closer to the station.
-    right, forward = guide.relative_to_person(0.0, 2.0, 0.5, 1.0)
-    assert math.isclose(right, -0.5 * T) and math.isclose(forward, 1.0)
-    # Same x, same depth: nothing to walk.
-    assert guide.relative_to_person(0.3, 2.0, 0.3, 2.0) == (0.0, 0.0)
-    # A thing further from the station than the person is behind them (negative forward).
-    assert guide.relative_to_person(0.0, 1.0, 0.0, 2.5)[1] == -1.5
 
 
 def test_guide_words():

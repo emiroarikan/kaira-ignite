@@ -5,34 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KAIRA Companion</title>
 <style>
-  /* Companion-first screen (D-013): the face is the centre, vitals sit in a small corner pill.
+  /* Station screen: black glass, light type, one robot made of dark glass with glowing eyes (D-017, D-021).
+     Colour lives only in the robot and in what it points at; text and buttons are plain white at different strengths.
      Performance (Jetson Orin Nano, Chromium): only transform and opacity are animated, no filters, no canvas. */
-  :root { --bg:#1c2541; --fg:#ffffff; --face:#FFF1E0; --accent:#FFB38A; --btn:rgba(255,255,255,.13); }
-  body[data-mode="stress"]     { --bg:#4a3410; --accent:#FFD166; }
-  body[data-mode="breathing"]  { --bg:#25285e; --accent:#B8C4FF; --face:#EEF0FF; }
-  body[data-mode="fall_alert"], body[data-mode="calling"] { --bg:#7a0b0b; --accent:#FFB3B3; --face:#ffffff; }
-  body[data-mode="guiding"]    { --bg:#0b2f5a; --accent:#9CC9FF; }
-  body[data-mode="describe"]   { --bg:#17304a; --accent:#8FD6FF; }
-  body[data-mode="find"]       { --bg:#3a2a52; --accent:#E3C2FF; }
+  @font-face { font-family:"Inter"; font-style:normal; font-weight:200 500; font-display:swap;
+               src:url("/static/fonts/Inter-latin-variable.woff2") format("woff2"); }
+  :root { --bg:#000; --fg:#fff; --soft:rgba(255,255,255,.6); --btn:rgba(255,255,255,.78); --line:rgba(255,255,255,.14);
+          --hot:#ffb04a; }
   * { box-sizing:border-box; }
   html, body { height:100%; margin:0; }
-  body { background:var(--bg); color:var(--fg); font-family:system-ui, -apple-system, "Segoe UI", sans-serif;
-         display:flex; flex-direction:column; padding:14px 28px 20px; gap:6px; transition:background .6s;
+  body { background:var(--bg); color:var(--fg); font-family:"Inter", system-ui, -apple-system, "Segoe UI", sans-serif; font-weight:300;
+         display:flex; flex-direction:column; padding:26px 44px 14px; gap:6px;
          user-select:none; -webkit-user-select:none; touch-action:manipulation; overflow:hidden; }
-  body[data-mode="fall_alert"] { animation:alarm 1.6s ease-in-out infinite; }
-  @keyframes alarm { 50% { background:#9a1212; } }
 
-  /* header: greeting and clock on the left, the subtle vitals pill on the right */
-  header { display:flex; justify-content:space-between; align-items:center; font-size:22px; flex:none; }
-  #hello { opacity:.85; }
-  #clock { font-variant-numeric:tabular-nums; margin-left:10px; opacity:.85; }
-  #pill { display:flex; align-items:center; gap:8px; padding:5px 14px; border-radius:999px; background:rgba(0,0,0,.28);
-          font-size:20px; font-variant-numeric:tabular-nums; }
-  #pill .dot { width:10px; height:10px; border-radius:50%; background:#7CFFB2; }
-  #pill.off .dot { background:#ff8a8a; }
-  #pill svg { width:20px; height:20px; fill:var(--accent); animation:beat 1s ease-in-out infinite; }
+  /* header: the day and time on the left, the heart rate as a small quiet number on the right */
+  header { display:flex; justify-content:space-between; align-items:center; font-size:22px; font-weight:400; color:var(--soft); flex:none; }
+  #clock { font-variant-numeric:tabular-nums; }
+  #pill { display:flex; align-items:center; gap:10px; font-size:22px; font-weight:400; font-variant-numeric:tabular-nums; }
+  #pill .dot { display:none; width:9px; height:9px; border-radius:50%; background:#ff8a8a; }
+  #pill.off .dot { display:inline-block; }
+  #pill svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linejoin:round; animation:beat 1s ease-in-out infinite; }
   #pill.nohr svg, #pill.off svg { animation:none; opacity:.5; }
-  #pill b { font-size:22px; }
+  #pill b { font-weight:400; font-size:22px; }
   #conn-txt { display:none; color:#ffb3b3; }
   #pill.off #conn-txt { display:inline; }
   @keyframes beat { 0%, 60%, 100% { transform:scale(1); } 15% { transform:scale(1.25); } 30% { transform:scale(1.05); } }
@@ -41,100 +35,85 @@
          text-align:center; gap:4px; position:relative; }
   #left { display:flex; flex-direction:column; justify-content:center; align-items:center; gap:4px; min-height:0; width:100%; }
 
-  /* ---- the companion: a small friendly robot (T-28). Sizes in em so it scales with the screen height ----
-     Cute but not human (ElliQ, Vector and EMO lineage): a warm shell, a dark glass visor with two glowing eyes,
-     ear pods with antennas. No pupils, brows or tongue; feelings come from the eye shape (lids), the antennas
-     and whole-body motion. Static glow (box-shadow) is painted once; only transform and opacity animate. */
-  #face { --eye:#7DF3D3; --glow:rgba(125,243,211,.45); --visor:#0f1529; --tip:#FF7A9C;
+  /* ---- the robot (T-28, D-017). Sizes in em so it scales with the screen height ----
+     A dark glass head, two glowing capsule eyes, two ear pods, two antennas with light dots. No pupils, brows or mouth:
+     feelings come from the eye shape (lids), the antennas and whole-body motion. Speaking shows as a thin bar of light
+     under the eyes. The colours of the eyes and dots change with the mood (set per mode below). */
+  #face { --eyebg:linear-gradient(170deg,#ffb04a,#ff4fa0 50%,#6f5bff); --eye:#ff4fa0; --glow:rgba(255,79,160,.6);
+          --visor:#07070c; --tip1:#ff4fa0; --tip2:#34c8ff; --halo:rgba(140,110,255,.22);
           --gx:0; --gy:0; --tilt:0deg; --es:1; --esy:1; --ant:22deg;
           position:relative; width:40em; height:24em; font-size:clamp(6px, 1.7vh, 13px); transition:font-size .5s ease; }
-  body[data-mode="stress"]    #face { --eye:#FFD98A; --glow:rgba(255,217,138,.45); }
-  body[data-mode="breathing"] #face { --eye:#C9D2FF; --glow:rgba(201,210,255,.5); }
-  body[data-mode="fall_alert"] #face, body[data-mode="calling"] #face { --eye:#FFE6E6; --glow:rgba(255,140,140,.55); }
-  body[data-mode="guiding"]   #face, body[data-mode="describe"] #face { --eye:#9FDCFF; --glow:rgba(159,220,255,.45); }
-  body[data-mode="find"]      #face { --eye:#E9CCFF; --glow:rgba(233,204,255,.45); }
+  body[data-mode="stress"] #face { --eyebg:linear-gradient(170deg,#ffd98a,#ffb04a 55%,#ff7a2f); --eye:#ffb04a; --glow:rgba(255,176,74,.55);
+          --tip1:#ffb04a; --tip2:#ff7a2f; --halo:rgba(255,176,74,.22); }
+  body[data-mode="breathing"] #face { --eyebg:linear-gradient(170deg,#35c4d8,#2f6bff 60%,#8c7bff); --eye:#35c4d8; --glow:rgba(60,140,255,.6);
+          --tip1:#35c4d8; --tip2:#8c7bff; --halo:rgba(70,150,255,.26); }
+  body[data-mode="fall_alert"] #face, body[data-mode="calling"] #face { --eyebg:linear-gradient(170deg,#ffc04a,#ff7a2f 55%,#ff4a4a);
+          --eye:#ff7a2f; --glow:rgba(255,110,50,.6); --tip1:#ff7a2f; --tip2:#ff4a4a; --halo:rgba(255,150,60,.26); --es:.8; --esy:.8; }
   #stage { position:relative; display:flex; align-items:center; justify-content:center; flex:none; }
-  #halo { position:absolute; width:30em; height:30em; border-radius:50%; background:var(--accent); opacity:0;
-          font-size:clamp(6px, 1.7vh, 13px); transform:scale(.85); transition:opacity .6s; }
-  body[data-mode="breathing"] #halo { opacity:.16; }
+  #halo { position:absolute; width:40em; height:34em; border-radius:50%; background:radial-gradient(closest-side, var(--halo), rgba(0,0,0,0));
+          opacity:.7; font-size:clamp(6px, 1.7vh, 13px); transition:opacity .6s; pointer-events:none; }
+  body[data-mode="breathing"] #halo { opacity:1; }
+  body[data-mode="fall_alert"] #halo { animation:alarm 2s ease-in-out infinite; }
+  @keyframes alarm { 0%, 100% { opacity:.55; } 50% { opacity:1; } }
   #squash { position:absolute; inset:0; transform-origin:50% 92%; }
   #bob { position:absolute; inset:0; animation:idle 5s ease-in-out infinite; }
   @keyframes idle { 50% { transform:translateY(-.35em) scale(1.012); } }
-  /* gaze: the head turns a little, the eyes travel further inside the visor (parallax gives depth) */
+  /* gaze: the head turns a little, the eyes travel further inside the glass (parallax gives depth) */
   #look { position:absolute; inset:0; transition:transform .55s cubic-bezier(.3,.7,.3,1);
           transform:translate(calc(var(--gx) * 2.4em), calc(var(--gy) * .8em)) rotate(calc(var(--tilt) + var(--gx) * 3deg)); }
 
-  /* body parts, back to front: antennas, shell, ear pods, visor */
-  .ant { position:absolute; bottom:14.4em; width:.55em; height:6.4em; margin-left:-.275em; border-radius:.3em;
-         background:linear-gradient(90deg, #b9bec8, #e9ecf1 45%, #b9bec8); transform-origin:50% 100%;
+  /* body parts, back to front: antennas, head, ear pods, glass */
+  .ant { position:absolute; bottom:14.4em; width:.3em; height:6.4em; margin-left:-.15em; border-radius:.2em;
+         background:rgba(255,255,255,.3); transform-origin:50% 100%;
          rotate:calc(var(--side) * var(--ant) - var(--gx) * 9deg);
          /* follow-through: the antennas lag behind the head and overshoot a little */
          transition:rotate .8s cubic-bezier(.34,1.56,.64,1) .07s; }
-  .ant.l { left:5.2em; --side:-1; } .ant.r { left:34.8em; --side:1; }
-  .tip { position:absolute; left:50%; top:-1em; width:2em; height:2em; margin-left:-1em; border-radius:50%;
-         background:radial-gradient(circle at 35% 35%, #ffd0dc, var(--tip) 55%, #e2557a); }
-  .tip::after { content:""; position:absolute; inset:-.7em; border-radius:50%; opacity:0; transition:opacity .4s;
-                background:radial-gradient(closest-side, rgba(255,122,156,.75), rgba(255,122,156,0)); }
+  .ant.l { left:5.2em; --side:-1; --tipc:var(--tip1); } .ant.r { left:34.8em; --side:1; --tipc:var(--tip2); }
+  .tip { position:absolute; left:50%; top:-1em; width:1.8em; height:1.8em; margin-left:-.9em; border-radius:50%;
+         background:var(--tipc); box-shadow:0 0 1.4em var(--tipc); transition:background .5s, box-shadow .5s; }
+  .tip::after { content:""; position:absolute; inset:-.9em; border-radius:50%; opacity:0; transition:opacity .4s;
+                background:radial-gradient(closest-side, var(--tipc), rgba(0,0,0,0)); }
   #shell { position:absolute; left:5em; top:2.4em; width:30em; height:20.6em; border-radius:9.5em / 8.8em;
-           background:linear-gradient(170deg, #fffaf4 0%, #f1e9df 55%, #ddd3c7 100%);
-           box-shadow:0 1.3em 2.6em rgba(0,0,0,.28), inset 0 -.8em 1.4em rgba(120,96,70,.18); }
-  .ear { position:absolute; top:9.4em; width:3.6em; height:6.4em; border-radius:1.8em;
-         background:linear-gradient(90deg, #e8e2da, #fbf8f4 50%, #d8d0c6); box-shadow:0 .5em 1em rgba(0,0,0,.22); }
-  .ear::after { content:""; position:absolute; left:.85em; top:1.3em; width:1.9em; height:3.8em; border-radius:1em;
-                background:linear-gradient(#cfc7bd, #e9e3dc); box-shadow:inset 0 .15em .3em rgba(0,0,0,.18); }
-  .ear.l { left:3.2em; } .ear.r { left:33.2em; }
-  #visor { position:absolute; left:7.2em; top:4.4em; width:25.6em; height:16.4em; border-radius:7em / 6.4em;
-           background:var(--visor); overflow:hidden; }
-  /* the inner rim glow sits above the lids, so they never show as dark patches */
-  #visor::after { content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none; transition:box-shadow .6s;
-                  box-shadow:inset 0 0 0 .35em rgba(255,255,255,.06), inset 0 0 2.4em var(--glow); }
-  /* a soft reflection on the glass, drawn on top of the eyes */
-  #gloss { position:absolute; left:2.4em; top:.9em; width:9em; height:3.4em; border-radius:50%; pointer-events:none;
-           background:radial-gradient(closest-side, rgba(255,255,255,.16), rgba(255,255,255,0)); rotate:-12deg; }
+           background:var(--visor); border:1px solid rgba(255,255,255,.14); box-shadow:inset 0 0 3.4em var(--halo); transition:box-shadow .6s; }
+  #face[data-expr="listening"] #shell { border-color:rgba(255,255,255,.3); box-shadow:inset 0 0 4em var(--halo), 0 0 5em var(--halo); }
+  .ear { position:absolute; top:9.4em; width:1.6em; height:6.4em; border-radius:1em; background:#101018; border:1px solid rgba(255,255,255,.14); }
+  .ear.l { left:3.4em; } .ear.r { left:35em; }
+  #visor { position:absolute; left:7.2em; top:4.4em; width:25.6em; height:16.4em; border-radius:7em / 6.4em; overflow:hidden; }
 
-  /* eyes: glowing rounded capsules. Lids in the visor colour shape them: a top lid for worried or closed eyes,
+  /* eyes: glowing rounded capsules. Lids in the head colour shape them: a top lid for worried or closed eyes,
      a bottom lid with an arched top for happy eyes. The eye nearer the gaze grows a little, as if the head turned. */
-  /* (positions below are inside the visor, which clips the lids) */
-  .eye-wrap { position:absolute; top:3em; width:6em; height:8em;
-              transition:scale .4s cubic-bezier(.3,.7,.3,1), translate .45s cubic-bezier(.3,.7,.3,1);
+  .eye-wrap { position:absolute; top:3.2em; width:5.2em; height:8.4em;
+              transition:scale .4s cubic-bezier(.3,.7,.3,1), translate .45s cubic-bezier(.3,.7,.3,1), rotate .4s, top .4s;
               translate:calc(var(--gx) * 2.6em) calc(var(--gy) * 1.4em); }
-  .eye-wrap.l { left:5.4em; scale:calc(var(--es) * (1 - var(--gx) * .1)) calc(var(--esy) * (1 - var(--gx) * .1)); }
-  .eye-wrap.r { left:14.2em; scale:calc(var(--es) * (1 + var(--gx) * .1)) calc(var(--esy) * (1 + var(--gx) * .1)); }
-  .eye { position:absolute; inset:0; border-radius:3em; background:var(--eye); box-shadow:0 0 1em var(--glow);
-         transition:transform .09s ease-in, opacity .3s, background .5s, box-shadow .3s; }
+  .eye-wrap.l { left:5.2em; scale:calc(var(--es) * (1 - var(--gx) * .1)) calc(var(--esy) * (1 - var(--gx) * .1)); }
+  .eye-wrap.r { left:15.2em; scale:calc(var(--es) * (1 + var(--gx) * .1)) calc(var(--esy) * (1 + var(--gx) * .1)); }
+  body[data-mode="fall_alert"] .eye-wrap { top:1.2em; }
+  .eye { position:absolute; inset:0; border-radius:2.6em; background:var(--eyebg); box-shadow:0 0 2.6em var(--glow);
+         transition:transform .09s ease-in, opacity .3s, box-shadow .3s; }
   #face.blink .eye { transform:scaleY(.08); }
-  #face.slowblink .eye { transition-duration:.25s; }
   .lid { position:absolute; left:-15%; width:130%; background:var(--visor); transition:transform .4s cubic-bezier(.3,.7,.3,1); }
   .lid.b { top:58%; height:70%; border-radius:50% 50% 0 0 / 55% 55% 0 0; transform:translateY(80%); }
   .lid.t { bottom:100%; height:90%; transform:translateY(-15%); }
-  /* sparkle in happy eyes: a small four-point star in the visor colour that twinkles */
-  .spark { position:absolute; left:16%; top:12%; width:2em; height:2em; background:var(--visor); opacity:0;
-           clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%); }
-  .spark.s2 { left:58%; top:30%; width:1.1em; height:1.1em; }
-  #face[data-expr="happy"] .spark { animation:twinkle 1.8s ease-in-out infinite; }
-  #face[data-expr="happy"] .spark.s2 { animation-delay:.7s; }
-  @keyframes twinkle { 0%, 100% { opacity:.25; transform:scale(.6); } 40% { opacity:.9; transform:scale(1.15); } }
   /* closed, content eyes (breathing): a soft upturned arc */
   .arc { position:absolute; inset:0; width:100%; height:100%; overflow:visible; opacity:0; transition:opacity .35s; }
   .arc path { fill:none; stroke:var(--eye); stroke-width:7; stroke-linecap:round; }
   /* heart eyes when the face is touched */
-  .heart { position:absolute; left:-1.2em; top:-.2em; width:8.4em; height:8.4em; opacity:0; transform:scale(.3);
+  .heart { position:absolute; left:-1.6em; top:-.2em; width:8.4em; height:8.4em; opacity:0; transform:scale(.3);
            transition:transform .45s cubic-bezier(.34,1.56,.64,1), opacity .2s; overflow:visible; }
-  .heart path { fill:var(--tip); }
-  .cheek { position:absolute; top:11.2em; width:4.2em; height:1.8em; border-radius:50%; opacity:0; transition:opacity .5s;
-           background:radial-gradient(closest-side, rgba(255,122,156,.9), rgba(255,122,156,0)); }
-  .cheek.l { left:3.2em; } .cheek.r { left:18.2em; }
-  #mouth { position:absolute; left:9.4em; top:12em; width:6.8em; height:2.9em; overflow:visible; transition:opacity .08s; }
-  #mouth path { fill:none; stroke:var(--eye); stroke-width:8; stroke-linecap:round; transition:d .45s, stroke .5s; }
-  /* talking: a small glowing capsule that the script scales up and down in a speech rhythm */
-  #mopen { position:absolute; left:10.9em; top:12.5em; width:3.8em; height:2.4em; border-radius:1.2em; background:var(--eye);
-           box-shadow:0 0 1em var(--glow); transform-origin:50% 50%; transform:scale(1, 0); opacity:0;
-           transition:transform .075s ease-out, opacity .08s; }
+  .heart path { fill:#ff4fa0; }
+  /* talking: a thin bar of light under the eyes, which the script scales in a speech rhythm */
+  #mopen { position:absolute; left:8.4em; top:13.4em; width:8.8em; height:1.1em; border-radius:.6em;
+           background:linear-gradient(90deg,#6f5bff,#ff4fa0,#ffb04a); box-shadow:0 0 1.6em var(--glow);
+           transform-origin:50% 50%; transform:scale(1, 0); opacity:0; transition:transform .075s ease-out, opacity .08s; }
   #face.talking #mopen { opacity:1; }
-  #face.talking #mouth { opacity:0; }
   #face.talking .tip::after { animation:tipglow .5s ease-in-out infinite alternate; }
+  body[data-mode="fall_alert"] #mopen, body[data-mode="calling"] #mopen { display:none; }
   @keyframes tipglow { from { opacity:.25; } to { opacity:.9; } }
-  .z { position:absolute; left:31.5em; top:.2em; font-size:4.2em; font-weight:800; color:var(--accent); opacity:0; display:none; }
+  /* the fall countdown sits in the head, under the eyes */
+  #count { display:none; position:absolute; left:0; right:0; top:1.68em; text-align:center; font-size:5.6em; line-height:1;
+           font-weight:200; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+  body[data-mode="fall_alert"] #count { display:block; }
+  .z { position:absolute; left:31.5em; top:.2em; font-size:4.2em; font-weight:500; color:var(--soft); opacity:0; display:none; }
   #face.sleepy .z { display:block; animation:zfloat 3.8s ease-in infinite; }
   #face.sleepy .z:nth-of-type(2) { animation-delay:1.25s; } #face.sleepy .z:nth-of-type(3) { animation-delay:2.5s; }
   @keyframes zfloat { 0% { opacity:0; transform:translate(0,2em) scale(.45); } 20% { opacity:1; }
@@ -143,21 +122,18 @@
   /* expressions */
   #face[data-expr="happy"] .lid.b { transform:none; }
   #face[data-expr="happy"] .eye { box-shadow:none; }   /* else the lid edge shows against the glow */
-  #face[data-expr="happy"] .cheek { opacity:.75; }
-  #face[data-expr="listening"] { --tilt:-5deg; --es:1.08; --esy:1.08; --ant:10deg; }
+  #face[data-expr="listening"] { --tilt:-5deg; --es:1.08; --esy:1.12; --ant:10deg; }
   #face[data-expr="listening"] .tip::after { opacity:.8; }
   #face[data-expr="calm"] .eye { opacity:0; }
   #face[data-expr="calm"] .arc { opacity:1; }
-  #face[data-expr="calm"] .cheek { opacity:.25; }
   #face[data-expr="calm"] { --ant:28deg; }
-  #face[data-expr="concerned"] { --es:.95; --esy:.95; --ant:30deg; }
-  #face[data-expr="concerned"] .lid.t { transform:translateY(46%); }
-  #face[data-expr="concerned"] .l .lid.t { rotate:-9deg; }
-  #face[data-expr="concerned"] .r .lid.t { rotate:9deg; }
+  #face[data-expr="concerned"] { --ant:30deg; }
+  /* worried: the eyes tilt towards each other (no lids, so no dark patches over the glow) */
+  #face[data-expr="concerned"] .eye-wrap.l { rotate:12deg; }
+  #face[data-expr="concerned"] .eye-wrap.r { rotate:-12deg; }
   #face[data-expr="love"] { --ant:12deg; }
   #face[data-expr="love"] .eye { opacity:0; }
   #face[data-expr="love"] .heart { opacity:1; transform:scale(1); }
-  #face[data-expr="love"] .cheek { opacity:.9; }
   #face.sleepy[data-expr="neutral"] { --ant:44deg; --esy:.92; }
   #face.sleepy[data-expr="neutral"] .lid.t { transform:translateY(58%); }
   #face.sleepy[data-expr="neutral"] .eye-wrap { translate:0 .8em; }
@@ -180,36 +156,28 @@
   @keyframes wobble { 0% { transform:none; } 25% { transform:rotate(calc(var(--side) * 14deg)); } 50% { transform:rotate(calc(var(--side) * -8deg)); }
                       75% { transform:rotate(calc(var(--side) * 4deg)); } 100% { transform:none; } }
 
-  /* message, with the fall countdown ring beside it */
-  #msgrow { display:flex; align-items:center; justify-content:center; gap:20px; }
-  #message { font-size:50px; font-weight:700; line-height:1.12; max-width:900px; transition:opacity .18s; }
+  /* the words: large and light */
+  #msgrow { display:flex; align-items:center; justify-content:center; gap:20px; min-height:96px; }  /* room for a two-line caption */
+  #message { font-size:54px; font-weight:300; letter-spacing:-.02em; line-height:1.1; max-width:900px; transition:opacity .18s; }
   #message.swap { opacity:0; }
-  #sub { font-size:28px; opacity:.9; min-height:1.2em; }
-  body[data-mode="calling"] #sub { font-size:22px; opacity:.75; }
-  #ring { display:none; position:relative; width:96px; height:96px; flex:none; }
-  #ring svg { transform:rotate(-90deg); }
-  #ring circle { fill:none; stroke-width:10; }
-  #ring .track { stroke:rgba(255,255,255,.25); }
-  #ring .bar { stroke:#fff; stroke-linecap:round; transition:stroke-dashoffset 1s linear; }
-  #ring-num { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; font-size:40px; font-weight:800; }
-  body[data-mode="fall_alert"] #ring { display:block; }
+  #sub { font-size:24px; font-weight:300; color:var(--soft); min-height:1.2em; }
+  body[data-mode="calling"] #sub { font-size:22px; }
   body[data-mode="calling"] #message { font-size:56px; }
+  body[data-mode="fall_alert"] #message { font-size:56px; }
 
   /* what is being spoken, shown for a moment under the face */
   #msgbox { position:relative; }
-  #caption { position:absolute; left:50%; top:50%; width:max-content; max-width:900px; font-size:36px; font-weight:600; line-height:1.15; color:var(--accent);
-             opacity:0; transform:translate(-50%,-50%); transition:opacity .6s; pointer-events:none; }
+  #caption { position:absolute; left:50%; top:50%; width:max-content; max-width:900px; font-size:38px; font-weight:300; letter-spacing:-.01em; line-height:1.2;
+             color:var(--fg); opacity:0; transform:translate(-50%,-50%); transition:opacity .6s; pointer-events:none; }
   #caption.show { opacity:1; transition-duration:.2s; }
-  #caption.urgent { font-weight:800; color:#fff; }
-  /* the countdown ring sits left of the message: let the caption grow to the right of it, never under it */
-  body[data-mode="fall_alert"] #caption { left:0; transform:translate(0,-50%); max-width:640px; text-align:left; }
+  #caption.urgent { font-weight:400; }
   #msgbox.captioning #message { opacity:0; }
   body[data-mode="describe"] #caption, body[data-mode="find"] #caption { display:none; }
   /* no caption in these modes, so the message (the spoken answer) must stay visible even while speaking:
      the speak event reaches the page before the new state, and would otherwise hide it for the whole sentence */
   body[data-mode="describe"] #msgbox.captioning #message, body[data-mode="find"] #msgbox.captioning #message { opacity:1; }
 
-  /* ---- describe and find: the face shrinks to the upper left, the right side shows the map or the arrow ---- */
+  /* ---- describe and find: the robot steps back to the upper left, the right side shows the map or the arrow ---- */
   #right { display:none; flex:1; min-width:0; height:100%; position:relative; animation:fadein .6s ease-out; }
   @keyframes fadein { from { opacity:0; } to { opacity:1; } }
   body[data-mode="describe"] main, body[data-mode="find"] main { flex-direction:row; align-items:stretch; gap:20px; }
@@ -222,137 +190,133 @@
   body[data-mode="describe"] #map { display:block; }
   body[data-mode="find"] #finder { display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; }
   #map-svg { position:absolute; inset:0; width:100%; height:100%; }
-  #map-svg .ring { fill:none; stroke:rgba(255,255,255,.22); stroke-width:2; stroke-dasharray:6 8; }
-  #map-svg .rlabel { fill:rgba(255,255,255,.55); font-size:17px; }
-  #map-svg .fan { fill:rgba(255,255,255,.05); }
-  #map-svg .furn { fill:rgba(255,255,255,.09); stroke:rgba(255,255,255,.3); stroke-width:2; }
-  #map-svg .dot { fill:var(--accent); stroke:#0f1529; stroke-width:2; }
+  #map-svg .ring { fill:none; stroke:rgba(255,255,255,.18); stroke-width:1.5; stroke-dasharray:6 8; }
+  #map-svg .rlabel { fill:rgba(255,255,255,.5); font-size:17px; }
+  #map-svg .fan { fill:rgba(255,255,255,.04); }
+  #map-svg .furn { fill:rgba(255,255,255,.06); stroke:rgba(255,255,255,.24); stroke-width:1.5; }
+  #map-svg .dot { fill:#fff; stroke:#000; stroke-width:2; }
   #map-svg .old { opacity:.45; }
-  #map-svg .dot.tgt { fill:#FFD166; stroke:#fff; stroke-width:3; }
-  #map-svg .lead { stroke:rgba(255,255,255,.5); stroke-width:2; }
-  #map-svg .path { fill:none; stroke:#FFD166; stroke-width:4; stroke-linecap:round; stroke-dasharray:2 11; animation:march .9s linear infinite; }
+  #map-svg .dot.tgt { fill:var(--hot); stroke:#fff; stroke-width:3; }
+  #map-svg .lead { stroke:rgba(255,255,255,.45); stroke-width:1.5; }
+  #map-svg .path { fill:none; stroke:var(--hot); stroke-width:4; stroke-linecap:round; stroke-dasharray:2 11; animation:march .9s linear infinite; }
   @keyframes march { to { stroke-dashoffset:-13; } }
-  #map-svg .you circle { fill:var(--accent); stroke:#fff; stroke-width:3; }
-  #map-svg .you .gaze { fill:var(--accent); opacity:.16; }
+  #map-svg .you circle { fill:none; stroke:#fff; stroke-width:2.4; }
+  #map-svg .you .gaze { fill:#fff; opacity:.12; }
   #map-svg .you .nose { fill:#fff; }
-  #map-svg .you text { fill:#fff; font-size:19px; font-weight:800; text-anchor:middle; }
-  #map-svg .you > g { transition:transform .4s; }
-  .chip.target { border-color:#FFD166; box-shadow:0 0 0 3px rgba(255,209,102,.5); background:rgba(255,209,102,.22); }
-  .chip.furniture { background:rgba(15,21,41,.55); border-color:rgba(255,255,255,.22); }
-  #chips .chip { padding:3px 12px 3px 7px; gap:7px; background:rgba(23,40,64,.86); }
+  #map-svg .you text { fill:rgba(255,255,255,.75); font-size:19px; font-weight:400; text-anchor:middle; }
+  .chip.target { border-color:var(--hot); box-shadow:0 0 0 2px rgba(255,176,74,.4); background:rgba(60,40,10,.9); }
+  .chip.furniture { background:rgba(15,15,20,.6); border-color:rgba(255,255,255,.18); }
+  #chips .chip { padding:3px 12px 3px 7px; gap:7px; background:rgba(12,12,16,.9); }
   #chips .chip svg { width:25px; height:25px; } #chips .chip b { font-size:20px; } #chips .chip small { font-size:14px; }
-  #chips .chip.target { background:rgba(80,62,20,.92); }
-  #map-svg .flabel { fill:rgba(255,255,255,.78); font-size:16px; font-weight:700; text-anchor:middle; }
+  #chips .chip.target { background:rgba(60,40,10,.92); }
+  #map-svg .flabel { fill:rgba(255,255,255,.75); font-size:16px; font-weight:400; text-anchor:middle; }
   /* find with a known spot: the map fills the panel, the arrow and the words become a small card in the corner */
   body.findmap[data-mode="find"] #map { display:block; }
   body.findmap[data-mode="find"] #finder { inset:auto; top:4px; left:4px; z-index:2; flex-direction:row; justify-content:flex-start;
-          gap:10px; padding:8px 14px 8px 8px; border-radius:22px; background:rgba(20,14,34,.85); max-width:43%; }
-  body.findmap #disc { width:78px; border-width:2px; }
+          gap:10px; padding:8px 14px 8px 8px; border-radius:22px; background:rgba(10,10,14,.92); border:1px solid var(--line); max-width:43%; }
+  body.findmap #disc { width:78px; border-width:1px; }
   body.findmap #findtext { font-size:19px; text-align:left; } body.findmap #findtext small { font-size:14px; }
   .chip { position:absolute; left:0; top:0; display:flex; align-items:center; gap:10px; padding:5px 15px 5px 10px; border-radius:999px;
-          background:rgba(255,255,255,.17); border:2px solid rgba(255,255,255,.35); white-space:nowrap; animation:pop .45s cubic-bezier(.3,1.4,.5,1) backwards; }
-  .chip svg { width:33px; height:33px; flex:none; fill:none; stroke:var(--accent); stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
-  .chip b { font-size:25px; line-height:1; display:block; }
-  .chip small { font-size:17px; opacity:.85; display:block; line-height:1.05; margin-top:1px; }
+          background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.22); white-space:nowrap; animation:pop .45s cubic-bezier(.3,1.4,.5,1) backwards; }
+  .chip svg { width:33px; height:33px; flex:none; fill:none; stroke:#fff; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; opacity:.9; }
+  .chip b { font-size:25px; font-weight:400; line-height:1; display:block; text-align:left; }
+  .chip small { font-size:17px; color:var(--soft); display:block; line-height:1.05; margin-top:1px; text-align:left; }
   @keyframes pop { from { opacity:0; transform:var(--pos) scale(.5); } }
   /* live map (digital twin): chips keep their id, glide to new places, remembered ones are dimmed, moved ones pulse */
   .chip.live { transition:transform .9s cubic-bezier(.3,.7,.3,1), opacity .5s; }
   .chip.remembered { opacity:.55; border-style:dashed; }
-  .chip.you { background:var(--accent); border-color:#fff; color:#102; }
-  .chip.you svg { stroke:#102; }
-  .chip.you svg.facing { fill:#102; stroke:none; transition:transform .4s; }
   .chip.leaving { opacity:0; }
-  .chip.moved::after { content:""; position:absolute; inset:-7px; border-radius:999px; border:3px solid var(--accent);
+  .chip.moved::after { content:""; position:absolute; inset:-7px; border-radius:999px; border:2px solid var(--hot);
                        animation:moved 1.3s ease-out infinite; pointer-events:none; }
   @keyframes moved { from { opacity:.9; transform:scale(.92); } to { opacity:0; transform:scale(1.22); } }
-  #map-empty { position:absolute; left:0; right:0; top:34%; text-align:center; font-size:28px; opacity:.8; }
-  #disc { width:min(46vh, 280px); aspect-ratio:1; border-radius:50%; background:rgba(255,255,255,.1); border:3px solid rgba(255,255,255,.3);
+  #map-empty { position:absolute; left:0; right:0; top:34%; text-align:center; font-size:28px; color:var(--soft); }
+  #disc { width:min(46vh, 280px); aspect-ratio:1; border-radius:50%; background:none; border:1px solid var(--line);
           display:flex; align-items:center; justify-content:center; }
-  #disc svg { width:72%; height:72%; fill:var(--fg); transition:transform .9s cubic-bezier(.3,.9,.3,1); }
-  #disc .q { display:none; font-size:120px; font-weight:800; color:var(--accent); opacity:.85; }
+  #disc svg { width:72%; height:72%; fill:none; stroke:#fff; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round;
+              transition:transform .9s cubic-bezier(.3,.9,.3,1); }
+  #disc .q { display:none; font-size:120px; font-weight:200; color:var(--soft); }
   #finder.lost #disc { border-style:dashed; animation:breathe 4s ease-in-out infinite; }
   #finder.lost #disc svg { display:none; } #finder.lost #disc .q { display:block; }
   @keyframes breathe { 50% { opacity:.55; } }
-  #findtext { font-size:34px; font-weight:800; line-height:1.15; max-width:560px; }
-  #findtext small { display:block; font-size:24px; font-weight:600; opacity:.85; margin-top:4px; }
-  #findtext small.hint { font-size:19px; font-weight:600; opacity:.7; }
+  #findtext { font-size:40px; font-weight:300; letter-spacing:-.01em; line-height:1.15; max-width:560px; }
+  #findtext small { display:block; font-size:24px; font-weight:300; color:var(--soft); margin-top:6px; }
+  #findtext small.hint { font-size:19px; }
 
-  /* buttons: companion actions when all is well, a big "I'm okay" otherwise; "Call for help" always (hold 2 s) */
-  .row { display:flex; gap:12px; flex:none; }
-  button { font:inherit; border:0; cursor:pointer; position:relative; overflow:hidden; touch-action:none; color:var(--fg); }
-  button:active { transform:scale(.97); }
-  .act { flex:1; min-width:0; height:100px; border-radius:24px; background:var(--btn); border:2px solid rgba(255,255,255,.22);
-         font-size:22px; font-weight:700; line-height:1.1; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:4px; padding:0 6px; }
-  .act svg { width:32px; height:32px; fill:none; stroke:var(--accent); stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round; }
-  #ok { flex:1; height:100px; border-radius:24px; font-size:44px; font-weight:800; background:var(--fg); color:#102; display:none; }
-  #again { flex:.8; height:100px; border-radius:24px; font-size:28px; font-weight:700; background:var(--btn); border:2px solid rgba(255,255,255,.3); display:none; }
+  /* buttons: plain words under the robot. Only "I'm okay" is a filled button, and "Hold to call" a quiet outlined circle */
+  .row { display:flex; justify-content:center; align-items:center; gap:30px; flex:none; min-height:84px; position:relative; }
+  button { font:inherit; border:0; cursor:pointer; position:relative; touch-action:none; color:var(--fg); background:none; }
+  button:active { opacity:.6; }
+  .act { min-height:56px; padding:0 18px; font-size:22px; font-weight:400; color:var(--btn); }
+  #ok { min-width:260px; height:64px; padding:0 44px; border-radius:40px; font-size:24px; font-weight:500; background:var(--fg); color:#000; display:none; }
+  body[data-mode="fall_alert"] #ok, body[data-mode="calling"] #ok { min-width:340px; height:76px; font-size:28px; }
+  #again { min-height:56px; padding:0 18px; font-size:22px; font-weight:400; color:var(--btn); display:none; }
   body:not([data-mode="ok"]) #ok { display:block; }
   body[data-mode="describe"] #again, body[data-mode="find"] #again { display:block; }
   body:not([data-mode="ok"]) .act { display:none; }
-  #call { width:200px; height:100px; border-radius:24px; font-size:26px; font-weight:800; background:#c62828; border:3px solid #fff; flex:none; }
+  #call { position:absolute; right:-14px; bottom:-8px; display:flex; flex-direction:column; align-items:center; gap:6px; padding:6px;
+          font-size:14px; font-weight:400; color:var(--soft); }
+  #call .disc { position:relative; overflow:hidden; width:52px; height:52px; border-radius:50%; border:1.5px solid rgba(255,255,255,.45);
+                display:flex; align-items:center; justify-content:center; }
+  #call .disc svg { position:relative; width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
   #call .fill { position:absolute; inset:0 auto 0 0; width:0; background:rgba(255,255,255,.35); }
   #call .fill.go { width:100%; transition:width 2s linear; }
-  #call span { position:relative; }
-  #call small { display:block; font-size:17px; font-weight:600; opacity:.9; }
   body[data-mode="calling"] #call { display:none; }
 
   /* "Find my..." overlay */
-  #overlay { position:fixed; inset:0; background:rgba(5,8,20,.72); display:none; align-items:center; justify-content:center; z-index:10; }
+  #overlay { position:fixed; inset:0; background:rgba(0,0,0,.9); display:none; align-items:center; justify-content:center; z-index:10; }
   #overlay.open { display:flex; animation:fadein .25s ease-out; }
-  #panel { width:min(900px, 94vw); padding:18px 22px 20px; border-radius:30px; background:#26304f; border:2px solid rgba(255,255,255,.3);
-           display:flex; flex-direction:column; gap:12px; }
-  #panel h2 { margin:0; text-align:center; font-size:36px; }
+  #panel { width:min(900px, 94vw); padding:18px 22px 20px; display:flex; flex-direction:column; gap:12px; }
+  #panel h2 { margin:0; text-align:center; font-size:40px; font-weight:300; letter-spacing:-.02em; }
   #tiles { display:grid; grid-template-columns:repeat(3, 1fr); gap:12px; }
-  .tile { height:max(90px, 17vh); border-radius:22px; background:rgba(255,255,255,.14); border:2px solid rgba(255,255,255,.3);
-          font-size:34px; font-weight:800; display:flex; align-items:center; justify-content:center; gap:14px; }
-  .tile svg { width:56px; height:56px; fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  #cancel { height:90px; border-radius:22px; background:transparent; border:2px solid rgba(255,255,255,.35); font-size:30px; font-weight:700; }
+  .tile { height:max(90px, 17vh); border-radius:22px; background:rgba(255,255,255,.07); border:1px solid var(--line);
+          font-size:32px; font-weight:400; display:flex; align-items:center; justify-content:center; gap:14px; }
+  .tile svg { width:52px; height:52px; fill:none; stroke:#fff; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; opacity:.9; }
+  #cancel { height:72px; font-size:24px; font-weight:400; color:var(--btn); }
 
   @media (max-width: 900px) {
     body { padding:10px 18px 14px; }
-    .act { font-size:17px; } .act svg { width:26px; height:26px; }
-    #call { width:150px; font-size:21px; } #call small { font-size:14px; }
-    #ok { font-size:34px; } #again { font-size:22px; }
+    .act, #again { font-size:18px; padding:0 12px; }
+    .row { gap:14px; }
+    #ok { font-size:22px; min-width:200px; } body[data-mode="fall_alert"] #ok, body[data-mode="calling"] #ok { min-width:260px; font-size:24px; }
     #message { font-size:42px; }
-    body[data-mode="calling"] #message { font-size:40px; } body[data-mode="calling"] #sub { font-size:19px; }
-    .tile { font-size:28px; } .tile svg { width:44px; height:44px; } #panel h2 { font-size:30px; }
+    body[data-mode="calling"] #message, body[data-mode="fall_alert"] #message { font-size:40px; } body[data-mode="calling"] #sub { font-size:19px; }
+    .tile { font-size:26px; } .tile svg { width:42px; height:42px; } #panel h2 { font-size:30px; }
     body[data-mode="describe"] #left, body[data-mode="find"] #left { width:250px; }
     body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:25px; max-width:250px; }
     .chip { padding:3px 11px 3px 7px; gap:7px; } .chip svg { width:26px; height:26px; } .chip b { font-size:20px; } .chip small { font-size:14px; }
-    #findtext { font-size:27px; } #findtext small { font-size:20px; } #map-svg .rlabel { font-size:14px; }
+    #findtext { font-size:30px; } #findtext small { font-size:20px; } #map-svg .rlabel { font-size:14px; }
   }
   @media (max-height: 520px) {
-    .act, #ok, #again, #call { height:90px; }
-    #cancel { height:90px; }
+    .row { min-height:76px; }
+    #cancel { height:64px; }
     #panel { padding:12px 18px 14px; gap:8px; } #panel h2 { font-size:28px; }
     body[data-mode="describe"] #message, body[data-mode="find"] #message { font-size:26px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
-    body[data-mode="fall_alert"], #bob, #pill svg, .spark, #finder.lost #disc { animation:none; }
+    #bob, #pill svg, #finder.lost #disc, #halo { animation:none; }
     #squash, #squash .ant, .tip::after { animation:none !important; }
     .ant { transition:none; }
     #face.sleepy .z { animation:none; opacity:.8; }
     #face.sleepy .z:nth-of-type(2) { transform:translate(1em,-1.6em); } #face.sleepy .z:nth-of-type(3) { transform:translate(2em,-3.2em); }
-    .chip, #map-svg .path { animation:none; } #right, #overlay.open { animation:none; }
+    .chip, .chip.moved::after, #map-svg .path { animation:none; } #right, #overlay.open { animation:none; }
   }
-  /* speech in: an ear badge while someone speaks, and what was understood in a small bubble */
-  #ear { position:fixed; left:50%; top:12px; transform:translateX(-50%) scale(.8); opacity:0; display:flex; align-items:center;
-         gap:8px; padding:5px 14px; border-radius:999px; background:rgba(0,0,0,.35); font-size:20px; transition:opacity .25s, transform .25s; }
-  #ear.on { opacity:1; transform:translateX(-50%) scale(1); }
-  #ear svg { width:22px; height:22px; fill:none; stroke:var(--accent); stroke-width:2.2; stroke-linecap:round; }
-  #heard { position:fixed; left:24px; bottom:122px; max-width:46%; padding:8px 16px; border-radius:18px 18px 18px 4px;
-           background:rgba(255,255,255,.92); color:#102; font-size:24px; font-weight:600; opacity:0; transform:translateY(8px);
-           transition:opacity .3s, transform .3s; pointer-events:none; }
+  /* speech in: a small "Listening" note while someone speaks, and what was understood as plain text above the buttons */
+  #ear { position:fixed; left:50%; top:30px; transform:translateX(-50%); opacity:0; display:flex; align-items:center;
+         gap:8px; font-size:20px; font-weight:400; color:var(--soft); transition:opacity .25s; }
+  #ear.on { opacity:1; }
+  #ear svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+  #heard { position:fixed; left:60px; right:60px; bottom:112px; text-align:center; font-size:30px; font-weight:300; letter-spacing:-.01em;
+           opacity:0; transform:translateY(8px); transition:opacity .3s, transform .3s; pointer-events:none; }
   #heard.show { opacity:1; transform:none; }
-  #heard small { display:block; font-size:15px; font-weight:700; opacity:.6; }
+  #heard small { display:block; font-size:15px; font-weight:400; color:var(--soft); }
 </style>
 </head>
 <body data-mode="ok">
 <div id="ear" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 9a5 5 0 0 1 10 0c0 3-3 4-3 7a3 3 0 0 1-6 0"/><path d="M10 9a2 2 0 0 1 4 0"/></svg>Listening…</div>
 <div id="heard" role="status" aria-live="polite"></div>
 <header>
-  <span><span id="hello">Hello</span><span id="clock"></span></span>
+  <span id="clock"></span>
   <span id="pill" class="off nohr" aria-label="Heart rate">
     <i class="dot"></i>
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2 0 3.6 1.1 4.4 2.6.8-1.5 2.4-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg>
@@ -369,25 +333,16 @@
           <div id="shell"></div>
           <div class="ear l"></div><div class="ear r"></div>
           <div id="visor">
-            <div class="eye-wrap l"><div class="eye"><i class="spark"></i><i class="spark s2"></i></div><svg class="arc" viewBox="0 0 60 80"><path d="M8 44 Q30 70 52 44"/></svg><svg class="heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2 0 3.6 1.1 4.4 2.6.8-1.5 2.4-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg><div class="lid t"></div><div class="lid b"></div></div>
-            <div class="eye-wrap r"><div class="eye"><i class="spark"></i><i class="spark s2"></i></div><svg class="arc" viewBox="0 0 60 80"><path d="M8 44 Q30 70 52 44"/></svg><svg class="heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2 0 3.6 1.1 4.4 2.6.8-1.5 2.4-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg><div class="lid t"></div><div class="lid b"></div></div>
-            <div class="cheek l"></div><div class="cheek r"></div>
-            <svg id="mouth" viewBox="0 0 120 50"><path id="mouth-path" d="M30 18 Q60 40 90 18"/></svg>
+            <div class="eye-wrap l"><div class="eye"></div><svg class="arc" viewBox="0 0 60 80"><path d="M8 44 Q30 70 52 44"/></svg><svg class="heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2 0 3.6 1.1 4.4 2.6.8-1.5 2.4-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg><div class="lid t"></div><div class="lid b"></div></div>
+            <div class="eye-wrap r"><div class="eye"></div><svg class="arc" viewBox="0 0 60 80"><path d="M8 44 Q30 70 52 44"/></svg><svg class="heart" viewBox="0 0 24 24"><path d="M12 21s-7.5-4.6-9.6-9.3C.9 8.2 3 4.5 6.6 4.5c2 0 3.6 1.1 4.4 2.6.8-1.5 2.4-2.6 4.4-2.6 3.6 0 5.7 3.7 4.2 7.2C19.5 16.4 12 21 12 21z"/></svg><div class="lid t"></div><div class="lid b"></div></div>
             <div id="mopen"></div>
-            <div id="gloss"></div>
+            <div id="count">20</div>
           </div>
         </div></div></div>
         <span class="z">z</span><span class="z">z</span><span class="z">z</span>
       </div>
     </div>
     <div id="msgrow">
-      <div id="ring" aria-hidden="true">
-        <svg width="96" height="96" viewBox="0 0 96 96">
-          <circle class="track" cx="48" cy="48" r="42"/>
-          <circle class="bar" id="ring-bar" cx="48" cy="48" r="42" stroke-dasharray="263.9" stroke-dashoffset="0"/>
-        </svg>
-        <div id="ring-num">20</div>
-      </div>
       <div id="msgbox"><div id="message" role="status" aria-live="assertive">…</div><div id="caption" aria-hidden="true"></div></div>
     </div>
     <div id="sub"></div>
@@ -396,7 +351,7 @@
     <div id="map" aria-hidden="true"><svg id="map-svg"></svg><div id="chips"></div><div id="map-empty"></div></div>
     <div id="finder">
       <div id="disc" aria-hidden="true">
-        <svg id="arrow" viewBox="0 0 100 100"><path d="M50 8 L86 52 H64 V92 H36 V52 H14 Z" stroke="#fff" stroke-width="4" stroke-linejoin="round"/></svg>
+        <svg id="arrow" viewBox="0 0 100 100"><path d="M50 88 V14 M26 38 L50 14 L74 38"/></svg>
         <span class="q">?</span>
       </div>
       <div id="findtext"></div>
@@ -404,21 +359,13 @@
   </div>
 </main>
 <div class="row">
-  <button class="act" data-action="check_in" aria-label="How am I doing?">
-    <svg viewBox="0 0 24 24"><path d="M12 20s-7-4.3-8.9-8.6C1.7 8.2 3.6 5 6.8 5c1.9 0 3.4 1 4.2 2.4C11.8 6 13.3 5 15.2 5c3.2 0 5.1 3.2 3.7 6.4C17 15.7 12 20 12 20z"/><path d="M7 12h3l1.5-2.5 2 5L15 12h2"/></svg>
-    How am I?</button>
-  <button class="act" data-action="relax" aria-label="Breathe with me">
-    <svg viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg>
-    Breathe</button>
-  <button class="act" data-action="describe" aria-label="What is around me?">
-    <svg viewBox="0 0 24 24"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>
-    What's around?</button>
-  <button class="act" id="findbtn" aria-label="Find my things">
-    <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>
-    Find my…</button>
+  <button class="act" data-action="check_in" aria-label="How am I doing?">How am I?</button>
+  <button class="act" data-action="relax" aria-label="Breathe with me">Breathe</button>
+  <button class="act" data-action="describe" aria-label="What is around me?">What's around?</button>
+  <button class="act" id="findbtn" aria-label="Find my things">Find my…</button>
   <button id="again"></button>
   <button id="ok">I'm okay</button>
-  <button id="call"><div class="fill"></div><span>Call for help<small>hold 2 seconds</small></span></button>
+  <button id="call" aria-label="Call for help, hold for two seconds"><i class="disc"><div class="fill"></div><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg></i><span>Hold to call</span></button>
 </div>
 <div id="overlay" role="dialog" aria-label="What are you looking for?">
   <div id="panel">
@@ -432,21 +379,14 @@ const $ = id => document.getElementById(id);
 const face = $("face"), squash = $("squash");
 const params = new URLSearchParams(location.search);
 const SLEEP_MS = (parseFloat(params.get("sleep")) || 60) * 1000; // ?sleep=2 makes the sleepy state easy to test
-let ws, last = 0, mode = "ok", fallTotal = 20; // fallTotal: the first countdown value of this alert, for the ring
+let ws, last = 0, mode = "ok";
 let gazeFromHub = null, hubExpr = "neutral", giggleUntil = 0, lastActivity = Date.now(), sleepy = false;
 let lastFindTarget = null, overlayTimer = null, lastScene = "", lastPointer = "";
 
 // When the hub sends no expression (standalone UI mock), pick one from the mode.
 const MODE_EXPR = { ok:"neutral", stress:"listening", breathing:"calm", fall_alert:"concerned", calling:"concerned", guiding:"listening",
                     describe:"listening", find:"listening" };
-const MOUTH = {
-  neutral:   "M30 18 Q60 40 90 18",
-  happy:     "M22 12 Q60 52 98 12",
-  listening: "M44 24 Q60 32 76 24",
-  calm:      "M36 20 Q60 34 84 20",
-  concerned: "M34 34 Q60 18 86 34",
-  love:      "M22 12 Q60 52 98 12",   // local only: heart eyes while the face is touched, never sent by the hub
-};
+const EXPRS = new Set(["neutral", "happy", "listening", "calm", "concerned", "love"]); // "love" is local only (face touch)
 const OK_LABEL = { stress:"I'm okay", breathing:"I feel better", fall_alert:"I'm okay", calling:"Cancel call, I'm okay", guiding:"I'm back",
                    describe:"Thanks", find:"Thanks, found it" };
 
@@ -480,17 +420,11 @@ function send(obj) { if (ws && ws.readyState === 1) ws.send(JSON.stringify(obj))
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ---------- face ---------- */
-function setMouth(expr) {
-  const p = $("mouth-path");
-  p.setAttribute("d", MOUTH[expr]);
-  p.style.d = `path("${MOUTH[expr]}")`; // Chromium animates the mouth shape; other browsers just switch it
-}
 function setExpression(expr, allowHop) {
-  if (!MOUTH[expr]) expr = "neutral";
-  if (face.dataset.expr === expr) { setMouth(expr); return; }   // re-assert the shape, so nothing can leave a stale one
+  if (!EXPRS.has(expr)) expr = "neutral";
+  if (face.dataset.expr === expr) return;
   const before = face.dataset.expr;
   face.dataset.expr = expr;
-  setMouth(expr);
   if (expr === "happy" && before !== "happy" && allowHop) play("hop", 800);
 }
 function applyExpr() { setExpression(Date.now() < giggleUntil ? "love" : hubExpr, Date.now() >= giggleUntil); }
@@ -584,11 +518,7 @@ function render(s) {
   $("again").textContent = s.mode === "describe" ? "Look again" : "Find something else";
   if (s.mode === "calling") $("sub").textContent = notice || "Calling for help…";
   else { notice = ""; if (s.mode !== "breathing") $("sub").textContent = ""; }
-  if (s.countdown_s != null) {
-    if (s.countdown_s > fallTotal || prevMode !== "fall_alert") fallTotal = s.countdown_s;
-    $("ring-num").textContent = s.countdown_s;
-    $("ring-bar").style.strokeDashoffset = 263.9 * (1 - Math.max(0, s.countdown_s) / fallTotal);
-  }
+  if (s.countdown_s != null) $("count").textContent = s.countdown_s;
   if (s.mode === "describe") { const k = JSON.stringify(s.scene); if (k !== lastScene || prevMode !== "describe") { lastScene = k; drawMap(s.scene || []); } }
   if (s.mode === "find") {
     const k = JSON.stringify(s.pointer); if (k !== lastPointer || prevMode !== "find") { lastPointer = k; drawFinder(s.pointer); }
@@ -609,7 +539,6 @@ function render(s) {
 // like the find arrow.
 // Every thing sits at its true spot (a dot); its label chip goes right above it, or as close as there is room, with a
 // thin line back to the dot. Furniture is a soft footprint of its real width. "You" have an arrow the way you face.
-const SVGNS = "http://www.w3.org/2000/svg";
 const HALF_VIEW = 34.5 * Math.PI / 180;   // the OAK-D Lite colour camera sees 69 degrees across
 const FURNITURE = new Set(["dining table", "chair", "couch", "bed", "tv", "bench", "sink", "refrigerator", "oven", "toilet"]);
 let mapScene = [];
@@ -670,11 +599,9 @@ function drawMap(scene) {
           + `<g transform="rotate(${f})"><path class="gaze" d="M0 0 L-38 -78 A86 86 0 0 1 38 -78 Z"/><path class="nose" d="M0 -27 L9 -14 L-9 -14 Z"/></g>`
           + `<circle r="15"/><text y="40">You</text></g>`;
   }
-  // the station: a tiny version of the robot (shell, visor, two glowing eyes)
-  html += `<rect x="${cx - 30}" y="${sy - 22}" width="60" height="44" rx="20" fill="#f4ede4"/>`
-        + `<rect x="${cx - 23}" y="${sy - 16}" width="46" height="32" rx="14" fill="#0f1529"/>`
-        + `<rect x="${cx - 13}" y="${sy - 10}" width="9" height="13" rx="4.5" fill="#7DF3D3"/><rect x="${cx + 4}" y="${sy - 10}" width="9" height="13" rx="4.5" fill="#7DF3D3"/>`
-        + `<path d="M${cx - 5} ${sy + 8} q5 4 10 0" stroke="#7DF3D3" stroke-width="2.5" fill="none" stroke-linecap="round"/>`;
+  // the station: a tiny version of the robot (dark head, two glowing eyes)
+  html += `<rect x="${cx - 30}" y="${sy - 22}" width="60" height="44" rx="20" fill="#07070c" stroke="rgba(255,255,255,.5)" stroke-width="1.5"/>`
+        + `<rect x="${cx - 13}" y="${sy - 10}" width="9" height="16" rx="4.5" fill="#ff7aa8"/><rect x="${cx + 4}" y="${sy - 10}" width="9" height="16" rx="4.5" fill="#ffb04a"/>`;
   svg.innerHTML = html;
 
   const keep = new Set(), items = [];
@@ -693,7 +620,7 @@ function drawMap(scene) {
       .filter(Boolean).join(" · ");
     const inner = `${icon(o.label)}<div><b>${nice(o.label)}</b>${sub ? `<small>${sub}</small>` : ""}</div>`;
     if (el.dataset.html !== inner) { el.innerHTML = inner; el.dataset.html = inner; }
-    el.classList.remove("leaving", "you");
+    el.classList.remove("leaving");
     el.classList.toggle("remembered", o.visible === false);
     el.classList.toggle("moved", !!o.moved);
     el.classList.toggle("target", !!o.target);
@@ -806,7 +733,7 @@ $("tiles").addEventListener("click", e => {
 });
 $("panel").addEventListener("pointerdown", () => { if ($("overlay").classList.contains("open")) { clearTimeout(overlayTimer); overlayTimer = setTimeout(closeOverlay, 10000); } });
 
-/* ---------- speech: the mouth talks, the sentence shows as a caption ---------- */
+/* ---------- speech: the light bar talks, the sentence shows as a caption ---------- */
 let talkTimer = null, talkEnd = 0, capTimer = null;
 const mo = $("mopen");
 function talk(ms) {
@@ -814,7 +741,7 @@ function talk(ms) {
   clearTimeout(talkTimer);
   let opened = false, syll = 0;
   (function step() {
-    if (Date.now() >= talkEnd) { mo.style.transform = "scale(1,0)"; face.classList.remove("talking"); setMouth(face.dataset.expr); return; }
+    if (Date.now() >= talkEnd) { mo.style.transform = "scale(1,0)"; face.classList.remove("talking"); return; }
     opened = !opened; let wait;
     if (opened) { mo.style.transform = `scale(${(.7 + Math.random() * .35).toFixed(2)},${(.3 + Math.random() * .7).toFixed(2)})`; wait = 70 + Math.random() * 120; syll++; }
     else { mo.style.transform = `scale(${(.8 + Math.random() * .2).toFixed(2)},${(.04 + Math.random() * .1).toFixed(2)})`; wait = 40 + Math.random() * 80; }
@@ -823,7 +750,7 @@ function talk(ms) {
   })();
 }
 function speak(text, urgent) {
-  if (!text.trim()) {   // "stop": the hub cut the speech off, so the mouth and the caption stop too
+  if (!text.trim()) {   // "stop": the hub cut the speech off, so the bar and the caption stop too
     talkEnd = 0; clearTimeout(capTimer); $("caption").classList.remove("show"); $("msgbox").classList.remove("captioning");
     return;
   }
@@ -910,7 +837,7 @@ function blinkOnce() {
 
 // Micro-glances: a tiny quick flick of the eyes now and then, also while someone is watched.
 (function glance() {
-  if (!sleepy && mode !== "calm") {
+  if (!sleepy && mode !== "breathing") {
     gz.jx = (Math.random() - .5) * .5; gz.jy = (Math.random() - .5) * .3; applyLook();
     setTimeout(() => { gz.jx = 0; gz.jy = 0; applyLook(); }, 350 + Math.random() * 450);
   }
@@ -931,15 +858,14 @@ setInterval(() => {
   phase = p;
   const t = `transform ${inhale ? 4 : 6}s ease-in-out`;
   stage.style.transition = t; halo.style.transition = `${t}, opacity .6s`;
-  stage.style.transform = inhale ? "scale(1.1)" : "scale(1)";
+  stage.style.transform = inhale ? "scale(1.16)" : "scale(.9)";
   halo.style.transform = inhale ? "scale(1.15)" : "scale(.85)";
   $("sub").textContent = inhale ? "Breathe in…" : "…and slowly out";
 }, 100);
 
 function tickClock() {
-  const d = new Date(), h = d.getHours();
-  $("clock").textContent = d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  $("hello").textContent = h >= 5 && h < 12 ? "Good morning" : h >= 12 && h < 18 ? "Good afternoon" : h >= 18 && h < 23 ? "Good evening" : "Hello";
+  const d = new Date();
+  $("clock").textContent = d.toLocaleDateString([], { weekday: "long" }) + " " + d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 tickClock(); setInterval(tickClock, 1000);
 // Stale data is worse than no data: show "--" if nothing arrived for 5 s.

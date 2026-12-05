@@ -1,6 +1,6 @@
 # Earable signal processing
 
-Status: written 2026-12-04 from the OpenEarable repos. **Checked on one real recording** (25 s at rest, 71 to 76 bpm, see `docs/earable-device.md`). Not yet checked against a reference pulse, during motion or on a fall. Thresholds marked TUNE still need more recordings.
+Status: checked on real recordings at rest (`docs/earable-device.md`, section 6 below). Not checked against a reference pulse, during motion or on a real fall.
 
 ## 1. Which signals we use
 
@@ -9,7 +9,7 @@ Status: written 2026-12-04 from the OpenEarable repos. **Checked on one real rec
 | PPG (MAXM86161) | `ppg.green`, `ppg.ir`, `ppg.red` | 50 Hz | HR, HRV, respiration, signal quality | The phone app's heart tracker also runs at 50 Hz. Pulse is below 3.5 Hz, so 50 Hz is plenty and keeps Wi-Fi/BLE load small. The pipeline picks the channel with the best quality at run time (the app does the same: green for display, IR for its "classic" path) |
 | PPG ambient | `ppg.ambient` | 50 Hz | Optional: subtract ambient light | The app has an ambient-light canceller. Not used yet |
 | IMU accelerometer (BMX160) | `acc.x/y/z` | 50 Hz | Motion level, motion cancelling for PPG, fall impact | Same 50 Hz as the app |
-| IMU gyro / mag | `gyro.*`, `mag.*` | 50 Hz (comes with the accelerometer) | Not needed for the demo | The IMU is one setting, so they stream anyway. We ignore them |
+| IMU gyro / mag | `gyro.*`, `mag.*` | 50 Hz (comes with the accelerometer) | Head yaw (`earable/heading.py`, `docs/earable-device.md` section 10) | The IMU is one setting, so they stream anyway |
 | Optical temperature (MLX90632) | `optical_temp` | 4 Hz | Wear detection (temperature near 30 to 37 C means the earphone is in the ear); slow trend | Contactless IR, slow. Not a precise skin temperature |
 | Bone-conduction accelerometer (BMA580) | `bone_acc.*` | off | Later: speech detection, ballistocardiography | Not needed now |
 | Microphones | `mic.*` | off | Not used (privacy, bandwidth) | |
@@ -30,7 +30,7 @@ The firmware sends **no heart rate**. Everything below is computed from raw PPG 
 | HRV | RMSSD of successive intervals over 30 s, jumps over 200 ms dropped, only at rest | App: RMSSD |
 | Respiration | Baseline wander of the raw PPG, decimated to 10 Hz, spectral peak in 0.1 to 0.5 Hz, needs 30 s | New |
 | Quality 0..1 | Spectral concentration mapped to 0..1, times (1 - 0.7 x motion). Capped at 0.2 if beats are irregular | New |
-| Fall (T-15) | Impact over 2.5 g, then 2 s of stillness (`earable/fall.py`). `FallWatcher` runs it once per second on the last 8 s of raw accelerometer samples and the readers publish `FallEvent(source="imu")` (section 8) | New |
+| Fall (T-15) | Impact over 2.5 g, then 2 s of stillness (`earable/fall.py`). `FallWatcher` runs it once per second on the last 8 s of raw accelerometer samples and the readers publish `FallEvent(source="imu")` (section 7) | New |
 
 Kalman filtering of HR (the app uses one) is not ported. The weighted history does the smoothing for now.
 
@@ -51,11 +51,9 @@ OpenEarable --BLE--> phone app (relay only) --Wi-Fi WebSocket--> Jetson: hub pro
 
 Measured load: about 33 KB/s of JSON over the relay with PPG, the full IMU and temperature on (`docs/earable-device.md` section 5). Trivial for BLE and Wi-Fi.
 
-## 4. Integration (not done yet)
+## 4. Integration
 
-1. A phone-relay reader (`earable/phone_ws.py`, the real backend of D-008) turns `sensor_values` events from the `open-wearables` client into `SignalChunk`s. **Not written yet.** The event format is now known (`docs/earable-device.md` section 4): one sample per event, `timestamp` in microseconds, `values` in axis order. The reader must switch the sensors on first (they are off by default), and must handle dropouts (T-21): reconnect, re-send the configuration, and stop reporting HR while no data arrives.
-2. The hub calls `proc.push(chunk)` for each chunk and `proc.compute()` about once per second, and gives the `EarableFeatures` to the stress logic (T-05). The hub must ignore HR when `quality < 0.3` or `motion_level` is high; the processor already returns `hr_bpm=None` then.
-3. A `mock` backend can replay `tests/fixtures/earable_rest_*.csv` (real data).
+`earable/phone_ws.py` (`PhoneEarable`, D-008) turns `sensor_values` events into `SignalChunk`s (format: `docs/earable-device.md` section 4), switches the sensors on, reconnects after a dropout and stops reporting heart rate while no data arrives (T-21). The hub calls `proc.push(chunk)` for each chunk and `proc.compute()` about once per second and gives the `EarableFeatures` to the stress logic (T-05); the processor returns `hr_bpm=None` when `quality < 0.3` or motion is high. `ReplayEarable` (`--replay`) feeds the real rest fixtures `tests/fixtures/earable_rest_*.csv` through the same loop.
 
 ## 5. Open points
 
@@ -74,11 +72,7 @@ Still open:
 - Respiration needs a 30 s window without a dropout.
 - HRV from 50 Hz PPG is only a rough trend, and it is only valid at rest. Do not use it for the demo decision.
 
-## 6. Dependencies
-
-`numpy`, `scipy` and `open-wearables` are in `requirements.txt`. `open-wearables` also pulls in `pandas`, `ipython` and `websockets`. All are pure Python or ship aarch64 wheels, but check on the Jetson that `pip install -r requirements.txt` gets wheels and does not compile.
-
-## 7. Stress rule on the real rest recordings (T-05)
+## 6. Stress rule on the real rest recordings (T-05)
 
 `python -m earable.eval_rest` replays every raw recording in `data/` the way `PhoneEarable` sees it (device timestamps, one `compute()` per second of receiver time, no heart rate after 3 s without PPG, a fresh pipeline after a gap of more than 5 s) and feeds the result to `hub.brain.Brain`, once with `BrainConfig()` and once with `BrainConfig.demo()`. All recordings are **at rest**, so every StressEvent is a false alarm. Results of 2026-12-05:
 
@@ -108,7 +102,7 @@ What it means:
 
 Reproduce: `python -m earable.eval_rest` (about 2 s for all four files). Regression: `tests/test_earable_eval_rest.py` (a calm fixture and a 50 s slice of the 2 min recording must give no StressEvent; the dropout recording is not in it because of the event above).
 
-## 8. IMU fall detection in the live path (T-15)
+## 7. IMU fall detection in the live path (T-15)
 
 `FallWatcher` (`earable/fall.py`) takes the last 8 s of raw (not resampled) accelerometer samples from `EarableProcessor.acc_raw()` and runs `detect_impact_then_stillness` on them. `PhoneEarable` (given `publish_fall=bus.publish`, as `hub/app.py` does) and `ReplayEarable` call it once per second and publish `FallEvent(source="imu", confidence=...)`. Details:
 

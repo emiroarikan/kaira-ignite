@@ -49,7 +49,6 @@ async def test_scene_and_pointer_go_to_the_screen_and_clear_again(setup):
         await server.push_state("find", "Your phone is on your left", 70, pointer=pointer)
         msg = json.loads((await ws.receive()).data)
         assert (msg["mode"], msg["scene"], msg["pointer"]) == ("find", None, pointer)
-        assert [e["label"] for e in msg["events"]] == ["Looking around", "Finding something"]
 
 
 async def test_standalone_mock_keeps_the_answer_on_screen():

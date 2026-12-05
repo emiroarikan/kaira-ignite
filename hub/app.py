@@ -117,13 +117,17 @@ async def _voice(q: asyncio.Queue, ui: UiServer, speaker, name: str = "") -> Non
     await speaker.run(q)
 
 
-def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optional[Brain] = None):
+def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optional[Brain] = None,
+                   phone_url: Optional[str] = None):
     """The always-on microphone (voice/listen.py): speech -> text -> UserUtterance. None if it cannot start."""
     try:
         from voice.listen import Listener, get_mic
         from voice.stt import get_stt
 
-        stt, mic = get_stt(backend), get_mic()
+        from urllib.parse import urlparse
+
+        host = urlparse(phone_url).hostname if phone_url else None  # the phone the earphone relay uses
+        stt, mic = get_stt(backend), get_mic(phone_ips=[host] if host else None)
         if brain is not None and hasattr(stt, "expecting_reply"):  # a bare "thank you" counts only after an answer
             stt.expecting_reply = lambda: brain.expecting_reply(time.time())
     except Exception as e:  # noqa: BLE001 - no microphone must not stop the station
@@ -225,13 +229,15 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     runner = web.AppRunner(ui.app)
     await runner.setup()
     await web.TCPSite(runner, host, port).start()
-    log.info("screen: http://%s:%d  (keys 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, "
-             "8 person walks in or out, 9 move the cup and the phone, 0 next reminder, b earphone button)", host, port)
+    log.info("screen: http://%s:%d", host, port)
+    if mock:
+        log.info("keys: 1 ok, 2 stress, 4 fall by camera, 5 call, 7 fall by IMU, 8 person walks in or out, "
+                 "9 move the cup and the phone, 0 next reminder, b earphone button, t type a sentence")
 
     q_brain = bus.subscribe(EarableFeatures, FallEvent, UiAction, PresenceEvent, SceneSnapshot, UserUtterance,
                             HeadOrientation, EarableButton, LlmReply)
     speaker = _make_speaker(ui, voice, earable, audio_out, brain)
-    listener = _make_listener(bus, ui, speaker, listen, brain) if listen else None
+    listener = _make_listener(bus, ui, speaker, listen, brain, phone_url) if listen else None
     q_screen, q_voice = bus.subscribe(UiState), bus.subscribe(SpeakRequest)
     q_note = bus.subscribe(CallRequest, StressEvent, UiState)
     notifier = Notifier()

@@ -242,3 +242,41 @@ def test_earphone_button_is_a_hands_free_im_okay_but_never_cancels_a_call():
     out = b.handle(EarableButton(ts=300))                                  # nothing going on: it listens
     assert "listening" in kinds(out, SpeakRequest)[0].text or "What can I do" in kinds(out, SpeakRequest)[0].text
     assert "heart" in kinds(b.handle(UserUtterance(ts=305, text="how am I")), SpeakRequest)[0].text  # no wake word
+
+
+def test_a_reminder_cut_off_by_a_fall_comes_back_later():
+    from hub.messages import UserUtterance
+    from hub.reminders import Reminder, ReminderSchedule
+
+    rs = ReminderSchedule([Reminder("Time for your tablets.")])
+    b = Brain(CFG, rs)
+    rs.trigger_next()
+    out = b.tick(100)
+    assert any("tablets" in s.text for s in kinds(out, SpeakRequest))
+    b.handle(FallEvent(ts=101, confidence=0.9, source="camera"))
+    b.handle(UiAction(ts=103, action="im_ok"))
+    assert not any("tablets" in s.text for t in range(104, 110) for s in kinds(b.tick(t), SpeakRequest))
+    out = b.tick(103 + b.cfg.reminder_snooze_s + 1)
+    assert any("tablets" in s.text for s in kinds(out, SpeakRequest))
+    # one that was answered is not repeated
+    rs.trigger_next()
+    b.tick(1000)
+    b.handle(UserUtterance(ts=1001, text="yes"))
+    b.handle(FallEvent(ts=1002, confidence=0.9, source="camera"))
+    b.handle(UiAction(ts=1003, action="im_ok"))
+    assert not any("tablets" in s.text for t in range(1004, 1004 + 700, 50) for s in kinds(b.tick(t), SpeakRequest))
+
+
+def test_stop_on_the_stress_screen_ends_it_instead_of_starting_the_exercise():
+    from hub.messages import UserUtterance
+
+    b = with_baseline()
+    t = 13
+    while b.mode != "stress":  # the first second of the stress screen, before the exercise starts
+        run(b, t, t, 95)
+        t += 1
+    b.handle(UserUtterance(ts=t, text="stop"))
+    t += 1
+    assert b.mode == "ok"
+    out = run(b, t, t + 18, 95)  # the pulse is still up, but the cooldown holds
+    assert b.mode == "ok" and not kinds(out, StressEvent)

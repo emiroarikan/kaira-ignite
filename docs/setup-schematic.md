@@ -1,18 +1,20 @@
 # Demo setup schematic
 
-The Jetson Orin Nano should have enough compute and bandwidth for one OAK‑D Lite person detector, OpenEarable heart rate and motion, the touchscreen, and local Piper speech. Run inference on the camera and send detection metadata to the Jetson. The estimate assumes one camera and fixed prompts. The earable stream stability (T-21), USB power, and end-to-end latency need a bench run.
+Wiring, data flow and link budget of the station. How to connect and test it: [RUNBOOK.md](RUNBOOK.md).
 
 ```mermaid
 flowchart TD
     P["19 V wall adapter"] -->|"DC barrel"| H
     E["OpenEarable 2.0.1"] -->|"BLE"| PH["Android phone<br/>OpenWearables app relay"]
     PH -->|"Wi-Fi WebSocket :8765"| A["earable / Jetson<br/>SignalChunk → EarableProcessor → HR, motion, quality"]
-    O["OAK-D Lite<br/>RGB → person detector"] -->|"USB 3, detections only"| V["vision / Jetson<br/>Track box → verify fall over time"]
-    A -->|"EarableFeatures"| H["hub / Jetson<br/>Serialized event handling<br/>Fall takes priority over calming and zone prompts"]
-    V -->|"FallEvent"| H
+    PH -->|"phone mic, https :8443"| M["voice / Jetson<br/>Whisper"]
+    O["OAK-D Lite<br/>YOLOv6-nano on the camera, stereo depth"] -->|"USB, detections and depth"| V["vision / Jetson<br/>person, objects, fall box rule"]
+    A -->|"EarableFeatures"| H["hub / Jetson<br/>Serialized event handling<br/>Fall takes priority over calming"]
+    V -->|"PresenceEvent, SceneSnapshot, FallEvent"| H
+    M -->|"speech text"| H
     H -->|"UiState"| U["ui → DP-to-HDMI → Waveshare 1024×600"]
-    U -->|"USB touch → I'm okay"| H
-    H -->|"SpeakRequest"| T["voice → Piper WAV → playback"]
+    U -->|"USB touch → UiAction"| H
+    H -->|"SpeakRequest"| T["voice → ElevenLabs cache or Piper → playback"]
     T -->|"HDMI audio → LCD 3.5 mm out"| S["Hama E80<br/>Separate 5 V USB-A power"]
 ```
 
@@ -20,33 +22,28 @@ flowchart TD
 
 | Device | Connection and first check |
 |---|---|
-| Jetson | Use the kit's **19 V wall adapter → DC barrel**. Boot the existing JetPack or the agreed image on the team's microSD. Record `cat /etc/nv_tegra_release`, `python3 --version` and `sudo nvpmodel -q`. |
-| Waveshare LCD (H), SKU 13857 | Jetson **DisplayPort → DP-to-HDMI adapter/cable → LCD HDMI**. Use an audio-capable adapter for the speaker path. Connect the LCD's USB touch port to a Jetson USB-A host port. If it flickers, use a separate 5 V/2 A supply at the LCD's DC input. Set 1024×600 and tap the corners and the acknowledgment button. |
-| Hama E80 | Connect its USB-A plug to 5 V USB power and its 3.5 mm plug to the LCD audio output. Select the HDMI/DisplayPort audio sink in Ubuntu and play a WAV. If the sink fails through the adapter, use a USB audio DAC and connect the 3.5 mm plug there. Test Piper with a local voice model before the demo. |
-| OAK-D Lite | Use a short **SuperSpeed USB-A → USB-C data cable**, direct to the Jetson initially. Load one RVC2-compatible person detector (for example MobileNet‑SSD, 300×300) via DepthAI. Confirm the negotiated speed with `device.getUsbSpeed()` after the pipeline starts. Apply Luxonis's Linux udev rule if access fails. If the camera resets under load, try a powered USB 3 hub. Keep the 3 m USB 2 cable for low-speed devices. |
-| OpenEarable 2.0.1 | Through the phone relay (D-008, tested in T-02): pair the earable with the Android phone in the OpenWearables app, turn on Settings > Connectors > Network Connector, and put the phone and the Jetson on one network (phone hotspot). The Jetson reads `ws://<phone-ip>:8765/ws` with the `open-wearables` client; `python earable/probe.py list <url>` checks it. Sensors are off by default: switch on PPG and IMU at 50 Hz and temperature at 4 Hz. The firmware sends no heart rate; we compute it from raw PPG (`earable/pipeline.py`). Direct BLE from the Jetson is a later option. Details: [earable-device.md](earable-device.md). |
+| Jetson | 19 V wall adapter → DC barrel. Record `cat /etc/nv_tegra_release`, `python3 --version`, `sudo nvpmodel -q`. |
+| Waveshare LCD (H), SKU 13857 | Jetson DisplayPort → active DP-to-HDMI cable → LCD HDMI. The LCD's USB touch port goes to a Jetson USB-A host port. If it flickers, give the LCD a separate 5 V/2 A supply. Set 1024×600 and tap the corners. |
+| Hama E80 | USB-A plug to 5 V USB power, 3.5 mm plug to the LCD's headphone jack (the screen plays the HDMI audio). Select the HDMI/DisplayPort sink in Ubuntu and play a WAV. If that fails, use a USB audio DAC. On our Jetson `~/.asoundrc` defines `AUDIO_DEVICE=kaira` (direct `hw:0,3` is busy once the desktop runs). |
+| OAK-D Lite | Short USB data cable, direct to the Jetson. Needs the Luxonis udev rule (`scripts/setup_jetson.sh` prints it). Check the negotiated speed with `python -m hub.doctor --deep` (`USB SUPER` is best; `HIGH` works). If the camera resets under load, try a powered USB 3 hub. |
+| OpenEarable 2.0.1 | Pair it with the Android phone in the OpenWearables app, turn on Settings > Connectors > Network Connector, put phone and Jetson on one network (phone hotspot). The Jetson reads `ws://<phone-ip>:8765/ws`; `python earable/probe.py list <url>` checks it. The reader switches the sensors on (PPG and IMU at 50 Hz, temperature at 4 Hz). Details: [earable-device.md](earable-device.md). |
 
-[NVIDIA ports and adapters](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/hardware_layout.html) · [NVIDIA setup](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/quick_start.html) · [Waveshare LCD manual](https://files.waveshare.com/upload/5/58/7inch_HDMI_LCD_%28H%29_User_Manual.pdf) · [Hama E80](https://www.hama.com/de/de/pc-lautsprecher-e-80-00057139) · [Luxonis USB setup](https://docs.luxonis.com/hardware/platform/deploy/usb-deployment-guide) · [Luxonis MobileNet example](https://docs.luxonis.com/software/depthai/examples/object_tracker) · [OpenEarable v2 protocol](https://github.com/OpenEarable/protocol) · [OpenWearables app](https://github.com/OpenEarable/app) · [Python IPC example](https://github.com/OpenEarable/open-earable-python#ipc-websocket-example)
+[NVIDIA ports and adapters](https://docs.nvidia.com/jetson/orin-nano-devkit/user-guide/hardware_layout.html) · [Waveshare LCD manual](https://files.waveshare.com/upload/5/58/7inch_HDMI_LCD_%28H%29_User_Manual.pdf) · [Hama E80](https://www.hama.com/de/de/pc-lautsprecher-e-80-00057139) · [Luxonis USB setup](https://docs.luxonis.com/hardware/platform/deploy/usb-deployment-guide) · [OpenEarable v2 protocol](https://github.com/OpenEarable/protocol) · [OpenWearables app](https://github.com/OpenEarable/app)
 
 ## Processing order
 
-1. **Wearable and vision run continuously in parallel.** In `earable/`, turn relay events into `SignalChunk`s, check freshness and motion/PPG quality, and compute HR from raw PPG (the firmware sends none) in a 10 s rolling window. Publish `EarableFeatures` about once per second. Keep temperature as slow context. In `vision/`, start with one person in full view at 15 FPS. Look for an upright-to-low transition, a wide/low box, then about 1 s of persistence. Emit one `FallEvent` per incident. Depth or IMU impact/stillness can add corroboration later.
-2. **The hub handles each event serially.** Use the [existing asyncio contracts](INTERFACES.md). Establish a personal resting HR baseline, then emit `StressEvent` only for sustained HR elevation with valid, low-motion data. A staged camera fall can raise an alert immediately after its own confirmation window, independent of the earable. Suppress duplicate prompts and hold the fall state until acknowledgment.
-3. **UI and audio respond in parallel.** Publish `UiState` immediately. Send an urgent, interrupting `SpeakRequest` for a fall. One voice worker owns playback. Generate the fixed prompts with Piper at startup and cache the WAVs. Keep blocking DepthAI calls, synthesis, and playback off the event loop. Bound camera queues and drop stale previews. Report stale sensor data in the UI and reconnect the phone relay independently.
-4. **Stretch features run at lower priority.** Use smoothed RSSI with hysteresis for near/far. For scene questions, use on-demand detector labels and a fixed spoken template. If speech input is added, start with a USB mic and push-to-talk local Whisper. The SEN0487 is analog and requires an audio ADC. The BNO055 is an optional I²C bench sensor. The WowRobo camera is a UVC backup and moves inference onto the Jetson, so measure it separately. [DFRobot SEN0487 pinout](https://wiki.dfrobot.com/sen0487)
+1. **Wearable and vision run in parallel.** `earable/` turns relay events into `SignalChunk`s, checks freshness, motion and PPG quality, computes heart rate from raw PPG in a 10 s rolling window and publishes `EarableFeatures` about once per second. `vision/` publishes presence, scene snapshots and one `FallEvent` per incident (a wide, low box held for about 1 s).
+2. **The hub handles each event serially** ([contracts](INTERFACES.md)). It learns a resting baseline, then emits a stress event only for a sustained rise with valid, low-motion data. A camera fall raises an alert after its own confirmation window, independent of the earable. Duplicate prompts are suppressed; the fall state holds until acknowledged.
+3. **UI and audio respond in parallel.** `UiState` goes out immediately; a fall sends an urgent, interrupting `SpeakRequest`. One voice worker owns playback. Fixed sentences are prebaked (`scripts/prebake_voice.py`). Blocking DepthAI calls, synthesis and playback stay off the event loop.
 
-## Compute and link budget
+## Link budget
 
-| Path | Example payload or load |
+| Path | Load |
 |---|---|
-| Earable relay (Wi-Fi, JSON) | Measured in T-02: PPG (4 channels), the full IMU at 50 Hz and temperature at 4 Hz come to about **33 KB/s (0.26 Mbit/s)** ([earable-device.md](earable-device.md) section 5). Trivial. Gaps and reconnects matter more than bandwidth (T-21). |
-| OAK → Jetson | Ten detections × 64 bytes × 15 FPS ≈ **9.6 kB/s** of detection data before serialization. Optional 640×360 RGB at 15 FPS uses **10.4 MB/s (83 Mb/s)** uncompressed. Full 1080p RGB at 30 FPS uses **187 MB/s (1.49 Gb/s)**. Use metadata for the live demo and enable preview for setup. |
-| Jetson | The OAK's RVC2 runs the detector. Jetson CPU handles the earable stream, rolling windows, rule evaluation, UI and Piper, with cached prompts making playback cheap. Mono 22.05 kHz, 16-bit PCM is **44.1 kB/s**. Display video has its own DP link. Treat continuous Whisper and a local vision-language model as separate workloads to benchmark. |
+| Earable relay (Wi-Fi, JSON) | About **33 KB/s** with PPG, the IMU and temperature on ([earable-device.md](earable-device.md) section 5). Gaps and reconnects matter more than bandwidth (T-21). |
+| OAK → Jetson | Detections and depth, a few KB/s. The `/camera` preview is drawn and encoded only while a viewer has it open. |
+| Jetson | The OAK runs the detector. The CPU handles the earable stream, rules, UI, Whisper and speech playback (mono 22.05 kHz 16-bit PCM is 44.1 KB/s). The combined load is not measured yet (T-17). |
 
-[Luxonis RVC2 specs and model benchmarks](https://docs.luxonis.com/hardware/platform/rvc/rvc2) · [OpenEarable streaming capabilities](https://open-earable.teco.edu/) · [Piper CLI](https://github.com/OHF-Voice/piper1-gpl/blob/main/docs/CLI.md)
+## Acceptance (T-17)
 
-## Bring-up order and acceptance
-
-1. In parallel, validate OpenEarable in the app, boot the Jetson on wall power, and bench-test OAK detection on a host. On the Jetson, verify screen, touch and one Piper WAV through the Hama before integrating.
-2. Run **mock wearable → hub → UI and voice**, then switch to the live phone relay. Once calming works, add **OAK → fall rule → hub**. Confirm that an alert interrupts a playing calming prompt and that touch acknowledgment clears the fall state.
-3. Run all live paths for 10 minutes with `tegrastats --interval 1000`. Record CPU/RAM/temperature, delivered camera FPS and earable stream gaps, and time from hub fall decision to audible speech. Initial demo targets are **≥15 FPS**, an HR update roughly every second while the signal is valid, and **≤0.5 s** from fall decision to pre-cached audio. Measure the physical motion-to-audio delay separately because it includes the fall confirmation window. [NVIDIA tegrastats](https://docs.nvidia.com/jetson/archives/r36.5/DeveloperGuide/AT/JetsonLinuxDevelopmentTools/TegrastatsUtility.html)
+Run all live paths for 10 minutes with `tegrastats --interval 1000` and note CPU, RAM, temperature, camera FPS and earable stream gaps. Targets: heart rate update about every second while the signal is valid; at most 0.5 s from fall decision to cached audio.

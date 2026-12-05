@@ -192,6 +192,16 @@ def check_microphone() -> None:
         cards = [ln.split(":")[1].strip() for ln in out.splitlines() if ln.startswith("card")]
         report("ok" if cards else "FAIL", "microphone",
                f"arecord, device {dev}; capture cards: {', '.join(cards) or 'none, plug the USB microphone in'} (not recorded)")
+    elif backend == "phone":
+        from voice.phonemic import CERT_DIR, DEFAULT_PORT, local_ips
+
+        port = os.environ.get("PHONE_MIC_PORT") or DEFAULT_PORT
+        urls = " or ".join(f"https://{ip}:{port}/" for ip in local_ips()) or "https://<station-ip>:" + str(port) + "/"
+        if (CERT_DIR / "cert.pem").exists() or shutil.which("openssl"):
+            report("ok", "microphone", f"the phone's: open {urls} on the phone and tap Start microphone "
+                   "(first time: Advanced, Proceed; same network as the station)")
+        else:
+            report("FAIL", "microphone", "MIC_BACKEND=phone needs openssl for its certificate: sudo apt install openssl")
     else:
         report("warn", "microphone", "none found (MIC_BACKEND=none or no input device): the station cannot hear")
 

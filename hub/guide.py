@@ -18,13 +18,6 @@ def lateral_m(x: float, d: float, hfov_deg: float = HFOV_DEG) -> float:
     return x * d * math.tan(math.radians(hfov_deg) / 2)
 
 
-def relative_to_person(person_x: float, person_d: float, obj_x: float, obj_d: float,
-                       hfov_deg: float = HFOV_DEG) -> tuple[float, float]:
-    """(right_m, forward_m) of the object as the person sees it. forward_m > 0: towards the station."""
-    right = -(lateral_m(obj_x, obj_d, hfov_deg) - lateral_m(person_x, person_d, hfov_deg))
-    return right, person_d - obj_d
-
-
 def _n(n: int) -> str:
     return _NUMBERS[n] if n < len(_NUMBERS) else str(n)
 

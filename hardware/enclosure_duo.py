@@ -4,7 +4,7 @@ No neck, no separate head: one rounded shell holds everything and one back cover
 
     shell : face with the screen window, the OAK-D Lite slot above the screen, sides, top and a flat floor.
             Leans back by TILT degrees. Prints face down on the bed with no supports.
-    cover : flat plate in the back opening, 4 M3 screws into heat inserts. Two posts press the screen
+    cover : flat plate in the back opening, 4 M3 x 12 screws cut their own thread in the shell's bosses. Two posts press the screen
             against the face; a notch at the bottom left lets the 19 V cable out.
 
 The screen is centred; 90-degree adapters turn its HDMI and USB cables to the back. The Jetson stands in the
@@ -54,7 +54,7 @@ OUT = os.path.join(HERE, "enclosure", "duo")
 FACE_IMAGE = os.path.join(HERE, "enclosure", "buddy", "screen_face.png")  # only for the renders
 
 # ---------------------------------------------------------------- parameters (mm)
-WALL = 2.4
+WALL = 1.6                        # 4 lines of a 0.4 nozzle; 2.4 took 7 h to print, this 4 h 44 min
 FIT = 0.4                         # gap around bought parts and between the two printed parts
 
 # Waveshare 7" in its case, measured 2026-12-05 (19 x 11.5 x 1.5 cm). Its inputs are on its left side.
@@ -73,7 +73,7 @@ CABLE_GAP = 6.0                   # between the screen's back and the Jetson's f
 OAK_W, OAK_H, OAK_D = 90.0, 26.0, 17.0
 # Its USB-C port is on a long edge, ~28 mm from one end. A 90-degree USB-C cable turns the plug to the back
 # inside a pocket on that edge. The pocket spans the middle 60 mm, so the port fits whichever end it is near.
-OAK_PORT = "bottom"               # "bottom" or "top": the edge with the port, lenses facing the room. VERIFY
+OAK_PORT = "bottom"               # "bottom" or "top": the edge with the port, lenses facing the room (checked)
 POCKET_W, POCKET_H = 60.0, 14.0   # room for the angled plug's head
 LIP = 1.5                         # the face overlaps the camera's front by this much all round
 
@@ -180,6 +180,14 @@ def build():
     for yc in (jet_y0 + 6, jet_y1 - 6):
         for xr in (jet_x0 - FIT - w / 2, jet_x1 + FIT + w / 2):
             rails.box((w, 12, 5), (xr, yc, w + 2))
+            # a ramp under each rail's front end: the shell prints face down, so the front end is the rail's
+            # bottom; without the ramp it would start in mid-air (a 5 mm flat overhang)
+            y0, z0, t = yc - 5.0, w - 0.5, (w - 0.2) / 2
+            prof = [(y0, z0), (y0, w + 4.5), (y0 - 11.0, z0)]
+            vs = [rails.bm.verts.new((xr + dx, y, z)) for dx in (-t, t) for y, z in prof]
+            for f in ((0, 1, 2), (5, 4, 3), (0, 3, 4, 1), (1, 4, 5, 2), (2, 5, 3, 0)):
+                rails.bm.faces.new([vs[i] for i in f])
+    bmesh.ops.recalc_face_normals(rails.bm, faces=rails.bm.faces)
     boolean(shell, rails.obj("rails"), "UNION")
 
     cut = Multi()
@@ -211,9 +219,9 @@ def build():
             cut.box((3 * w, JET_Y * 0.6, 4), (sx * (BODY_W / 2 - w / 2), (jet_y0 + jet_y1) / 2, w + 9 + 8 * k))
     for i in range(-6, 7):
         cut.box((4, D - OAK_D - 24, 3 * w), (i * 11, (OAK_D + D) / 2 + 2, BODY_H - w / 2), matrix=B)
-    # heat insert holes in the bosses
+    # 2.6 mm pilot holes, 12 mm deep: an M3 screw cuts its own thread in PLA (no heat inserts needed)
     for bx, bz in bosses:
-        cut.cyl(2.1, 16, (bx, D - w - FIT, bz), rot=(90, 0, 0), seg=16, matrix=B)
+        cut.cyl(1.3, 24, (bx, D - w - FIT, bz), rot=(90, 0, 0), seg=16, matrix=B)
     # everything under the desk
     cut.box((BODY_W + 50, D * 3, 100), (0, D, -50))
     boolean(shell, cut.obj("shell_cut"))

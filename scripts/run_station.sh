@@ -24,7 +24,7 @@ while [[ $# -gt 0 ]]; do
     --no-browser) BROWSER=0; shift ;;
     --camera-window) CAMWIN=1; shift ;;
     --listen) LISTEN=1; shift ;;
-    -h|--help) sed -n 2,13p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,12p "$0"; exit 0 ;;
     *) echo "unknown option $1 (see --help)"; exit 2 ;;
   esac
 done

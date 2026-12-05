@@ -71,3 +71,15 @@ async def test_without_a_webhook_nothing_leaves_and_the_screen_says_demo():
     n = Notifier(url="")
     await n.handle(CallRequest(ts=100, reason="call button"), on_result)
     assert notices == ["Demo: a real call would start here"]
+
+
+async def test_no_wait_after_the_last_failed_attempt(monkeypatch):
+    waits = []
+
+    async def record(s):
+        waits.append(s)
+
+    monkeypatch.setattr(notify_mod.asyncio, "sleep", record)
+    n, calls = make([], fail_times=99)
+    assert await n.send({"event": "call_for_help", "text": "x"}) is False
+    assert calls["n"] == 3 and waits == [1, 3]
