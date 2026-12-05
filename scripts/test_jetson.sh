@@ -5,6 +5,7 @@
 #   scripts/test_jetson.sh --phone ws://192.168.43.1:8765/ws           # find the Jetson, check, start
 #   scripts/test_jetson.sh --check --phone ws://192.168.43.1:8765/ws   # checks only, starts nothing
 #   scripts/test_jetson.sh --mock                                       # rehearsal with fake parts
+#   scripts/test_jetson.sh --phone-mic ...                              # use the phone's microphone (sets MIC_BACKEND=phone)
 #   scripts/test_jetson.sh --no-whisper ...                             # do not set up speech recognition
 #   scripts/test_jetson.sh --host emirhan@10.1.2.3 --check       # skip the search, use this address
 #
@@ -14,11 +15,12 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 USER_J="${JETSON_USER:-emirhan}"; DIR="${JETSON_DIR:-kaira-ignite}"; CACHE="$HOME/.kaira-jetson"
-TARGET=""; ARGS=(); NOWHISPER=0
+TARGET=""; ARGS=(); NOWHISPER=0; PHONEMIC=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host) TARGET="$2"; shift 2 ;;
     --no-whisper) NOWHISPER=1; shift ;;
+    --phone-mic) PHONEMIC=1; shift ;;
     -h|--help) sed -n 2,11p "$0"; exit 0 ;;
     *) ARGS+=("$1"); shift ;;
   esac
@@ -105,7 +107,7 @@ fi
 
 if [[ "$NOWHISPER" == 0 ]]; then
   echo "== 4b. Jetson: speech recognition (Whisper) so the station hears \"Kaira, ...\""
-  "${SSH[@]}" "$TARGET" "cd ~/$DIR && bash -s" <<'REMOTE'
+  "${SSH[@]}" "$TARGET" "cd ~/$DIR && PHONEMIC=$PHONEMIC bash -s" <<'REMOTE'
 set -u
 [ -f .env ] || cp .env.example .env
 if ! ls models/whisper/* >/dev/null 2>&1; then
@@ -117,6 +119,10 @@ if ls models/whisper/* >/dev/null 2>&1; then
   echo "  STT_BACKEND=whisper set in .env, model present"
 else
   echo "  Whisper model missing, speech stays off (check internet, or run scripts/download_whisper.sh on the Jetson)"
+fi
+if [ "${PHONEMIC:-0}" = 1 ]; then
+  if grep -q '^MIC_BACKEND=' .env; then sed 's/^MIC_BACKEND=.*/MIC_BACKEND=phone/' .env > .env.tmp && mv .env.tmp .env; else echo 'MIC_BACKEND=phone' >> .env; fi
+  echo "  MIC_BACKEND=phone set in .env"
 fi
 REMOTE
 fi
