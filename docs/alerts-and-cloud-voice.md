@@ -33,7 +33,7 @@ Other channels (WhatsApp, SMS, e-mail, a phone call service) are a change of the
 
 `--voice elevenlabs` (or `TTS_BACKEND=elevenlabs`) speaks with ElevenLabs. Every sentence it has said once is cached in
 `models/tts_cache/`, so it works offline next time; if the API is unreachable or slow, that sentence uses the on-device voice
-(Piper on the Jetson, `say` on the Mac) and the cloud is not tried again for 30 s. Speech input stays on-device (Whisper).
+(Piper on the Jetson, `say` on the Mac) and the cloud is not tried again for 30 s. Speech input is ElevenLabs Scribe by default (D-022); `STT_BACKEND=whisper` keeps it on-device.
 
 ```
 ELEVENLABS_API_KEY=...

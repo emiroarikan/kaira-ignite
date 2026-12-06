@@ -7,7 +7,7 @@ flowchart TD
     P["19 V wall adapter"] -->|"DC barrel"| H
     E["OpenEarable 2.0.1"] -->|"BLE"| PH["Android phone<br/>OpenWearables app relay"]
     PH -->|"Wi-Fi WebSocket :8765"| A["earable / Jetson<br/>SignalChunk → EarableProcessor → HR, motion, quality"]
-    PH -->|"phone mic, https :8443"| M["voice / Jetson<br/>Whisper"]
+    PH -->|"phone mic, https :8443"| M["voice / Jetson<br/>Scribe (cloud) or Whisper (offline)"]
     O["OAK-D Lite<br/>YOLOv6-nano on the camera, stereo depth"] -->|"USB, detections and depth"| V["vision / Jetson<br/>person, objects, fall box rule"]
     A -->|"EarableFeatures"| H["hub / Jetson<br/>Serialized event handling<br/>Fall takes priority over calming"]
     V -->|"PresenceEvent, SceneSnapshot, FallEvent"| H
@@ -42,7 +42,7 @@ flowchart TD
 |---|---|
 | Earable relay (Wi-Fi, JSON) | About **33 KB/s** with PPG, the IMU and temperature on ([earable-device.md](earable-device.md) section 5). Gaps and reconnects matter more than bandwidth (T-21). |
 | OAK → Jetson | Detections and depth, a few KB/s. The `/camera` preview is drawn and encoded only while a viewer has it open. |
-| Jetson | The OAK runs the detector. The CPU handles the earable stream, rules, UI, Whisper and speech playback (mono 22.05 kHz 16-bit PCM is 44.1 KB/s). The combined load is not measured yet (T-17). |
+| Jetson | The OAK runs the detector. The CPU handles the earable stream, rules, UI, offline Whisper (if selected) and speech playback (mono 22.05 kHz 16-bit PCM is 44.1 KB/s). The combined load is not measured yet (T-17). |
 
 ## Acceptance (T-17)
 

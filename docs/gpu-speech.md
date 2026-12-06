@@ -1,6 +1,6 @@
-# Using the Jetson's GPU for speech (T-38)
+# Using the Jetson's GPU for speech (T-42, D-025)
 
-Status: **written down, not run on the Jetson.** The code side is done (`STT_DEVICE`, below); what the Jetson can do today is
+Merged into `emirhan/final` on 6 Dec 2026 (the task was T-38 and the decision D-023 on the night branch; renumbered at the merge). Status: **written down, not run on the Jetson.** The code side is done (`STT_DEVICE`, below); what the Jetson can do today is
 unknown until you run `scripts/test_jetson.sh --probe`. Commands in the routes are from memory of the tools' own docs and
 must be checked against the JetPack version on the day.
 

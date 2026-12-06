@@ -140,10 +140,12 @@ class CallRequest:
     reason: str           # "no answer after a fall" | "call button"
 
 # voice (speech to text) -> hub. The station microphone listens all the time (voice/listen.py, `--listen`);
-# hub/intent.py turns the text into an intent. The brain acts only on the wake word ("Kaira, ..."), a reply
+# hub/intent.py turns the text into an intent. The brain acts only on the wake word ("Jonathan, ..."), a reply
 # within `listen_window_s` after the station finished speaking, or an emergency ("help", "I fell"), which starts the
 # fall flow. While the station speaks the microphone passes only "stop" ("stop", "be quiet", "that's enough"), which
 # cuts the speech off at once (barge-in); during a fall alert or a call "stop" means "I'm okay".
+# Speech the rules do not understand can go to an intent router first (hub/intent_router.py, INTENT_BACKEND=rules|fuzzy|gemma, D-024):
+# it can only produce describe, find, check_in or relax, and its result is parsed again by the rules. Safety words never go through it.
 # The earphone's own microphone cannot stream through the phone app (record-only), so it is not used.
 @dataclass
 class UserUtterance:

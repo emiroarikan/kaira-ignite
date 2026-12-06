@@ -34,7 +34,7 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
    ```
    Every line should be `ok`. `OAK boot ... USB SUPER` is best; `HIGH` (USB 2) works but is slower.
 5. **Start:** `scripts/run_station.sh --phone ws://<phone-ip>:8765/ws --camera-window --listen`
-   The voice is macOS `say` (Piper is for the Jetson). Two windows open: the face (1024x600) and the camera view with person boxes.
+   The voice is whatever `TTS_BACKEND` says in `.env` (ElevenLabs if a key is set; pass `--voice say` for the Mac voice). Two windows open: the face (1024x600) and the camera view with person boxes.
 6. **Test, in this order** (each line: what you do → what must happen):
 
 | # | Do | Expect |
@@ -49,17 +49,17 @@ scripts/run_station.sh --phone ws://<phone-ip>:8765/ws         # check, start th
 | 8 | Fall in front of the camera (lie down on a mat, stay still 2 s) **or** press key `4` | "Oh! Are you alright?" and a 20 s countdown; **I'm okay** cancels; otherwise it goes to "calling" (simulated) |
 | 9 | Take the earphone out and put it on the table | No fall alarm (an IMU fall needs the earphone in the ear) |
 | 10 | Press `0` | A reminder ("Time for your morning tablets.") |
-| 11 | (with `--listen`) Say "Kaira, where is my phone?" | "Listening…" badge, "You said …" bubble, then the answer |
+| 11 | (with `--listen`) Say "Jonathan, where is my phone?" | "Listening…" badge, "You said …" bubble, then the answer |
 | 12 | (with `--listen`) Say "Help!" (no wake word needed) | "Shall I call for help?"; say "yes" (calls) or "I'm okay" (cancels) |
-| 13 | Tap any button (you face the station), turn your head 90° right, say "Kaira, what's around me?" | Directions change with your head: what was on your left is now behind you; the arrow on "You" turns (keys `[` `]` fake it) |
+| 13 | Tap any button (you face the station), turn your head 90° right, say "Jonathan, what's around me?" | Directions change with your head: what was on your left is now behind you; the arrow on "You" turns (keys `[` `]` fake it) |
 | 14 | Dropped (D-020): speech stays on the station speaker | |
-| 15 | Phone microphone: set `MIC_BACKEND=phone` in the Jetson's `.env`, start with `--listen --phone ws://<phone-ip>:8765/ws`, open the `https://<jetson-ip>:8443/` URL from the start log (or `python -m hub.doctor`) in the phone's Chrome. First time only: Advanced, then Proceed, tap Start microphone, allow the microphone. Then add the page to the home screen: from then on it starts by itself when opened. Only the earphone relay's phone may send audio. Say "Kaira, how am I?" | The page says "Connected" and its bar moves; the station shows "Listening…" and answers. Another device on the hotspot gets 403 (log: "refused"). Lock the phone's screen: the station goes deaf (log: "phone microphone disconnected"). Phone and Jetson must be on the same network (the hotspot) |
+| 15 | Phone microphone: set `MIC_BACKEND=phone` in the Jetson's `.env`, start with `--listen --phone ws://<phone-ip>:8765/ws`, open the `https://<jetson-ip>:8443/` URL from the start log (or `python -m hub.doctor`) in the phone's Chrome. First time only: Advanced, then Proceed, tap Start microphone, allow the microphone. Then add the page to the home screen: from then on it starts by itself when opened. Only the earphone relay's phone may send audio. Say "Jonathan, how am I?" | The page says "Connected" and its bar moves; the station shows "Listening…" and answers. Another device on the hotspot gets 403 (log: "refused"). Lock the phone's screen: the station goes deaf (log: "phone microphone disconnected"). Phone and Jetson must be on the same network (the hotspot) |
 
-For the ElevenLabs voice path, set `STT_BACKEND=elevenlabs`, `LLM_BACKEND=elevenlabs`, and `TTS_BACKEND=elevenlabs` in the station's ignored `.env`. Supply `ELEVENLABS_API_KEY` with speech-to-text, text-to-speech and agent access, plus the `ELEVENLABS_AGENT_ID` for the agent configured with the `SYSTEM` prompt in `hub/llm.py`. `ELEVENLABS_VOICE_ID` is optional. The station defaults to Scribe v3 Live and English, with “Kaira” as a recognition hint. Set `ELEVENLABS_STT_MODEL=scribe_v2_realtime` to select Scribe v2 Realtime or tune the comma-separated `ELEVENLABS_STT_KEYTERMS`.
+For the ElevenLabs voice path, set `STT_BACKEND=elevenlabs`, `LLM_BACKEND=elevenlabs`, and `TTS_BACKEND=elevenlabs` in the station's ignored `.env`. Supply `ELEVENLABS_API_KEY` with speech-to-text, text-to-speech and agent access, plus the `ELEVENLABS_AGENT_ID` for the agent configured with the `SYSTEM` prompt in `hub/llm.py`. `ELEVENLABS_VOICE_ID` is optional. The station defaults to Scribe v3 Live and English, with “Jonathan” as a recognition hint. Set `ELEVENLABS_STT_MODEL=scribe_v2_realtime` to select Scribe v2 Realtime or tune the comma-separated `ELEVENLABS_STT_KEYTERMS`.
 
-For visual fallback, set `ELEVENLABS_VISION_AGENT_ID` in the station's ignored `.env` to a separate private ElevenLabs agent with an image-capable model such as Gemini 3.5 Flash-Lite. Turn on text-only mode and file attachments for that agent. With the OAK running, “Kaira, find my eyeglasses” or a visual question can send one recent camera JPEG and recent dialogue to ElevenLabs. A missing or stale image uses the usual fallback. Allow up to five seconds for the image turn. Creator supports this workflow, and image uploads, text turns and model usage are metered.
+For visual fallback, set `ELEVENLABS_VISION_AGENT_ID` in the station's ignored `.env` to a separate private ElevenLabs agent with an image-capable model such as Gemini 3.5 Flash-Lite. Turn on text-only mode and file attachments for that agent. With the OAK running, “Jonathan, find my eyeglasses” or a visual question can send one recent camera JPEG and recent dialogue to ElevenLabs. A missing or stale image uses the usual fallback. Allow up to five seconds for the image turn. Creator supports this workflow, and image uploads, text turns and model usage are metered.
 
-Run `python -m hub.doctor --deep` to verify the Scribe session and time a sample agent reply. With the phone mic or a local mic, say “Kaira, how am I?”, “Kaira, where is my phone?”, and “Kaira, tell me something nice”. Ask a follow-up within the reply window, then try “stop” while it speaks. The hub sends candidate speech segments to ElevenLabs and applies the wake word, reply window and emergency rules to finalized text. Agent requests are limited to chat and scene wording.
+Run `python -m hub.doctor --deep` to verify the Scribe session and time a sample agent reply. With the phone mic or a local mic, say “Jonathan, how am I?”, “Jonathan, where is my phone?”, and “Jonathan, tell me something nice”. Ask a follow-up within the reply window, then try “stop” while it speaks. The hub sends candidate speech segments to ElevenLabs and applies the wake word, reply window and emergency rules to finalized text. Agent requests are limited to chat and scene wording.
 
 For a network outage, press `t` and type a sentence or use the touchscreen. Cached ElevenLabs speech and Piper remain available. For offline microphone input, select `STT_BACKEND=whisper` and download its model ahead of time with `bash scripts/download_whisper.sh`.
 
@@ -72,8 +72,9 @@ Keys on the keyboard (mock and live): `1` I'm okay, `2` stress (fake earable onl
 One-time setup (internet needed once):
 
 ```bash
+# The Jetson has no GitHub login: copy the code from the Mac first with scripts/test_jetson.sh --sync-only
 ssh <user>@192.168.55.1                    # USB-C link, or the Jetson's Wi-Fi IP
-cd ~/kaira-ignite && git pull
+cd ~/kaira-ignite
 bash scripts/setup_jetson.sh               # venv, packages, Piper voice, OAK model download; prints the sudo steps
 ```
 
@@ -100,7 +101,14 @@ Exec=bash -c "cd ~/kaira-ignite && scripts/run_station.sh >> ~/kaira.log 2>&1"
 
 On the Jetson: `scripts/demo.sh --phone ws://<phone-ip>:8765/ws`. It checks the network, the phone relay, the OAK, the screen, the speaker (plays a test sentence), prebakes the voice, stops an old hub, turns the reminders off, lists which cable or phone step is still yours, then starts `run_station.sh` with listening on. `--check` only checks, `--mock` rehearses with fake parts, `--update` pulls first. Output is also in `~/kaira-demo.log`.
 
-From the Mac, run `scripts/test_jetson.sh --phone-mic --phone ws://<phone-ip>:8765/ws`. It locates the Jetson, copies this checkout and starts `demo.sh` with the ElevenLabs pipeline and station speaker. The Jetson's `.env` supplies the key and text agent ID. The script forwards `ELEVENLABS_VISION_AGENT_ID` if it is configured on the Mac. Use `--check` for diagnostics, `--sync-only` to copy without starting, or `--whisper` to opt into offline transcription. With the phone microphone, keep the OpenWearables app and the Chrome microphone page in split screen.
+From the Mac, run `scripts/test_jetson.sh --phone-mic --phone ws://<phone-ip>:8765/ws`. It locates the Jetson, copies this checkout (rsync of the tracked files, so it runs whatever branch is checked out on the Mac) and starts `demo.sh` with the ElevenLabs pipeline and station speaker. The Jetson's `.env` supplies the key and text agent ID. The script forwards `ELEVENLABS_VISION_AGENT_ID` if it is configured on the Mac. Use `--check` for diagnostics, `--sync-only` to copy without starting, `--probe` to report what the Jetson's GPU can use, `--env NAME=value` to set a value in the Jetson's `.env` first (for example `--env INTENT_BACKEND=fuzzy`), or `--whisper` to opt into offline transcription. With the phone microphone, keep the OpenWearables app and the Chrome microphone page in split screen.
+
+## Other switches worth knowing
+
+- `INTENT_BACKEND=rules|fuzzy|gemma` (D-024): what happens to speech the rules did not understand. Default `rules`. Safety words always stay with the rules. `gemma` is experimental.
+- `STT_DEVICE=cpu|cuda|auto` (D-025): Whisper on the GPU needs a CUDA build of CTranslate2, see [gpu-speech.md](gpu-speech.md). Default `cpu`.
+- `WORLD_*` (D-026): the radar and descriptions show only what the camera is sure about. Watch the log line `thing confirmed: <kind>, confidence 0.xx` and adjust.
+- `/camera` on the station shows the detection view and the stereo depth view side by side.
 
 ## When something does not work
 
