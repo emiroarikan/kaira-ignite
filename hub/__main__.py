@@ -44,8 +44,14 @@ def main() -> None:
     p.add_argument("--audio-out", choices=("speaker", "earphone", "both"), default=None,
                    help="where speech plays: station speaker, the earphone (needs --phone; falls back to the "
                         "speaker) or both. Env AUDIO_OUTPUT")
-    p.add_argument("--listen", nargs="?", const="whisper", default=None, choices=("whisper", "mock"),
-                   help="always-on station microphone with speech to text (env STT_BACKEND); say 'Kaira, ...'")
+    p.add_argument(
+        "--listen",
+        nargs="?",
+        const="configured",
+        default=None,
+        metavar="{elevenlabs,whisper,mock}",
+        help="speech to text (default with this flag: STT_BACKEND or ElevenLabs); say 'Kaira, ...'",
+    )
     p.add_argument("--llm", choices=("templates", "claude", "elevenlabs", "mock"), default=None,
                    help="words: fixed templates, or a language model that rewords describe answers and answers small "
                         "talk (claude needs LLM_API_KEY; elevenlabs needs ELEVENLABS_AGENT_ID; mock is offline). Env LLM_BACKEND")
@@ -55,23 +61,49 @@ def main() -> None:
     a = p.parse_args()
     _load_env()
     env_url = os.environ.get("EARABLE_WS_URL", "")
-    a.phone = a.phone or (env_url if env_url and "<" not in env_url else None)  # ignore the .env.example placeholder
+    a.phone = a.phone or (
+        env_url if a.live and env_url and "<" not in env_url else None
+    )  # ignore the .env.example placeholder
     if a.replay and a.phone:
         p.error("--replay and --phone exclude each other")
     if a.replay and not a.mock:
         p.error("--replay needs --mock (it replays a recording instead of a real earable)")
-    a.voice = a.voice or os.environ.get("TTS_BACKEND", "mock").lower()
+    a.voice = a.voice or (
+        "mock" if a.mock else os.environ.get("TTS_BACKEND", "mock").lower()
+    )
     a.audio_out = a.audio_out or os.environ.get("AUDIO_OUTPUT", "speaker").lower()
     if a.audio_out not in ("speaker", "earphone", "both"):
         p.error(f"AUDIO_OUTPUT must be speaker, earphone or both, not {a.audio_out!r}")
     env_stt = os.environ.get("STT_BACKEND", "").lower()
-    a.listen = a.listen or (env_stt if env_stt in ("whisper",) else None)
+    if a.listen == "configured":
+        a.listen = "mock" if a.mock else env_stt or "elevenlabs"
+    elif a.listen is None and a.live and env_stt in ("elevenlabs", "whisper"):
+        a.listen = env_stt
+    if a.listen not in (None, "elevenlabs", "whisper", "mock"):
+        p.error("--listen requires elevenlabs, whisper or mock")
+    llm = a.llm or (
+        "templates" if a.mock else os.environ.get("LLM_BACKEND", "templates")
+    )
+    llm = llm.lower()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s", datefmt="%H:%M:%S")
     cfg = BrainConfig() if a.slow else BrainConfig.demo()
     cfg.person_name = os.environ.get("PERSON_NAME", "").strip()  # greetings use it ("Good morning, Anna!")
     try:
-        asyncio.run(run(a.mock, a.host, a.port, cfg, a.replay, a.phone, a.oak, a.voice, a.listen, a.audio_out,
-                        (a.llm or os.environ.get("LLM_BACKEND", "templates")).lower()))
+        asyncio.run(
+            run(
+                a.mock,
+                a.host,
+                a.port,
+                cfg,
+                a.replay,
+                a.phone,
+                a.oak,
+                a.voice,
+                a.listen,
+                a.audio_out,
+                llm,
+            )
+        )
     except KeyboardInterrupt:
         pass
 

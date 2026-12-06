@@ -164,8 +164,24 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** the first version looked generated (cream shell, pastel tiles, coloured background per mode). One accent on black reads calmer, looks closer to a real product, and keeps the text large and high contrast for people with low vision.
 - **Consequence:** only `ui/static/index.html` changed, plus a bundled font file (`ui/static/fonts/Inter-latin-variable.woff2`, 48 KB, SIL Open Font License) so the screen needs no internet. No contract change: the same `UiState`, `UiAction` and expressions as before.
 
-## D-022: Speech the rules do not understand goes to a router; safety stays rules-only
+## D-022 — ElevenLabs powers the live voice pipeline
+
+- **Date** 2026-12-06
+- **Status** accepted for this branch
+- **Amends D-015, D-018 and D-019.** The phone or station mic sends 16 kHz mono audio to the hub. The hub streams candidate speech turns to Scribe Live and acts only on final transcripts. The scoped ElevenLabs agent receives chat and scene wording requests. It gets the last exchange during a chat follow-up. The hub applies its wake word, reply window and emergency rules and controls all device actions.
+- **Playback.** ElevenLabs Flash supplies speech to the station speaker. On ALSA, new sentences can play while the PCM arrives. Complete sentences go into the existing WAV cache. The station uses the cached ElevenLabs voice or local synthesis if cloud speech fails before playback.
+- **Configuration and data.** The live demo uses one server-side ElevenLabs key for Scribe, the agent and TTS. Candidate microphone audio goes to ElevenLabs before the hub can check the wake word. The agent also receives the text and context it needs to answer. Use Whisper explicitly for local transcription and the mock for rehearsal without keys or hardware.
+
+## D-023 — Give visual fallback requests a current room image
+
+- **Date** 2026-12-06
+- **Status** accepted for this branch
+- **Amends D-018 and D-022.** A separate private ElevenLabs agent with image input handles visual questions and searches that the local room model cannot answer. The hub attaches one recent unannotated JPEG from the OAK-D and includes up to three recent requests and the last reply from the current conversation. Plain chat continues through Qwen.
+- The camera keeps one JPEG in memory. An upload happens only for a visual fallback when `ELEVENLABS_VISION_AGENT_ID` is set and a fresh frame is available. The response describes what is visible. Metric guidance and alerts rely on local inputs.
+
+## D-024: Speech the rules do not understand goes to a router; safety stays rules-only
 - **Date:** 2026-12-05
+- **Renumbered (2026-12-06, at the final merge):** written as D-022, D-023 and D-024 on the unpushed branches `emirhan/voice-intent-v2` and `emirhan/world-confidence`; those numbers were already taken by the two ElevenLabs decisions on `bahadir/voice-elevenlabs`, which kept theirs.
 - **Status:** proposed (branch `emirhan/voice-intent-v2`, not merged; Emirhan decides after measuring on the Jetson)
 - **Extends:** D-007 (on-device voice), D-018 (scoped cloud model)
 - **Decision:** `hub/intent.py` (regular expressions) stays the first and only judge of help, call, stop, yes, no and "I'm okay". When it says `unknown`, `hub/intent_router.py` may repair the sentence into a plain command (`INTENT_BACKEND=rules|fuzzy|gemma`): `fuzzy` picks the closest example sentence by letter similarity (no model); `gemma` asks a small function-calling model (FunctionGemma 270M, GGUF, llama-cpp-python) which of four functions to call. The router can only produce describe, find, check_in or relax, and its answer is parsed again before the brain sees it. Default `rules`: nothing changes. Also: a sentence that asks nothing (greeting, "you're welcome", "sorry") no longer opens the reply window, and "Help, am I?" (what Whisper tiny made of "How am I?") is a check-in, not a call for help.
@@ -174,7 +190,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Consequence:** FunctionGemma is gated on Hugging Face and not in `requirements.txt` (rule 7); the `gemma` backend is tested with a fake model only. `fuzzy` needs no new package.
 - **Amendment (2026-12-06, wordings and safety):** `hub/intent.py` now knows many more ways to say describe, find, check-in and relax (about 60 tested wordings, tests in `tests/test_hub_intent.py`). Two safety bugs found on the way, fixed here: "help me find my phone" and "help me breathe" started the fall alert (the word "help"), and "I can't breathe" started the breathing exercise instead of a call for help. Now "help me find / look / breathe / relax ..." is not an emergency; "I can't breathe", "trouble breathing", "chest pain", "heart attack", "I feel dizzy / faint" are (the same ask-then-call flow as "I fell"; "I'm okay" cancels a false alarm). Speech model benchmark on the Mac (macOS `say` voice plus noise, so weak evidence): tiny.en 86% of intents in 0.14 s, base.en 86% in 0.40 s, small.en 90% in 0.93 s, distil-small.en 67%; the fuzzy router adds 4 to 5 points. No reason yet to leave tiny.en; measure with real voices on the Jetson (`scripts/bench_stt.py`).
 
-## D-023: Speech to text on the Jetson's GPU: a CUDA build of CTranslate2, after the demo
+## D-025: Speech to text on the Jetson's GPU: a CUDA build of CTranslate2, after the demo
 - **Date:** 2026-12-06
 - **Status:** proposed (branch `emirhan/voice-intent-v2`; nothing built yet)
 - **Extends:** D-007 (on-device voice)
@@ -182,7 +198,7 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** the probe on the Jetson (`scripts/test_jetson.sh --probe`, 2026-12-06): JetPack R36.4.4, CUDA 12.6.11 with nvcc, 5.8 GB RAM free, but CTranslate2 4.9.2 and onnxruntime 1.23.2 are CPU only, so the GPU does nothing for us and Whisper competes with Chromium, the hub and the camera driver for the CPU (phrases took 4 to 23 s, "transcription is behind"). The Jetson AI Lab index (`pypi.jetson-ai-lab.io/jp6/cu126`) has ready GPU wheels for onnxruntime-gpu, torch and llama-cpp-python but only the CPU CTranslate2 from PyPI. Details and the other routes: `docs/gpu-speech.md`.
 - **Consequence:** a wake-word model in front of Whisper stays undecided: it would cut the load, but an unaddressed "Help!" would never be transcribed, so it needs its own trained keyword for help. The CUDA build is a dependency decision (AGENTS.md rule 7) kept out of `requirements.txt`; the build script is untested.
 
-## D-024: The radar and the descriptions show only what the camera is sure about
+## D-026: The radar and the descriptions show only what the camera is sure about
 - **Date:** 2026-12-06
 - **Status:** proposed (branch `emirhan/world-confidence`; the numbers are guesses, not measured on the real camera)
 - **Extends:** D-004 (where things are), T-19 and T-31 (the room model)

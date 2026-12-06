@@ -207,7 +207,29 @@ def check_microphone() -> None:
 
 
 def check_stt(deep: bool) -> None:
-    backend = os.environ.get("STT_BACKEND", "mock")
+    backend = os.environ.get("STT_BACKEND", "mock").lower()
+    if backend == "elevenlabs":
+        from voice.scribe import ScribeSTT
+
+        try:
+            stt = ScribeSTT()
+            if deep:
+                start = time.monotonic()
+                asyncio.run(stt.check())
+                report(
+                    "ok",
+                    "speech to text",
+                    f"Scribe {stt.model} session opened in {time.monotonic() - start:.2f} s",
+                )
+            else:
+                report(
+                    "ok",
+                    "speech to text",
+                    f"Scribe {stt.model} configured (use --deep to check the session)",
+                )
+        except Exception as exc:  # noqa: BLE001
+            report("FAIL", "speech to text", f"{type(exc).__name__}: {exc}")
+        return
     model = os.environ.get("STT_MODEL", "tiny.en")
     if backend != "whisper":
         report("warn" if backend == "mock" else "FAIL", "speech to text", f"STT_BACKEND={backend}" +

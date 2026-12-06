@@ -1,13 +1,14 @@
-"""Scoped language model (T-34, D-018): makes two kinds of answers sound less like a recording.
+"""Scoped language model for chat, scene wording, and optional visual fallback.
 
     LLM_BACKEND = templates (default: nothing is sent anywhere) | claude | elevenlabs | mock
 
-Used for exactly two things, never more:
+The hub sends three kinds of requests:
 - "describe": the template answer about the room is reworded warmly. The facts (things, directions, distances) come
   from the world model and must stay as they are; the model only changes the words.
 - "chat": speech the rules do not understand (small talk, "what day is it", "tell me something nice").
+- "vision": an optional second ElevenLabs agent receives a recent image for a visual question the hub cannot answer.
 
-Never for help, falls, calls, find directions, reminders or heart-rate numbers: those stay fixed templates, so safety
+Help, falls, calls, metric find directions, reminders and heart-rate numbers stay in the hub: those stay fixed templates, so safety
 never waits for the network. Every request has a fallback sentence; if the model is off, slow (`LLM_TIMEOUT_S`, default
 1.5 s) or fails, the fallback is said instead.
 
@@ -17,7 +18,7 @@ Jetson, a kept-open HTTPS connection on one worker thread). Key: LLM_API_KEY or 
 ElevenLabsLLM needs no Anthropic key: it talks to an ElevenLabs agent (created in their dashboard with the Kaira system
 prompt, `SYSTEM` below, and a Claude model chosen there) through the text conversation API (alpha). It uses the
 ELEVENLABS_API_KEY we already have plus ELEVENLABS_AGENT_ID. Each answer gets a fresh conversation, made in advance
-after the previous answer, so one question never sees the history of another.
+after the previous answer. The hub can include recent dialogue in follow-up requests.
 """
 from __future__ import annotations
 
@@ -29,7 +30,9 @@ import logging
 import os
 import re
 import time
-from typing import Optional, Protocol
+import uuid
+from dataclasses import replace
+from typing import Callable, Optional, Protocol
 
 from .messages import LlmReply, LlmRequest
 
@@ -57,6 +60,13 @@ behind) and every distance exactly as given; do not add, drop or guess anything.
 CHAT = """{context}
 The person just said: "{text}"
 Answer as Kaira. Answer with the spoken reply only."""
+
+
+VISION = """Recent context: {context}
+Current request: "{text}"
+Use the attached current camera image to answer in one or two short sentences. Only name what is clearly visible.
+If the requested object is unclear or outside the image, say you cannot confirm it. If visible, say where it is
+relative to another visible object or within the image. Never give a distance or walking directions."""
 
 
 class LLM(Protocol):
@@ -147,16 +157,27 @@ class ClaudeLLM:
 
 
 class ElevenLabsLLM:
-    """Text-only conversation with an ElevenLabs agent (POST /v1/convai/conversations, then .../{id}/messages)."""
+    """ElevenLabs text conversations, with an image attachment for visual fallback."""
 
-    def __init__(self, api_key: Optional[str] = None, agent_id: Optional[str] = None, timeout_s: float = 1.5,
-                 connection_factory=None) -> None:
+    def __init__(
+        self,
+        api_key: Optional[str] = None,
+        agent_id: Optional[str] = None,
+        timeout_s: float = 1.5,
+        connection_factory=None,
+        vision_agent_id: Optional[str] = None,
+    ) -> None:
         self.api_key = api_key or os.environ.get("ELEVENLABS_API_KEY", "")
         self.agent_id = agent_id or os.environ.get("ELEVENLABS_AGENT_ID", "")
         if not self.api_key:
             raise ValueError("ELEVENLABS_API_KEY is not set (.env)")
         if not self.agent_id:
             raise ValueError("ELEVENLABS_AGENT_ID is not set (.env): create an agent in the ElevenLabs dashboard")
+        self.vision_agent_id = (
+            vision_agent_id
+            if vision_agent_id is not None
+            else os.environ.get("ELEVENLABS_VISION_AGENT_ID", "")
+        )
         self.model = f"ElevenLabs agent {self.agent_id[:8]}..."
         self.timeout_s = timeout_s
         self._factory = connection_factory or self._https
@@ -169,14 +190,31 @@ class ElevenLabsLLM:
 
         return http.client.HTTPSConnection(ELEVEN_HOST, timeout=self.timeout_s, context=tls_context())
 
-    def _post(self, path: str, payload: dict) -> tuple[int, dict]:
-        body = json.dumps(payload).encode()
-        headers = {"xi-api-key": self.api_key, "content-type": "application/json"}
+    def _post(
+        self, path: str, payload: dict, timeout_s: float | None = None
+    ) -> tuple[int, dict]:
+        return self._request(
+            path, json.dumps(payload).encode(), "application/json", timeout_s
+        )
+
+    def _request(
+        self,
+        path: str,
+        body: bytes,
+        content_type: str,
+        timeout_s: float | None = None,
+    ) -> tuple[int, dict]:
+        headers = {"xi-api-key": self.api_key, "content-type": content_type}
         for attempt in (0, 1):
             fresh = self._conn is None
             if fresh:
                 self._conn = self._factory()
             try:
+                deadline = self.timeout_s if timeout_s is None else timeout_s
+                self._conn.timeout = deadline
+                sock = getattr(self._conn, "sock", None)
+                if sock is not None:
+                    sock.settimeout(deadline)
                 self._conn.request("POST", path, body=body, headers=headers)
                 r = self._conn.getresponse()
                 raw = r.read()
@@ -184,35 +222,82 @@ class ElevenLabsLLM:
                     return r.status, json.loads(raw) if raw else {}
                 except ValueError:
                     return r.status, {"raw": raw[:200].decode(errors="replace")}
-            except (http.client.HTTPException, OSError):
+            except (http.client.HTTPException, OSError) as exc:
                 conn, self._conn = self._conn, None
                 conn.close()
-                if fresh or attempt:
+                if (
+                    fresh
+                    or attempt
+                    or (timeout_s is not None and isinstance(exc, TimeoutError))
+                ):
                     raise
         raise RuntimeError("unreachable")
 
-    def prepare(self) -> None:
-        """Make the next conversation now (the serve loop calls it after each answer, off the critical path)."""
-        if self._conversation is not None:
-            return
-        status, data = self._post("/v1/convai/conversations",
-                                  {"agent": {"type": "persisted", "agent_id": self.agent_id}})
+    def _new_conversation(self, agent_id: str) -> str:
+        status, data = self._post(
+            "/v1/convai/conversations",
+            {"agent": {"type": "persisted", "agent_id": agent_id}},
+        )
         if status >= 400 or not data.get("conversation_id"):
-            raise RuntimeError(f"ElevenLabs conversation HTTP {status}: {str(data)[:160]}")
-        self._conversation = data["conversation_id"]
+            raise RuntimeError(f"ElevenLabs conversation HTTP {status}")
+        return data["conversation_id"]
+
+    def prepare(self) -> None:
+        """Make the next text conversation off the critical path."""
+        if self._conversation is None:
+            self._conversation = self._new_conversation(self.agent_id)
 
     warm_up = prepare
 
+    def _upload_frame(self, conversation: str, frame: bytes) -> str:
+        boundary = uuid.uuid4().hex
+        header = (
+            f"--{boundary}\r\n"
+            'Content-Disposition: form-data; name="file"; filename="room.jpg"\r\n'
+            "Content-Type: image/jpeg\r\n\r\n"
+        ).encode()
+        body = header + frame + f"\r\n--{boundary}--\r\n".encode()
+        status, data = self._request(
+            f"/v1/convai/conversations/{conversation}/files",
+            body,
+            f"multipart/form-data; boundary={boundary}",
+        )
+        if status >= 400 or not data.get("file_id"):
+            raise RuntimeError(f"ElevenLabs image upload HTTP {status}")
+        return data["file_id"]
+
     def reply(self, req: LlmRequest) -> Optional[str]:
-        self.prepare()
-        conversation, self._conversation = self._conversation, None  # one conversation per answer
-        prompt = (DESCRIBE.format(text=req.text) if req.kind == "describe"
-                  else CHAT.format(text=req.text, context=req.context or ""))
-        status, data = self._post(f"/v1/convai/conversations/{conversation}/messages", {
-            "input": [{"type": "user_message", "content": [{"type": "text", "text": prompt}]}],
-            "background": False})
+        if req.kind == "vision":
+            if not self.vision_agent_id or not req.frame:
+                return None
+            conversation = self._new_conversation(self.vision_agent_id)
+            file_id = self._upload_frame(conversation, req.frame)
+            content = [
+                {
+                    "type": "text",
+                    "text": VISION.format(text=req.text, context=req.context),
+                },
+                {"type": "file", "source": {"type": "file_id", "file_id": file_id}},
+            ]
+        else:
+            self.prepare()
+            conversation, self._conversation = self._conversation, None
+            prompt = (
+                DESCRIBE.format(text=req.text)
+                if req.kind == "describe"
+                else CHAT.format(text=req.text, context=req.context or "")
+            )
+            content = [{"type": "text", "text": prompt}]
+        status, data = self._post(
+            f"/v1/convai/conversations/{conversation}/messages",
+            {
+                "input": [{"type": "user_message", "content": content}],
+                "background": False,
+            },
+            timeout_s=max(self.timeout_s, 5.0) if req.kind == "vision" else None,
+        )
         if status >= 400:
-            log.warning("ElevenLabs agent HTTP %s: %s", status, str(data)[:200])
+            log.warning("ElevenLabs agent HTTP %s", status)
             return None
         if data.get("status") not in (None, "completed"):
             log.info("ElevenLabs agent turn %s: using the fallback", data.get("status"))
@@ -235,7 +320,13 @@ def get_llm(backend: Optional[str] = None) -> Optional[LLM]:
     raise ValueError(f"unknown LLM_BACKEND {backend!r} (templates | claude | elevenlabs | mock)")
 
 
-async def serve(llm: LLM, requests: "asyncio.Queue[LlmRequest]", publish, timeout_s: float = 1.5) -> None:
+async def serve(
+    llm: LLM,
+    requests: "asyncio.Queue[LlmRequest]",
+    publish,
+    timeout_s: float = 1.5,
+    context_frame: Callable[[], bytes | None] | None = None,
+) -> None:
     """Answers every LlmRequest with one LlmReply: the model's text, or the fallback when it is slow or fails."""
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=1, thread_name_prefix="llm")  # one kept connection
     loop = asyncio.get_running_loop()
@@ -249,10 +340,18 @@ async def serve(llm: LLM, requests: "asyncio.Queue[LlmRequest]", publish, timeou
             req = await requests.get()
             t0 = time.monotonic()
             text: Optional[str] = None
+            deadline = max(timeout_s, 5.0) if req.kind == "vision" else timeout_s
             try:
-                text = await asyncio.wait_for(loop.run_in_executor(pool, llm.reply, req), timeout_s)
+                if req.kind == "vision" and context_frame is not None:
+                    req = replace(req, frame=context_frame())
+                if req.kind != "vision" or req.frame:
+                    text = await asyncio.wait_for(
+                        loop.run_in_executor(pool, llm.reply, req), deadline
+                    )
             except asyncio.TimeoutError:
-                log.warning("language model slower than %.1f s: saying the template", timeout_s)
+                log.warning(
+                    "language model slower than %.1f s: saying the template", deadline
+                )
             except Exception as e:  # noqa: BLE001
                 log.warning("language model failed (%s): saying the template", e)
             log.info("language model %s: %.2f s, %s", req.kind, time.monotonic() - t0, "ok" if text else "fallback")

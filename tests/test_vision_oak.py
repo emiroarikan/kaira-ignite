@@ -45,4 +45,24 @@ def test_no_preview_drawing_while_nobody_watches():
     oak = OakPresence(lambda ev: None, preview=True)
     oak.wanted = lambda: False
     oak._draw(D(tryGetAll=lambda: [Frame()]), D(getSequenceNum=lambda: 7, detections=[]), 0)
-    assert oak.latest_jpeg is None and abs(oak.fall.aspect - 512 / 288) < 1e-9   # the shape is still read
+    assert oak.latest_jpeg is None and abs(oak.fall.aspect - 512 / 288) < 1e-9  # the shape is still read
+
+
+def test_context_frame_is_available_without_preview_and_expires(monkeypatch):
+    import numpy as np
+
+    tick = [1.0]
+    monkeypatch.setattr("vision.oak.time.monotonic", lambda: tick[0])
+    frame = D(
+        getSequenceNum=lambda: 7,
+        getWidth=lambda: 8,
+        getHeight=lambda: 8,
+        getCvFrame=lambda: np.zeros((8, 8, 3), dtype=np.uint8),
+    )
+    oak = OakPresence(lambda ev: None, preview=True)
+    oak.wanted = lambda: False
+    oak.capture_context = True
+    oak._draw(D(tryGetAll=lambda: [frame]), D(getSequenceNum=lambda: 7), 0)
+    assert oak.context_frame().startswith(b"\xff\xd8") and oak.latest_jpeg is None
+    tick[0] = 4.0
+    assert oak.context_frame() is None

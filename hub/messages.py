@@ -68,11 +68,14 @@ class HeadOrientation:
 @dataclass
 class LlmRequest:
     ts: float
-    ref: int                # the reply carries it back; only the newest request is answered
-    kind: str               # "describe" (reword the template answer) | "chat" (speech the rules do not understand)
+    ref: int  # the reply carries it back; only the newest request is answered
+    kind: str  # "describe" | "chat" | "vision" (a visual fallback)
     text: str               # describe: the template answer (the facts); chat: what the person said
-    fallback: str           # said instead when the model is off, slow or fails
-    context: str = ""       # chat: time, the person's name, what is in view
+    fallback: str  # said instead when the model is off, slow or fails
+    context: str = ""  # chat/vision: recent dialogue and room context
+    frame: bytes | None = (
+        None  # vision: one recent JPEG, attached just before the request
+    )
 
 
 @dataclass

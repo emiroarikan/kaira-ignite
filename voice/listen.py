@@ -1,13 +1,13 @@
-"""Microphone -> speech segments -> text (D-007).
+"""Microphone -> speech segments -> text.
 
-    MicSource (30 ms blocks) -> Segmenter (energy VAD) -> STT in a thread -> on_text(text)
+    MicSource (30 ms blocks) -> Segmenter (energy VAD) -> STT worker -> on_text(text)
 
 - `MicSource` backends: sounddevice (PortAudio), arecord (Linux/ALSA subprocess), phone (the phone's microphone
   over a WebSocket, voice/phonemic.py), none, and FakeMic for tests.
   Choose with MIC_BACKEND=auto|sounddevice|arecord|phone|none and MIC_DEVICE (name or index; ALSA name for arecord).
 - `Segmenter` is pure: feed it blocks, it tells you when a speech segment starts and ends.
 - `Listener` glues it together. It drops audio while the station speaks (so it does not hear itself) and never
-  blocks the event loop: transcription runs in a thread on a small queue; if it falls behind, the oldest
+  blocks the event loop. Transcription uses a small queue; if it falls behind, the oldest
   segment is dropped and logged.
 - Barge-in (optional, `barge_in`): while the station speaks, the microphone keeps listening in short pieces,
   but such a piece reaches `on_text` only if `barge_in(text)` says so (the hub passes "is it a stop?"). So
@@ -25,12 +25,13 @@ import sys
 import threading
 import time
 from collections import deque
-from typing import TYPE_CHECKING, Awaitable, Callable, Optional
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from typing import Awaitable, Callable, Optional
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from .stt import STT
+from .stt import STT, StreamingSTT
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +75,10 @@ class Segmenter:
     def length_s(self) -> float:
         """How long the current speech segment is so far (0 when not in speech)."""
         return sum(len(b) for b in self._buf) / RATE if self.in_speech else 0.0
+
+    def initial_audio(self) -> np.ndarray:
+        """Pre-roll and the first speech block, available on the start event."""
+        return np.concatenate(self._buf)
 
     def cut(self) -> Optional[np.ndarray]:
         """End the current segment now (no noise-floor learning); its pcm, or None if it was too short."""
@@ -315,16 +320,44 @@ OnText = Callable[[str], Awaitable[None]]
 OnSpeech = Callable[[bool], Awaitable[None]]
 
 
+@dataclass
+class _StreamingTurn:
+    # The segmenter caps the duration, so each turn contains at most a few seconds of audio.
+    chunks: asyncio.Queue[np.ndarray | None] = field(default_factory=asyncio.Queue)
+    pcm: np.ndarray | None = None
+    barge: bool = False
+    ended_at: float | None = None
+
+    async def audio(self) -> AsyncIterator[np.ndarray]:
+        while (block := await self.chunks.get()) is not None:
+            yield block
+
+
 class Listener:
-    def __init__(self, stt: "STT", on_text: OnText, on_speech: Optional[OnSpeech] = None,
-                 is_muted: Callable[[], bool] = lambda: False, source: Optional[MicSource] = None,
-                 mute_tail_s: float = 0.6, max_pending: int = 3, segmenter: Optional[Segmenter] = None,
-                 clock: Callable[[], float] = time.monotonic, barge_in: Optional[Callable[[str], bool]] = None,
-                 barge_piece_s: float = 2.0) -> None:
+    def __init__(
+        self,
+        stt: STT | StreamingSTT,
+        on_text: OnText,
+        on_speech: Optional[OnSpeech] = None,
+        is_muted: Callable[[], bool] = lambda: False,
+        source: Optional[MicSource] = None,
+        mute_tail_s: float = 0.6,
+        max_pending: int = 3,
+        segmenter: Optional[Segmenter] = None,
+        clock: Callable[[], float] = time.monotonic,
+        barge_in: Optional[Callable[[str], bool]] = None,
+        barge_piece_s: float = 2.0,
+    ) -> None:
         self.stt, self.on_text, self.on_speech, self.is_muted = stt, on_text, on_speech, is_muted
         self.source = source if source is not None else get_mic()
         self.mute_tail_s, self.max_pending = mute_tail_s, max_pending
-        self.seg = segmenter or Segmenter()
+        self._streaming = isinstance(stt, StreamingSTT)
+        self.seg = segmenter or (
+            Segmenter(end_silence_s=0.55, min_speech_s=0.21)
+            if self._streaming
+            else Segmenter()
+        )
+        self._turn: _StreamingTurn | None = None
         self.clock = clock
         self.barge_in, self.barge_piece_s = barge_in, barge_piece_s
         self._muted_until = 0.0
@@ -347,7 +380,7 @@ class Listener:
             return True
         return now < self._muted_until
 
-    def _enqueue(self, pcm: np.ndarray, barge: bool = False) -> None:
+    def _enqueue(self, pcm: np.ndarray | _StreamingTurn, barge: bool = False) -> None:
         q = self._segments
         while q.qsize() >= self.max_pending:
             with contextlib.suppress(asyncio.QueueEmpty):
@@ -365,12 +398,30 @@ class Listener:
             finally:
                 self._segments.task_done()
 
-    async def _handle(self, pcm: np.ndarray, barge: bool = False) -> None:
-        t = time.time()
+    async def _handle(
+        self, audio: np.ndarray | _StreamingTurn, barge: bool = False
+    ) -> None:
+        started = self.clock()
         try:
-            text = (await asyncio.to_thread(self.stt.transcribe, pcm)).strip()
-        except Exception:  # noqa: BLE001
-            log.exception("transcription failed")
+            if isinstance(audio, _StreamingTurn):
+                if audio.ended_at is not None and (
+                    audio.pcm is None or started - audio.ended_at > 3
+                ):
+                    return
+                text = (await self.stt.transcribe_stream(audio.audio())).strip()
+                pcm, barge = audio.pcm, audio.barge
+                if (
+                    pcm is None
+                    or audio.ended_at is None
+                    or self.clock() - audio.ended_at > 3
+                ):
+                    return
+                started = audio.ended_at
+            else:
+                pcm = audio
+                text = (await asyncio.to_thread(self.stt.transcribe, pcm)).strip()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("transcription failed (%s): %s", type(exc).__name__, exc)
             return
         if barge:
             ok = False
@@ -379,7 +430,12 @@ class Listener:
             log.debug("heard while speaking %r: %s", text, "passes" if ok else "ignored")
             if not ok:
                 return  # most likely the station's own voice
-        log.info("heard %r (%.1f s of audio, %.2f s to transcribe)", text, len(pcm) / RATE, time.time() - t)
+        log.info(
+            "heard %r (%.1f s of audio, %.2f s to transcribe)",
+            text,
+            len(pcm) / RATE,
+            self.clock() - started,
+        )
         if text:
             try:
                 await self.on_text(text)
@@ -387,10 +443,17 @@ class Listener:
                 log.exception("on_text failed")
 
     async def _end_segment(self, pcm: Optional[np.ndarray]) -> None:
+        # Signal the UI first so the final transcript follows the listening indicator.
         if self._announced:
             self._announced = False
             await self._speech(False)
-        if pcm is not None:
+        if self._turn is not None:
+            self._turn.pcm = pcm
+            self._turn.barge = self._barge
+            self._turn.ended_at = self.clock()
+            self._turn.chunks.put_nowait(None)
+            self._turn = None
+        elif pcm is not None:
             self._enqueue(pcm, self._barge)
         self._barge = False
 
@@ -402,6 +465,9 @@ class Listener:
             while True:
                 block = await self.source.get()
                 if block is None:
+                    if self.seg.in_speech:
+                        self.seg.reset()
+                        await self._end_segment(None)
                     break
                 muted = self._muted()
                 if muted and self.barge_in is None:
@@ -413,9 +479,15 @@ class Listener:
                     continue
                 if muted and self.seg.in_speech:
                     self._barge = True
+                if self._turn is not None:
+                    self._turn.chunks.put_nowait(block)
                 for kind, pcm in self.seg.feed(block):
                     if kind == "start":
                         self._barge = muted
+                        if self._streaming:
+                            self._turn = _StreamingTurn()
+                            self._turn.chunks.put_nowait(self.seg.initial_audio())
+                            self._enqueue(self._turn)
                         if not muted:  # no ear badge on the screen for the station's own voice
                             self._announced = True
                             await self._speech(True)

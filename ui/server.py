@@ -29,18 +29,19 @@ CameraSource = Callable[[], Optional[bytes]]  # latest JPEG with the detections 
 
 CAMERA_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>KAIRA camera</title>
 <style>body{margin:0;background:#111;color:#ddd;font:16px system-ui;display:flex;flex-direction:column;height:100vh}
-p{margin:8px 12px}img{flex:1;min-height:0;width:100%;object-fit:contain}</style></head>
-<body><p>What the companion sees: green is the person the eyes follow</p><img src="/camera.mjpg"></body></html>"""
+p{margin:8px 12px}div{flex:1;min-height:0;display:flex;gap:8px}img{flex:1;min-width:0;object-fit:contain}</style></head>
+<body><p>What the companion sees: green is the person the eyes follow%s</p><div><img src="/camera.mjpg">%s</div></body></html>"""
 
 
 class UiServer:
     def __init__(self, on_action: Optional[ActionHandler] = None, debug: bool = False,
                  on_debug: Optional[DebugHandler] = None, camera: Optional[CameraSource] = None,
-                 on_say: Optional[DebugHandler] = None) -> None:
+                 on_say: Optional[DebugHandler] = None, camera_depth: Optional[CameraSource] = None) -> None:
         self.on_action = on_action
         self.on_say = on_say  # typed text treated as if it was spoken (demo backup for a loud hall)
         self.on_debug = on_debug  # mock runs: the hub turns a debug key into a fake event
         self.camera = camera      # /camera shows it (debug view of the person detector)
+        self.camera_depth = camera_depth  # optional second picture on /camera: the stereo depth, coloured
         self.camera_viewers = 0   # open /camera streams; the camera only draws its preview while > 0
         self.debug = debug  # debug keys 1-0 (mock runs only, see index.html)
         self.state: dict = {"ts": time.time(), "mode": "ok", "message": MESSAGES["ok"], "hr_bpm": None,
@@ -53,6 +54,7 @@ class UiServer:
             web.get("/ws", self._ws),
             web.get("/camera", self._camera_page),
             web.get("/camera.mjpg", self._camera_stream),
+            web.get("/camera_depth.mjpg", self._depth_stream),
             web.static("/static", STATIC),
         ])
 
@@ -62,11 +64,20 @@ class UiServer:
     async def _camera_page(self, request: web.Request) -> web.Response:
         if not self.camera:
             return web.Response(text="No camera: start the hub with --oak", status=404)
-        return web.Response(text=CAMERA_PAGE, content_type="text/html")
+        depth = ("; right: depth, red near, blue far, black no reading", '<img src="/camera_depth.mjpg">')
+        return web.Response(text=CAMERA_PAGE % (depth if self.camera_depth else ("", "")), content_type="text/html")
 
     async def _camera_stream(self, request: web.Request) -> web.StreamResponse:
         if not self.camera:
             raise web.HTTPNotFound()
+        return await self._mjpeg(request, self.camera)
+
+    async def _depth_stream(self, request: web.Request) -> web.StreamResponse:
+        if not self.camera_depth:
+            raise web.HTTPNotFound()
+        return await self._mjpeg(request, self.camera_depth)
+
+    async def _mjpeg(self, request: web.Request, source: CameraSource) -> web.StreamResponse:
         resp = web.StreamResponse(headers={"Content-Type": "multipart/x-mixed-replace; boundary=frame",
                                            "Cache-Control": "no-cache"})
         await resp.prepare(request)
@@ -74,7 +85,7 @@ class UiServer:
         self.camera_viewers += 1
         try:
             while True:
-                jpg = self.camera()
+                jpg = source()
                 if jpg is not None and jpg is not last:
                     last = jpg
                     await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "

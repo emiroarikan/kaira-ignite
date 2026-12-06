@@ -1,6 +1,6 @@
-"""Speech to text behind one interface (docs/INTERFACES.md, DECISIONS.md D-007).
+"""Speech recognition backends (docs/INTERFACES.md).
 
-`STT_BACKEND`: "whisper" (faster-whisper, on-device) or "mock". `STT_DEVICE`: cpu (default) | cuda | auto: the Jetson's GPU
+`STT_BACKEND`: "elevenlabs" (Scribe Live), "whisper" (faster-whisper, on-device) or "mock". `STT_DEVICE`: cpu (default) | cuda | auto: the Jetson's GPU
 needs a CTranslate2 built with CUDA (the aarch64 wheel from PyPI is CPU only, see docs/gpu-speech.md); without it the
 CPU is used and the log says so. `STT_COMPUTE` overrides the number format (default: int8 on the CPU, int8_float16 on
 the GPU). `STT_MODEL` picks the Whisper
@@ -15,7 +15,14 @@ import logging
 import os
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Callable, Optional, Protocol
+from typing import (
+    TYPE_CHECKING,
+    AsyncIterable,
+    Callable,
+    Optional,
+    Protocol,
+    runtime_checkable,
+)
 
 if TYPE_CHECKING:
     import numpy as np
@@ -36,6 +43,12 @@ REPLY_ONLY = {"thank you", "thanks", "thank you very much"}
 class STT(Protocol):
     def transcribe(self, pcm: "np.ndarray") -> str:
         """Mono float32 in -1..1 at 16 kHz -> text ("" if nothing)."""
+
+
+@runtime_checkable
+class StreamingSTT(Protocol):
+    async def transcribe_stream(self, chunks: AsyncIterable["np.ndarray"]) -> str:
+        """Stream a single speech segment, returning only its final transcript."""
 
 
 def clean(text: str, expecting_reply: bool = False) -> str:
@@ -119,10 +132,14 @@ class WhisperSTT:
         return clean(" ".join(s.text.strip() for s in segments), expecting_reply=self.expecting_reply())
 
 
-def get_stt(backend: Optional[str] = None) -> STT:
+def get_stt(backend: Optional[str] = None) -> STT | StreamingSTT:
     backend = (backend or os.environ.get("STT_BACKEND", "mock")).lower()
+    if backend == "elevenlabs":
+        from .scribe import ScribeSTT
+
+        return ScribeSTT()
     if backend == "whisper":
         return WhisperSTT()
     if backend == "mock":
         return MockSTT()
-    raise ValueError(f"unknown STT_BACKEND {backend!r} (whisper | mock)")
+    raise ValueError(f"unknown STT_BACKEND {backend!r} (elevenlabs | whisper | mock)")

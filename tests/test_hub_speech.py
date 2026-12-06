@@ -190,3 +190,10 @@ def test_a_mis_heard_how_am_i_is_not_an_emergency():
     assert b.mode == "ok"
     b.handle(UserUtterance(ts=20, text="Help me"))
     assert b.mode == "fall_alert"
+
+
+def test_garbled_check_in_does_not_trigger_a_fall():
+    b = Brain(BrainConfig())
+    assert say(b, 100, "Help, am I?") == []
+    assert "heart" in spoken(say(b, 101, "Kaira, help, am I?"))
+    assert mode(say(b, 102, "Help!")) == "fall_alert"

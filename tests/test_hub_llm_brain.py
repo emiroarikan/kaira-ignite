@@ -52,3 +52,67 @@ def test_small_talk_goes_to_the_model_but_safety_never_does():
     out = plain.handle(UserUtterance(ts=100, text="Kaira, what day is it today?"))
     assert spoken(out) == [SORRY] and not asked(out)
     assert not asked(plain.handle(UserUtterance(ts=101, text="Kaira, what's around me")))
+
+
+def test_followup_gets_one_recent_chat_exchange():
+    b = brain_with_a_cup()
+    first = asked(b.handle(UserUtterance(ts=93, text="Kaira, tell me about daisies")))[
+        0
+    ]
+    b.handle(
+        LlmReply(
+            ts=94,
+            ref=first.ref,
+            kind="chat",
+            text="Daisies turn toward light.",
+            from_model=True,
+        )
+    )
+    followup = asked(b.handle(UserUtterance(ts=97, text="Do they grow indoors?")))[0]
+    assert "tell me about daisies" in followup.context
+    assert "Daisies turn toward light." in followup.context
+    later = asked(b.handle(UserUtterance(ts=120, text="Kaira, tell me about rabbits")))[
+        0
+    ]
+    assert "daisies" not in later.context
+
+
+def test_visual_fallback_uses_recent_questions_and_then_returns_to_text_chat():
+    b = Brain(BrainConfig(llm=True, vision_llm=True))
+    t = 90
+    for question in (
+        "Tell me a fun fact",
+        "Can you tell me a joke",
+        "Can you talk about dogs",
+        "How is the weather",
+    ):
+        request = asked(b.handle(UserUtterance(ts=t, text="Kaira, " + question)))[0]
+        b.handle(
+            LlmReply(
+                ts=t + 1,
+                ref=request.ref,
+                kind="chat",
+                text="Here is an answer.",
+                from_model=True,
+            )
+        )
+        t += 2
+    first = asked(b.handle(UserUtterance(ts=t, text="Kaira, find my eyeglasses")))[0]
+    assert first.kind == "vision"
+    assert (
+        "tell me a joke" in first.context and "tell me a fun fact" not in first.context
+    )
+    b.handle(
+        LlmReply(
+            ts=t + 1,
+            ref=first.ref,
+            kind="vision",
+            text="The eyeglasses are on the right.",
+            from_model=True,
+        )
+    )
+    follow = asked(b.handle(UserUtterance(ts=t + 2, text="What color are they?")))[0]
+    assert follow.kind == "vision" and "find my eyeglasses" in follow.context
+    chat = asked(b.handle(UserUtterance(ts=t + 3, text="Tell me a joke")))[0]
+    assert chat.kind == "chat"
+    assert not asked(b.handle(UserUtterance(ts=t + 4, text="Help!")))

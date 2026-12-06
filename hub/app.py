@@ -150,9 +150,15 @@ def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optiona
 
     log.info("listening: %s speech to text, microphone %s", backend, getattr(mic, "kind", type(mic).__name__))
     # While the station speaks only "stop" gets through (its own voice in the microphone must trigger nothing).
-    return Listener(stt, on_text, on_speech=ui.push_listening,
-                    is_muted=speaker.muted if speaker is not None else (lambda: False), source=mic,
-                    barge_in=lambda text: intent.parse(text).kind == "stop")
+    return Listener(
+        stt,
+        on_text,
+        on_speech=ui.push_listening,
+        is_muted=speaker.muted if speaker is not None else (lambda: False),
+        source=mic,
+        mute_tail_s=0.0,  # the speaker already holds the microphone gate through its echo tail
+        barge_in=lambda text: intent.parse(text).kind == "stop",
+    )
 
 
 def _make_llm(backend: str):
@@ -196,6 +202,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     reminders = ReminderSchedule.from_file()
     llm = _make_llm(llm_backend)
     cfg.llm = llm is not None
+    cfg.vision_llm = oak and not mock and bool(getattr(llm, "vision_agent_id", ""))
     bus, brain = Bus(), Brain(cfg, reminders)
     if phone_url:
         earable = PhoneEarable(phone_url, bus.publish, publish_fall=bus.publish, publish_heading=bus.publish,
@@ -224,16 +231,21 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     sources += [("mock room", scene.run)] if scene else []
     if not mock and not oak:
         log.warning("camera: none (--live without --oak): no eyes following, no describe or find")
-    camera = None
+    camera = camera_depth = None
+    context_frame = None
     if oak:
         from vision.oak import OakPresence
 
         detector = OakPresence(bus.publish, preview=True)
+        if cfg.vision_llm:
+            detector.capture_context = True
+            context_frame = detector.context_frame
         sources.append(("camera", detector.run))
         camera = lambda: detector.latest_jpeg  # noqa: E731
+        camera_depth = lambda: detector.latest_depth_jpeg  # noqa: E731
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
     ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene, reminders), camera=camera,
-                  on_say=on_say)
+                  on_say=on_say, camera_depth=camera_depth)
     if oak:
         detector.wanted = lambda: ui.camera_viewers > 0  # draw and encode the preview only while someone watches
     runner = web.AppRunner(ui.app)
@@ -261,7 +273,12 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     if llm is not None:
         q_llm = bus.subscribe(LlmRequest)
         timeout = float(os.environ.get("LLM_TIMEOUT_S", "1.5"))
-        loops.append(("language model", lambda: llm_serve(llm, q_llm, bus.publish, timeout)))
+        loops.append(
+            (
+                "language model",
+                lambda: llm_serve(llm, q_llm, bus.publish, timeout, context_frame),
+            )
+        )
     memory = os.environ.get("WORLD_FILE", "data/world.json") if oak else ""  # the mock room is not remembered
     if memory:
         n = brain.world.load(Path(memory))

@@ -232,3 +232,41 @@ async def test_no_filler_right_after_the_station_spoke():
     await asyncio.sleep(0.8)
     task.cancel()
     assert started == ["Let me have a look.", "I can see your cup."]
+
+
+async def test_streamed_cloud_audio_is_cached_and_a_failed_stream_falls_back(tmp_path):
+    from voice.cloud import CachedFallbackTTS
+
+    class Cloud:
+        rate = 22050
+
+        async def stream(self, text):
+            if text == "offline":
+                raise OSError("no network")
+            yield bytes(200)
+            yield bytes(400)
+
+    class AudioOutput:
+        supports_pcm_stream = True
+
+        async def play_pcm(self, chunks, rate):
+            assert rate == 22050
+            played.append(b"".join([chunk async for chunk in chunks]))
+
+        async def play(self, wav):
+            played.append(wav)
+
+    played = []
+    fallback = FakeTTS()
+    tts = CachedFallbackTTS(Cloud(), fallback, tmp_path)
+    speaker = Speaker(tts, AudioOutput())
+    await speaker._say(req("online"))
+    assert played == [bytes(600)]
+    assert tts.cached("online")
+    await speaker._say(req("online"))
+    assert played[-1] == tts.synth("online")
+
+    await speaker._say(req("offline"))
+    assert fallback.calls == ["offline"]
+    assert not tts.cached("offline")
+    assert played[-1] == tone(0.05)

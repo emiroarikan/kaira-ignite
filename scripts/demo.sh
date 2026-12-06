@@ -60,7 +60,9 @@ echo "  voice=${TTS:-mock}  listen=${STT:-mock}  mic=${MICB:-auto}  words=${LLMB
 if [[ "$MOCK" == 0 ]]; then
   [[ "$TTS" == "elevenlabs" && -z "$(envval ELEVENLABS_API_KEY)" ]] && bad "TTS_BACKEND=elevenlabs but ELEVENLABS_API_KEY is empty in .env (Piper will be the fallback)"
   [[ "$TTS" == "mock" || -z "$TTS" ]] && warn "TTS_BACKEND is mock: the station will not speak (set elevenlabs or piper in .env)"
-  [[ "$STT" != "whisper" ]] && warn "STT_BACKEND=${STT:-mock}: the station cannot hear \"Kaira, ...\" (set whisper, see scripts/download_whisper.sh)"
+  [[ "$STT" != "whisper" && "$STT" != "elevenlabs" ]] && warn "STT_BACKEND=${STT:-mock}: the station cannot hear \"Kaira, ...\" (set elevenlabs)"
+  [[ "$STT" == "elevenlabs" && -z "$(envval ELEVENLABS_API_KEY)" ]] && bad "STT_BACKEND=elevenlabs needs ELEVENLABS_API_KEY"
+  [[ "$LLMB" == "elevenlabs" && -z "$(envval ELEVENLABS_AGENT_ID)" ]] && warn "LLM_BACKEND=elevenlabs needs ELEVENLABS_AGENT_ID: fixed sentences are used instead"
   [[ "$STT" == "whisper" ]] && ! ls models/whisper >/dev/null 2>&1 && bad "STT_BACKEND=whisper but models/whisper is empty: bash scripts/download_whisper.sh (internet)"
   [[ "$LLMB" == "claude" && -z "$(envval LLM_API_KEY)" ]] && warn "LLM_BACKEND=claude but LLM_API_KEY is empty: fixed sentences are used instead"
   [[ -z "$(envval N8N_WEBHOOK_URL)" ]] && warn "no N8N_WEBHOOK_URL: the family alert is only simulated (the screen says so). Do not claim a real call"
@@ -90,6 +92,11 @@ if [[ "$MOCK" == 0 ]]; then
       todo "Phone: open the OpenWearables app, connect the earphone, switch the Network Connector on, keep the screen on"
     fi
   fi
+fi
+
+if [[ "$MOCK" == 1 ]]; then
+  export STT_BACKEND=mock LLM_BACKEND=templates
+  TTS=mock
 fi
 
 echo "== 4. parts (hub.doctor)"
@@ -122,10 +129,6 @@ if [[ "$NOPREBAKE" == 0 && "$TTS" == "elevenlabs" && -n "$(envval ELEVENLABS_API
   echo "$OUT" | grep -q "FAIL" && warn "some sentences are not cached (no internet?): they need the cloud during the demo"
 else echo "  skipped"; fi
 
-echo "== 7. clean start"
-if pgrep -f "python.* -m hub" >/dev/null 2>&1; then pkill -f "python.* -m hub"; sleep 1; ok "stopped an old hub"; fi
-[[ "$IS_MAC" == 0 ]] && pkill -f "chromium.*--kiosk" 2>/dev/null
-if [[ "$REMINDERS" == 0 ]]; then mkdir -p models; echo "[]" > models/reminders_demo.json; export REMINDERS_FILE="$PWD/models/reminders_demo.json"; ok "reminders off, nothing fires mid-pitch (--with-reminders to keep them)"; fi
 
 echo
 echo "================ SUMMARY: $BAD problem(s), $WARN warning(s) ================"
@@ -146,9 +149,14 @@ if [[ "$BAD" -gt 0 && "$YES" == 0 ]]; then
   else echo "problems and no terminal: not started (use --yes)"; exit 1; fi
 fi
 
+echo "== 7. clean start"
+if pgrep -f "python.* -m hub" >/dev/null 2>&1; then pkill -f "python.* -m hub"; sleep 1; ok "stopped an old hub"; fi
+[[ "$IS_MAC" == 0 ]] && pkill -f "chromium.*--kiosk" 2>/dev/null
+if [[ "$REMINDERS" == 0 ]]; then mkdir -p models; echo "[]" > models/reminders_demo.json; export REMINDERS_FILE="$PWD/models/reminders_demo.json"; ok "reminders off, nothing fires mid-pitch (--with-reminders to keep them)"; fi
+
 ARGS=()
 if [[ "$MOCK" == 1 ]]; then ARGS+=(--mock); else [[ -n "$PHONE" ]] && ARGS+=(--phone "$PHONE"); fi
 [[ "$NOOAK" == 1 || "$MOCK" == 1 && "$IS_MAC" == 1 ]] && ARGS+=(--no-oak)
-[[ "$STT" == "whisper" && "$MOCK" == 0 ]] && ARGS+=(--listen)
+[[ "$MOCK" == 0 && ( "$STT" == "whisper" || "$STT" == "elevenlabs" ) ]] && ARGS+=(--listen)
 echo "== starting: scripts/run_station.sh ${ARGS[*]}"
 exec scripts/run_station.sh "${ARGS[@]}"
