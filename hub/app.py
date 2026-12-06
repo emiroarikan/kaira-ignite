@@ -221,7 +221,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     sources += [("mock room", scene.run)] if scene else []
     if not mock and not oak:
         log.warning("camera: none (--live without --oak): no eyes following, no describe or find")
-    camera = None
+    camera = camera_depth = None
     context_frame = None
     if oak:
         from vision.oak import OakPresence
@@ -232,9 +232,10 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
             context_frame = detector.context_frame
         sources.append(("camera", detector.run))
         camera = lambda: detector.latest_jpeg  # noqa: E731
+        camera_depth = lambda: detector.latest_depth_jpeg  # noqa: E731
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
     ui = UiServer(on_action=on_action, debug=True, on_debug=MockInjector(bus, earable, presence, scene, reminders), camera=camera,
-                  on_say=on_say)
+                  on_say=on_say, camera_depth=camera_depth)
     if oak:
         detector.wanted = lambda: ui.camera_viewers > 0  # draw and encode the preview only while someone watches
     runner = web.AppRunner(ui.app)
