@@ -33,9 +33,13 @@ models/
 
 # Local hackathon extras (not part of the deliverable)
 screensaver.html
+hardware/hardware-order-form.md
 
 # depth_scan.py captures (rough part scans, regenerate any time)
 hardware/scans/
 
 # slice_core_one.py output (G-code and print projects, regenerate any time)
 hardware/print/
+
+# sliced print files (regenerate with hardware/slice_core_one.py)
+*.bgcode

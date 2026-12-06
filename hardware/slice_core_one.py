@@ -5,8 +5,8 @@
 
 Needs PrusaSlicer in /Applications (brew install --cask prusaslicer). Turns each STL into its print
 orientation (shell face down, cover flat with the posts up), centres it on the 250 x 220 bed, and slices it
-with Prusa's own Core One settings and Generic PLA, with automatic supports under every overhang
-(--supports buildplate: only supports that stand on the sheet). Writes to hardware/print/ (gitignored):
+with Prusa's own Core One settings and Generic PLA, with supports on the build plate only (the rounded face
+rim touches the sheet). Writes to hardware/print/ (gitignored):
 
     <part>_<nozzle>.bgcode   copy to the printer's USB stick and print
     <part>_<nozzle>.3mf      PrusaSlicer project with the same settings, to check or change on a laptop
@@ -74,7 +74,7 @@ def resolve(secs, kind: str, name: str) -> dict[str, str]:
     return out
 
 
-def write_config(secs, printer: str, print_: str, filament: str, path: str, everywhere: bool) -> None:
+def write_config(secs, printer: str, print_: str, filament: str, path: str) -> None:
     cfg: dict[str, str] = {}
     for kind, name in (("printer", printer), ("print", print_), ("filament", filament)):
         r = resolve(secs, kind, name)
@@ -83,8 +83,7 @@ def write_config(secs, printer: str, print_: str, filament: str, path: str, ever
             r.pop(k, None)
         cfg.update(r)
     cfg["support_material"] = "1"
-    cfg["support_material_auto"] = "1"
-    cfg["support_material_buildplate_only"] = "0" if everywhere else "1"
+    cfg["support_material_buildplate_only"] = "1"
     with open(path, "w") as f:
         f.writelines(f"{k} = {v}\n" for k, v in cfg.items())
 
@@ -118,9 +117,6 @@ def gcode_info(path: str) -> tuple[str, str]:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--supports", choices=("everywhere", "buildplate"), default="everywhere",
-                    help="everywhere (default): auto supports under every overhang, inside the box too; "
-                         "buildplate: only supports that stand on the sheet")
     ap.add_argument("--nozzle", choices=sorted(NOZZLES), default="hf",
                     help="hf: 0.4 high-flow (default), std: plain 0.4. Check the printer's nozzle")
     args = ap.parse_args(argv)
@@ -134,7 +130,7 @@ def main(argv=None) -> int:
         oriented = os.path.join(OUT, f"{part}_oriented.stl")
         size = orient(os.path.join(STL, f"{part}.stl"), oriented, deg)
         cfg = os.path.join(OUT, f"{part}_{args.nozzle}.ini")
-        write_config(secs, printer, prints[part], filament, cfg, args.supports == "everywhere")
+        write_config(secs, printer, prints[part], filament, cfg)
         base = os.path.join(OUT, f"{part}_{args.nozzle}")
         for flag, ext in (("--export-gcode", ".bgcode"), ("--export-3mf", ".3mf")):
             res = subprocess.run([SLICER, "--load", cfg, "--dont-arrange", flag, "-o", base + ext, oriented],
