@@ -75,3 +75,44 @@ def test_followup_gets_one_recent_chat_exchange():
         0
     ]
     assert "daisies" not in later.context
+
+
+def test_visual_fallback_uses_recent_questions_and_then_returns_to_text_chat():
+    b = Brain(BrainConfig(llm=True, vision_llm=True))
+    t = 90
+    for question in (
+        "Tell me a fun fact",
+        "Can you tell me a joke",
+        "Can you talk about dogs",
+        "How is the weather",
+    ):
+        request = asked(b.handle(UserUtterance(ts=t, text="Kaira, " + question)))[0]
+        b.handle(
+            LlmReply(
+                ts=t + 1,
+                ref=request.ref,
+                kind="chat",
+                text="Here is an answer.",
+                from_model=True,
+            )
+        )
+        t += 2
+    first = asked(b.handle(UserUtterance(ts=t, text="Kaira, find my eyeglasses")))[0]
+    assert first.kind == "vision"
+    assert (
+        "tell me a joke" in first.context and "tell me a fun fact" not in first.context
+    )
+    b.handle(
+        LlmReply(
+            ts=t + 1,
+            ref=first.ref,
+            kind="vision",
+            text="The eyeglasses are on the right.",
+            from_model=True,
+        )
+    )
+    follow = asked(b.handle(UserUtterance(ts=t + 2, text="What color are they?")))[0]
+    assert follow.kind == "vision" and "find my eyeglasses" in follow.context
+    chat = asked(b.handle(UserUtterance(ts=t + 3, text="Tell me a joke")))[0]
+    assert chat.kind == "chat"
+    assert not asked(b.handle(UserUtterance(ts=t + 4, text="Help!")))

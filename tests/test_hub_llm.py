@@ -18,7 +18,15 @@ class FakeConn:
         self.answers, self.sent, self.closed = list(answers), [], False
 
     def request(self, method, path, body=None, headers=None):
-        self.sent.append((method, path, json.loads(body), headers))
+        content_type = headers.get("content-type", headers.get("Content-Type", ""))
+        self.sent.append(
+            (
+                method,
+                path,
+                body if content_type.startswith("multipart/") else json.loads(body),
+                headers,
+            )
+        )
 
     def getresponse(self):
         a = self.answers.pop(0)
@@ -163,3 +171,61 @@ def test_elevenlabs_failed_turns_mean_fallback_and_config_errors_are_clear(monke
     monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
     with pytest.raises(ValueError, match="AGENT_ID"):
         get_llm("elevenlabs")
+
+
+def test_elevenlabs_vision_sends_one_frame_and_recent_context_to_the_vision_agent():
+    from hub.llm import ElevenLabsLLM
+
+    conns, factory = eleven(
+        [
+            (200, {"conversation_id": "image_turn"}),
+            (200, {"file_id": "image_1"}),
+            (
+                200,
+                {
+                    "status": "completed",
+                    "output": [
+                        {"role": "agent", "text": "The glasses are on the right."}
+                    ],
+                },
+            ),
+        ]
+    )
+    llm = ElevenLabsLLM(
+        api_key="k",
+        agent_id="text",
+        vision_agent_id="vision",
+        connection_factory=factory,
+    )
+    request = req(kind="vision", text="Where are the glasses?")
+    assert llm.reply(request) is None and not conns
+    request.frame = b"jpeg data"
+    assert llm.reply(request) == "The glasses are on the right."
+    create, upload, turn = conns[0].sent
+    assert create[2]["agent"]["agent_id"] == "vision"
+    assert (
+        upload[1].endswith("/image_turn/files") and upload[2].count(b"jpeg data") == 1
+    )
+    assert upload[3]["content-type"].startswith("multipart/form-data; boundary=")
+    text, file = turn[2]["input"][0]["content"]
+    assert "It is Sunday." in text["text"] and "Where are the glasses?" in text["text"]
+    assert file == {"type": "file", "source": {"type": "file_id", "file_id": "image_1"}}
+
+
+async def test_a_missing_camera_frame_uses_the_local_fallback():
+    class Unexpected:
+        def reply(self, request):
+            pytest.fail("A vision request without a recent frame should stay local")
+
+    requests, replies = asyncio.Queue(), asyncio.Queue()
+    task = asyncio.create_task(
+        serve(Unexpected(), requests, replies.put_nowait, context_frame=lambda: None)
+    )
+    try:
+        requests.put_nowait(req(kind="vision"))
+        reply = await asyncio.wait_for(replies.get(), 1)
+        assert not reply.from_model and reply.text == SORRY
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task

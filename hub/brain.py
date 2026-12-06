@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 import math
 import statistics
+import re
 import time
 from collections import deque
 from dataclasses import dataclass, replace
@@ -61,6 +62,12 @@ ALIASES = {"phone": "cell phone", "mobile": "cell phone", "mobile phone": "cell 
            "smartphone": "cell phone", "television": "tv", "telly": "tv", "table": "dining table",
            "plant": "potted plant", "sofa": "couch", "mug": "cup", "glass": "wine glass",
            "controller": "remote", "remote control": "remote", "tv remote": "remote"}
+_VISUAL_QUESTION = re.compile(
+    r"\b(can you see|what do you see|do you see|look at|look around|in front|around here|beside|next to"
+    r"|on the (table|desk|floor|shelf|counter|wall)|colou?r|what .*look like)\b"
+)
+_VISUAL_FOLLOWUP = re.compile(r"\b(it|they|them|that|one)\b|\b(what else|which side)\b")
+
 # What the detector (YOLO, COCO classes) can recognise at all. Anything else (keys, glasses, tablets) it can
 # never see, so "find" must not promise to remember it.
 COCO = {"person", "bicycle", "car", "motorcycle", "airplane", "bus", "train", "truck", "boat", "traffic light",
@@ -162,7 +169,8 @@ class BrainConfig:
     scene_fresh_s: float = 5.0       # older camera snapshots do not count as "now"
     scene_min_conf: float = 0.5
     person_name: str = ""            # PERSON_NAME: greetings use it ("Good morning, Anna!")
-    llm: bool = False                # a language model rewords describe answers and answers small talk (hub/llm.py)
+    llm: bool = False  # a language model rewords describe answers and answers small talk (hub/llm.py)
+    vision_llm: bool = False  # an image-capable agent answers visual fallback questions
     scene_max_objects: int = 10      # on the screen's map
     scene_say_max: int = 4           # said aloud: the nearest few, a long list is hard to follow
     hfov_deg: float = guide.HFOV_DEG  # OAK-D Lite colour camera, for the metric position of things
@@ -208,7 +216,10 @@ class Brain:
         self.world = WorldModel(WorldConfig(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
         self._moved_said = 0.0
         self._listen_until = 0.0
-        self._last_chat: tuple[float, str, str] | None = None
+        self._last_chat: tuple[float, str, str] | None = (
+            None  # time, request kind, reply
+        )
+        self._recent_questions: deque[tuple[float, str]] = deque(maxlen=3)
         self._head: Optional[tuple[float, float]] = None            # (ts, yaw_deg) from the earphone
         self._anchor: Optional[tuple[float, float, float]] = None   # (facing angle rad, yaw_deg, ts) when aligned
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
@@ -379,8 +390,8 @@ class Brain:
             return []
         log.info("heard (%s): %s", i.kind, u.text)
         k = i.kind
-        if k != "unknown" or not self.expecting_reply(now):
-            self._last_chat = None
+        if k not in ("unknown", "find", "describe") or not self.expecting_reply(now):
+            self._clear_dialogue()
         if k == "help":
             return [] if alert else self._ask_for_help(now)
         if k == "call" or (k == "yes" and self.mode == "fall_alert"):
@@ -406,7 +417,10 @@ class Brain:
                 self._enter_quietly("ok", now)
             if self.mode != "ok":
                 return self._say(now, "Let's finish this first. Tap I'm okay when you're ready.", "listening")
-            return self._act(UiAction(ts=now, action=k, target=i.target))
+            out = self._act(UiAction(ts=now, action=k, target=i.target))
+            if k in ("describe", "find"):
+                self._recent_questions.append((now, i.text[:320]))
+            return out
         if k == "wake":
             return self._say(now, self._vary("wake", WAKE_REPLIES), "listening")
         if k == "greeting":
@@ -414,15 +428,23 @@ class Brain:
         if k in ("yes", "okay"):
             return []  # nothing was asked: a plain "okay" after an answer needs no reply
         if self.cfg.llm and self.mode in ("ok", "describe", "find") and i.text:
-            return [self._ask_llm(now, "chat", i.text, SORRY, "happy", self._chat_context(now))]
+            kind = "vision" if self._needs_frame(i.text, now) else "chat"
+            fallback = (
+                "I can't confirm that from my camera right now."
+                if kind == "vision"
+                else SORRY
+            )
+            request = self._ask_llm(
+                now, kind, i.text, fallback, "happy", self._chat_context(now)
+            )
+            self._recent_questions.append((now, i.text[:320]))
+            return [request]
         return self._say(now, SORRY, "listening")
 
     # ---- language model (hub/llm.py): asked, then the reply comes back as an LlmReply ----
     def _ask_llm(self, now: float, kind: str, text: str, fallback: str, expr: str, context: str = "") -> LlmRequest:
         self._llm_ref += 1
         self._llm_wait = {"ref": self._llm_ref, "kind": kind, "since": self._mode_since, "expr": expr}
-        if kind == "chat":
-            self._llm_wait["question"] = text
         return LlmRequest(ts=now, ref=self._llm_ref, kind=kind, text=text, fallback=fallback, context=context)
 
     def _llm_reply(self, r: LlmReply) -> list:
@@ -436,18 +458,40 @@ class Brain:
                 return []
             self._answer = r.text  # the screen shows the words that are spoken
         elif r.from_model:
-            self._last_chat = (r.ts, w["question"][:320], r.text[:320])
+            self._last_chat = (r.ts, w["kind"], r.text[:320])
         return self._say(r.ts, r.text, w["expr"])
+
+    def _clear_dialogue(self) -> None:
+        self._last_chat = None
+        self._recent_questions.clear()
+
+    def _needs_frame(self, text: str, now: float) -> bool:
+        if not self.cfg.vision_llm:
+            return False
+        previous = self._last_chat
+        return bool(
+            _VISUAL_QUESTION.search(text)
+            or (
+                previous
+                and previous[1] == "vision"
+                and now - previous[0] <= 2 * self.cfg.listen_window_s
+                and _VISUAL_FOLLOWUP.search(text)
+            )
+        )
 
     def _chat_context(self, now: float) -> str:
         t = time.localtime(now)
         parts = [f"It is {time.strftime('%A %-d %B, %H:%M', t)}."]
+        max_age = 2 * self.cfg.listen_window_s
+        recent = [
+            text for ts, text in self._recent_questions if 0 <= now - ts <= max_age
+        ]
+        if recent:
+            parts.append("Recent user requests, oldest first: " + " / ".join(recent))
         if self._last_chat is not None:
-            ts, question, answer = self._last_chat
-            if now - ts <= 2 * self.cfg.listen_window_s:
-                parts.append(
-                    f'The last exchange was: person: "{question}"; Kaira: "{answer}".'
-                )
+            ts, _, answer = self._last_chat
+            if 0 <= now - ts <= max_age:
+                parts.append(f'Kaira last replied: "{answer}".')
         if self.cfg.person_name:
             parts.append(f"The person's name is {self.cfg.person_name}.")
         seen = sorted({friendly(x.label) for x in self.world.things(now) if self.world.visible(x, now)
@@ -498,7 +542,7 @@ class Brain:
         if self.mode in ("describe", "find", "stress", "breathing"):
             self._enter_quietly("ok", now)
         self._listen_until = 0.0  # the conversation is over: back to the wake word
-        self._last_chat = None
+        self._clear_dialogue()
         self._expr_until = 0.0
         self._llm_wait = None     # and a reworded answer still on its way is not said
         return [SpeakRequest(ts=now, text="", priority="urgent", interrupt=True), self._ui(now)]
@@ -702,6 +746,17 @@ class Brain:
             words = [f"{_with_article(friendly(t.label))}" + (f" {_rel(t)} the {friendly(t.near)}" if t.near else "")
                      for t in r]
             text += " Out of sight, I remember " + " and ".join(words) + "."
+        if self.cfg.vision_llm and not in_view:
+            return [
+                self._ask_llm(
+                    now,
+                    "vision",
+                    "What can you see around me?",
+                    text,
+                    "listening",
+                    self._chat_context(now),
+                )
+            ]
         if self.cfg.llm and in_view:  # a prebaked lead-in now; the reworded answer follows (or the template, if slow)
             out = self._enter("describe", now, LOOK_LEAD_IN, expr="listening", answer=text, scene=self._map(now))
             return out + [self._ask_llm(now, "describe", text, text, "listening")]
@@ -717,12 +772,30 @@ class Brain:
         name = friendly(label)
         mem = self.world.best(label)
         self._find_id = mem.id if mem is not None else None
-        if mem is None and label not in COCO:
-            text = f"I'm sorry, I can't recognise your {name} yet. I can look for things like a phone, a cup or a remote."
-            return self._say(now, text, "listening")
         if mem is None:
-            text = (f"I haven't seen your {name} yet. If you hold it up in front of me, "
-                    "I'll remember where it is.")
+            if label not in COCO:
+                text = f"I'm sorry, I can't recognise your {name} yet. I can look for things like a phone, a cup or a remote."
+            else:
+                text = (
+                    f"I haven't seen your {name} yet. If you hold it up in front of me, "
+                    "I'll remember where it is."
+                )
+            if self.cfg.vision_llm:
+                question = (
+                    f"Can you see my {name}? Where is it relative to something visible?"
+                )
+                return [
+                    self._ask_llm(
+                        now,
+                        "vision",
+                        question,
+                        text,
+                        "listening",
+                        self._chat_context(now),
+                    )
+                ]
+            if label not in COCO:
+                return self._say(now, text, "listening")
             return self._enter("find", now, text, expr="listening", answer=text, pointer=None)
         vx, age = -self.world.image_x(mem), max(0.0, now - mem.ts)
         rel = self._person_relative(now, mem)
@@ -871,7 +944,8 @@ class Brain:
         """Change the mode without speaking (a looking screen runs out); the next tick shows it."""
         log.info("mode %s -> %s", self.mode, mode)
         self.mode, self._mode_since = mode, now
-        self._last_chat = None
+        if mode in ("breathing", "stress", "fall_alert", "calling"):
+            self._clear_dialogue()
         self._answer = self._scene_ui = self._pointer_ui = None
         self._guide = None
 
@@ -882,7 +956,8 @@ class Brain:
             # cut off before the person answered (a fall, stress, a new question): it comes back later
             self._snoozed.append((now + self.cfg.reminder_snooze_s, replace(self._asked[1], clock=None)))
         self.mode, self._mode_since = mode, now
-        self._last_chat = None
+        if mode in ("breathing", "stress", "fall_alert", "calling"):
+            self._clear_dialogue()
         self._answer, self._scene_ui, self._pointer_ui = answer, scene, pointer
         self._guide = None
         self._reminder_text = None  # a reminder is only shown in mode ok

@@ -64,17 +64,20 @@ class HeadOrientation:
     mag_ok: bool = False  # compass correction active
 
 # hub -> llm -> hub: the scoped language model (hub/llm.py, D-018, LLM_BACKEND=templates|elevenlabs|claude|mock). Only two
-# kinds: "describe" rewords the template answer about the room (the facts stay), "chat" answers speech the rules do not
-# understand. Never help, fall, call, find, reminders or numbers. The reply is the model's words, or `fallback` when the
-# model is off, slower than LLM_TIMEOUT_S (1.5 s) or fails. Only the newest request is said; "stop" or a mode change drops it.
+# text request kinds: "describe" rewords the factual template and "chat" answers unmatched speech. An optional
+# "vision" fallback accepts a fresh JPEG with a room question or a request for an object the hub has not seen.
+# Help, falls, calls, reminders, heart-rate values and metric guidance stay with the hub.
+# The hub uses the fallback if the model fails or exceeds its deadline. Vision gets at least five seconds.
+# The hub drops older replies when the user asks a newer question, says "stop", or changes mode.
 @dataclass
 class LlmRequest:
     ts: float
     ref: int              # comes back in the reply
-    kind: str             # "describe" | "chat"
+    kind: str             # "describe" | "chat" | "vision"
     text: str             # describe: the template answer; chat: what the person said
     fallback: str         # said instead when there is no model answer in time
-    context: str = ""     # chat: time, name, what is in view and the last exchange during a follow-up
+    context: str = ""     # chat/vision: recent dialogue and room context
+    frame: bytes | None = None  # vision: one recent JPEG, attached just before the request
 
 @dataclass
 class LlmReply:

@@ -192,6 +192,7 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     reminders = ReminderSchedule.from_file()
     llm = _make_llm(llm_backend)
     cfg.llm = llm is not None
+    cfg.vision_llm = oak and not mock and bool(getattr(llm, "vision_agent_id", ""))
     bus, brain = Bus(), Brain(cfg, reminders)
     if phone_url:
         earable = PhoneEarable(phone_url, bus.publish, publish_fall=bus.publish, publish_heading=bus.publish,
@@ -221,10 +222,14 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     if not mock and not oak:
         log.warning("camera: none (--live without --oak): no eyes following, no describe or find")
     camera = None
+    context_frame = None
     if oak:
         from vision.oak import OakPresence
 
         detector = OakPresence(bus.publish, preview=True)
+        if cfg.vision_llm:
+            detector.capture_context = True
+            context_frame = detector.context_frame
         sources.append(("camera", detector.run))
         camera = lambda: detector.latest_jpeg  # noqa: E731
         log.info("vision: OAK-D person detection, the eyes follow the closest person; camera view at /camera")
@@ -257,7 +262,12 @@ async def run(mock: bool, host: str, port: int, cfg: BrainConfig, replay: bool =
     if llm is not None:
         q_llm = bus.subscribe(LlmRequest)
         timeout = float(os.environ.get("LLM_TIMEOUT_S", "1.5"))
-        loops.append(("language model", lambda: llm_serve(llm, q_llm, bus.publish, timeout)))
+        loops.append(
+            (
+                "language model",
+                lambda: llm_serve(llm, q_llm, bus.publish, timeout, context_frame),
+            )
+        )
     memory = os.environ.get("WORLD_FILE", "data/world.json") if oak else ""  # the mock room is not remembered
     if memory:
         n = brain.world.load(Path(memory))
