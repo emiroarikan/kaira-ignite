@@ -392,7 +392,7 @@ class WorldModel:
         width) and the depths agree, so it is not just in front of or behind it."""
         if t.box is None or f.box is None or f.pos() is None or t.distance_m is None:
             return False
-        tx0, ty0, tx1, ty1 = t.box
+        tx0, _, tx1, ty1 = t.box
         fx0, fy0, fx1, fy1 = f.box
         cx = (tx0 + tx1) / 2
         return (fx0 <= cx <= fx1 and fy0 - 0.03 <= ty1 <= fy0 + 0.6 * (fy1 - fy0)

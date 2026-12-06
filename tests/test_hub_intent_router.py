@@ -143,3 +143,13 @@ def test_the_listener_gives_the_brain_the_repaired_text(monkeypatch):
 
     msg = asyncio.run(go())
     assert msg.text == "kaira what's around me" and ui.heard == ["Kaira, watch around me"]
+
+
+def test_a_router_that_raises_gives_back_the_text_as_heard():
+    from hub.intent_router import Refiner
+
+    class Broken:
+        def route(self, text):
+            raise RuntimeError("boom")
+
+    assert Refiner(Broken()).refine("Kaira, less around me") == "Kaira, less around me"

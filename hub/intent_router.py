@@ -166,7 +166,11 @@ class Refiner:
         i = parse(text)
         if i.kind != "unknown" or not i.text:
             return text
-        said = self.router.route(i.text)
+        try:
+            said = self.router.route(i.text)
+        except Exception:  # noqa: BLE001 - a broken router must never swallow what the person said
+            log.exception("intent router failed for %r: using the text as heard", text)
+            return text
         if not said:
             return text
         new = ("kaira " if i.addressed else "") + said

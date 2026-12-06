@@ -216,6 +216,7 @@ class Brain:
         self.world = WorldModel(WorldConfig.from_env(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
         self._moved_said = 0.0
         self._listen_until = 0.0
+        self._reply_wanted = False  # the last sentence asked something: its end (re)opens the reply window
         self._last_chat: tuple[float, str, str] | None = (
             None  # time, request kind, reply
         )
@@ -459,7 +460,8 @@ class Brain:
             self._answer = r.text  # the screen shows the words that are spoken
         elif r.from_model:
             self._last_chat = (r.ts, w["kind"], r.text[:320])
-        return self._say(r.ts, r.text, w["expr"])
+        # the fallback "Sorry, I didn't catch that" asks nothing (same as the rules' own sorry)
+        return self._say(r.ts, r.text, w["expr"], listen=r.from_model or w["kind"] != "chat")
 
     def _clear_dialogue(self) -> None:
         self._last_chat = None
@@ -542,6 +544,7 @@ class Brain:
         if self.mode in ("describe", "find", "stress", "breathing"):
             self._enter_quietly("ok", now)
         self._listen_until = 0.0  # the conversation is over: back to the wake word
+        self._reply_wanted = False
         self._clear_dialogue()
         self._expr_until = 0.0
         self._llm_wait = None     # and a reworded answer still on its way is not said
@@ -550,7 +553,7 @@ class Brain:
     def speech_finished(self, now: float) -> None:
         """The speaker finished a sentence: the reply window starts now, not when the sentence was asked for
         (a long answer, or one that waited behind another, would otherwise use up the window while playing)."""
-        if self._listen_until:
+        if self._reply_wanted and self._listen_until:
             self._listen_until = max(self._listen_until, now + self.cfg.listen_window_s)
 
     def _ask_for_help(self, now: float) -> list:
@@ -966,6 +969,7 @@ class Brain:
         if mode != "breathing":
             self._relax_until = None
         self._listen_until = now + self.cfg.listen_window_s
+        self._reply_wanted = True
         self._asked = None
         if expr:
             return self._say(now, say, expr, urgent)
@@ -977,6 +981,7 @@ class Brain:
         asks nothing (a greeting, "you're welcome", "sorry I didn't catch that"): it must not open the reply window,
         or the next bit of room talk is taken for an answer and gets a reply of its own."""
         self._expr, self._expr_until = expr, now + self.cfg.expression_s
+        self._reply_wanted = listen
         if listen:
             self._listen_until = now + self.cfg.listen_window_s  # the person may answer without the wake word
         self._asked = None  # a new sentence replaces the open question (the caller sets a new one)

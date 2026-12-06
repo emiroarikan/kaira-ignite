@@ -197,3 +197,31 @@ def test_garbled_check_in_does_not_trigger_a_fall():
     assert say(b, 100, "Help, am I?") == []
     assert "heart" in spoken(say(b, 101, "Kaira, help, am I?"))
     assert mode(say(b, 102, "Help!")) == "fall_alert"
+
+
+def test_a_sentence_that_asks_nothing_does_not_reopen_the_window_when_it_ends():
+    """speech_finished used to reopen the window after ANY sentence once a window had ever been open (the old,
+    expired `_listen_until` was still truthy): a greeting then made the next bit of room talk an "answer"."""
+    from hub.messages import PresenceEvent
+
+    b = Brain(CFG)
+    say(b, 100, "Kaira")                                    # a window, long over by 200
+    b.speech_finished(103)
+    b.handle(PresenceEvent(ts=200, x=0.0))                   # "Good ..., it's lovely to see you": asks nothing
+    b.speech_finished(204)
+    assert b.expecting_reply(206) is False
+    assert say(b, 206, "so anyway") == []
+
+
+def test_the_chat_fallback_sorry_does_not_open_the_reply_window():
+    """The model was slow, so "Sorry, I didn't catch that" is said instead: like the rules' own "sorry" it asks
+    nothing, and room talk after it must not get a reply."""
+    from hub.brain import SORRY
+    from hub.messages import LlmReply, LlmRequest
+
+    b = Brain(BrainConfig(llm=True, listen_window_s=12))
+    req = [m for m in say(b, 100, "Kaira, tell me a joke") if isinstance(m, LlmRequest)][0]
+    assert req.fallback == SORRY
+    b.handle(LlmReply(ts=102, ref=req.ref, kind="chat", text=SORRY, from_model=False))
+    b.speech_finished(103)
+    assert b.expecting_reply(104) is False
