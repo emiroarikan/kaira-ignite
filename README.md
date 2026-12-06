@@ -2,7 +2,7 @@
 
 Built at the KA:IGNITE hardware hackathon (KIT nova, Karlsruhe, 4-6 December 2026), Personal Companion track.
 
-KAIRA is a small station for the living room, and the companion on its screen is called Jonathan. The person wears an OpenEarable 2.0 earphone that measures heart rate and head motion. A camera on the station sees the room. A Jetson Orin Nano combines both, decides what is going on, and talks to the person through a speaker and a small robot face on a 7" touchscreen. It greets them, tells them how their heart is doing, says what is around them and where their phone is, talks them through a breathing exercise when they get stressed, and asks "Are you alright?" when they fall, then alerts a family member if nobody answers.
+KAIRA is a small station for the living room, and the companion on its screen is called Jonathan. The person wears an OpenEarable 2.0 earphone that measures heart rate and head motion. A camera on the station sees the room. A Jetson Orin Nano combines both, decides what is going on, and talks to the person through their phone and a small robot face on a 7" touchscreen. It greets them, tells them how their heart is doing, says what is around them and where their phone is, talks them through a breathing exercise when they get stressed, and asks "Are you alright?" when they fall, then alerts a family member if nobody answers.
 
 Status and tasks: [PROGRESS.md](PROGRESS.md). Settled choices: [DECISIONS.md](DECISIONS.md).
 
@@ -24,14 +24,14 @@ Medication reminders and free small talk ("Jonathan, tell me something nice") al
 flowchart LR
     E["OpenEarable 2.0<br/>PPG, IMU"] -->|BLE| P["Android phone<br/>OpenWearables app<br/>WebSocket relay"]
     P -->|"heart rate, motion<br/>ws :8765"| H
-    P -->|"microphone audio<br/>https :8443"| H
+    P <-->|"microphone in, speech out<br/>https :8443"| H
     C["OAK-D Lite<br/>detection + stereo depth"] -->|USB| H
     subgraph J["Jetson Orin Nano (the station)"]
         H["hub<br/>state machine, safety rules,<br/>room model"]
         H --> UI["ui<br/>7 inch kiosk page"]
-        H --> V["voice<br/>speaker output"]
+        H --> V["voice<br/>speech to the phone"]
     end
-    V --> S["Hama E80 speaker"]
+    V -->|"WAV over the mic page socket"| P
     H <-->|"speech text, chat,<br/>one camera frame"| EL["ElevenLabs cloud<br/>Scribe STT, Flash TTS,<br/>agent (Qwen), vision agent (Gemini)"]
     H -->|"help alert"| N["n8n webhook<br/>Telegram"]
     EL -.->|"offline: Whisper, Piper,<br/>cached sentences"| H
@@ -41,7 +41,7 @@ flowchart LR
 - **Microphone**: the phone is also the station's microphone. A page served by the station over HTTPS (`:8443`) streams the phone's mic to the Jetson (D-019).
 - **Camera**: the OAK-D Lite runs person and object detection on its own chip and gives stereo depth. `vision/` turns that into presence, a scene snapshot, and camera falls. `/camera` on the station shows the detection view and the depth view.
 - **Hub**: one asyncio event loop with a state machine (`hub/`). Stress, fall, calling for help and all numbers are plain rules. A room model keeps where things were last seen, and the radar and descriptions show only confident detections (D-026).
-- **Voice**: ElevenLabs Scribe streams speech to text, ElevenLabs Flash speaks, and a scoped ElevenLabs agent running Qwen handles chat and rewords descriptions. A separate Gemini agent gets one camera frame for visual questions. Offline fallbacks: Whisper (speech to text), Piper (text to speech), and a cache of every sentence already spoken (`models/tts_cache/`), which `scripts/prebake_voice.py` fills ahead of time. Speech comes out of the station speaker, not the earphone (D-020).
+- **Voice**: ElevenLabs Scribe streams speech to text, ElevenLabs Flash speaks, and a scoped ElevenLabs agent running Qwen handles chat and rewords descriptions. A separate Gemini agent gets one camera frame for visual questions. Offline fallbacks: Whisper (speech to text), Piper (text to speech), and a cache of every sentence already spoken (`models/tts_cache/`), which `scripts/prebake_voice.py` fills ahead of time. Speech plays on the phone: the same page that sends the microphone plays each sentence (`AUDIO_OUTPUT=phone`, D-028). If the page is closed, the relay app plays it on the phone, then the station speaker.
 - **Speech understanding**: rules first. Words the rules do not know can go through an optional intent router (`INTENT_BACKEND`, default `rules`, D-024). Safety words (help, stop, yes, no) are always handled by the rules alone.
 
 Every box has a mock, so the whole story runs without hardware. The modules exchange only the messages in [docs/INTERFACES.md](docs/INTERFACES.md). Wiring and link budget: [docs/setup-schematic.md](docs/setup-schematic.md).
@@ -56,8 +56,8 @@ Borrowed from the hackathon hardware desk (4 Dec 2026) and returned complete. Pa
 | Compute | NVIDIA Jetson Orin Nano Developer Kit (P3766, 9-19 V) |
 | Display | Waveshare 7" HDMI LCD (H), SKU 13857, 1024x600, touch over USB |
 | Camera | Luxonis OAK-D Lite (a WowRobo 2 MP USB camera is unused backup) |
-| Audio | Hama Stereo Speaker E80 on the screen's 3.5 mm jack; the phone is the microphone (a DFRobot SEN0487 is unused) |
-| Phone | An Android phone: earphone relay, hotspot, microphone |
+| Audio | The phone is the microphone and the loudspeaker (D-019, D-028); the Hama E80 speaker and a DFRobot SEN0487 mic are unused |
+| Phone | An Android phone: earphone relay, hotspot, microphone, speaker |
 | Other | Boardoza BNO055 IMU (unused), 64 GB microSD, Sandberg 20000 PD65W powerbank |
 
 The enclosure is our own: two 3D-printed parts (shell and back cover), generated from a Python script. Notes and previews: [hardware/enclosure-duo.md](hardware/enclosure-duo.md).
@@ -107,7 +107,8 @@ Copy `.env.example` to `.env`. It lists every variable with a comment; the impor
 | `ELEVENLABS_VISION_AGENT_ID` | Optional image-capable agent for visual questions. Empty: no camera frame ever leaves the station |
 | `ELEVENLABS_VOICE_ID` | Optional voice choice |
 | `MIC_BACKEND` | `phone` (the phone's browser page), `auto`, `sounddevice`, `arecord`, `none` |
-| `AUDIO_DEVICE`, `AUDIO_PLAYER`, `AUDIO_OUTPUT` | Speaker selection (`kaira` on our Jetson); `AUDIO_OUTPUT=speaker` is the supported setting |
+| `AUDIO_OUTPUT` | Where speech plays: `phone` (the live demo: the phone mic page plays it, needs `MIC_BACKEND=phone`), `speaker` (default, the machine's own speaker), `earphone`, `both` |
+| `AUDIO_DEVICE`, `AUDIO_PLAYER` | The station speaker, if one is used (`kaira` on our Jetson) |
 | `EARABLE_WS_URL` | The phone relay, `ws://<phone-ip>:8765/ws` (the IP changes with each hotspot) |
 | `INTENT_BACKEND` | `rules` (default), `fuzzy`, `gemma` (experimental) |
 | `STT_DEVICE` | Whisper on `cpu` (default), `cuda` or `auto`; see [docs/gpu-speech.md](docs/gpu-speech.md) |
@@ -157,7 +158,7 @@ Vision, the ElevenLabs pipeline and much of the code were written together with 
 - The radar confidence thresholds (D-026) and the intent router (D-024) are untested on the real camera and in a loud room; `gemma` and the GPU speech build (D-025) were written but never run on the Jetson.
 - The 10-minute load test of camera, voice and screen together (T-17) is not done. Offline Whisper on the Jetson CPU can take several seconds per phrase.
 - The camera detects only the 80 COCO kinds (no keys, glasses or pill bottles); open-vocabulary find is an idea (T-35).
-- The phone must keep the OpenWearables app and the microphone page in the foreground; a locked phone screen silences the microphone. The earphone stream drops now and then (T-21).
+- The phone must keep the OpenWearables app and the microphone page in the foreground; a locked phone screen silences the microphone and the voice. The earphone stream drops now and then (T-21).
 - The family alert is a webhook message. No real phone call is placed.
-- Speech does not play in the earphone, because the Android phone has no LE Audio (D-020).
+- Speech plays on the phone, not in the earphone: the Android phone has no LE Audio (D-020). The phone voice (D-028) was tested with Chrome on a Mac playing the phone's part, not yet on the real phone, and it needs the mic page in the foreground.
 - The camera is fixed in the station, so it sees only the room it faces.

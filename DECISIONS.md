@@ -212,6 +212,14 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Decision:** the companion on the screen and its wake word are "Jonathan" (was "Kaira"). The project and repo stay KAIRA. `hub/intent.py` accepts the usual spellings (Johnathan, Jonathon, Jonatan ...) and, so a slip in the demo is not ignored, still the old name and its spellings. The agent prompt (`SYSTEM` in `hub/llm.py`), the Whisper prompt and the Scribe keyterm (`ELEVENLABS_STT_KEYTERMS`, also set by `scripts/test_jetson.sh`) say Jonathan.
 - **Consequence:** the two ElevenLabs agents keep their own system prompts in the ElevenLabs dashboard: change "Kaira" to "Jonathan" there by hand. Internal names stay (`AUDIO_DEVICE=kaira`, `/tmp/kaira_*`, the `kaira-alert` webhook path).
 
+## D-028: Speech plays on the phone, through the microphone page
+- **Date:** 2026-12-06
+- **Status:** accepted (Emirhan, last-minute: no station speaker)
+- **Supersedes:** the speaker part of D-020 (speech still does not go into the earphone)
+- **Decision:** `AUDIO_OUTPUT=phone`. The phone microphone page (D-019) already holds a WebSocket to the station; the station sends each sentence back on it as a WAV file and the page plays it with Web Audio (`voice/phoneout.py`, `voice/phonemic.py`). The player waits as long as the sentence lasts plus 0.3 s, so the station's microphone stays muted while the phone speaks. If no page is connected, the relay app plays it on the phone (`voice/earphone.py`), then the station speaker. `scripts/test_jetson.sh` sets it (`--no-phone-mic` goes back to the speaker).
+- **Why:** the speakers are cancelled; the phone is on the table anyway, already has the page open and the tap that starts the microphone also allows the page to make sound. Bluetooth from the Jetson to a phone is not possible (a phone is not a Bluetooth speaker).
+- **Consequence:** the Chrome page must stay in the foreground (split screen with the relay app): a backgrounded page stops both the microphone and the voice. Phone media volume up. Whole sentences only (no streaming), so a model reply starts a little later than with the ALSA speaker. Tested with headless Chrome on a Mac as the phone; not yet on the real Android phone.
+
 ---
 
 ## Open questions
