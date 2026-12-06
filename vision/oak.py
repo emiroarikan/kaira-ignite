@@ -89,6 +89,8 @@ class OakPresence:
         self.debug_fall = debug_fall
         self.latest_jpeg: bytes | None = None  # preview frame, replaced (never mutated) by the camera thread
         self.wanted: Callable[[], bool] = lambda: True  # is anyone watching the preview? (no: skip drawing and JPEG)
+        self.capture_context = False
+        self._context_jpeg: tuple[float, bytes] | None = None
         self._frames: dict[int, object] = {}
         self.smooth = smooth  # 0: raw position, closer to 1: steadier but slower eyes
         self._x: float | None = None
@@ -212,6 +214,11 @@ class OakPresence:
             self.fall.aspect = width / height
             log.info("OAK camera: network input %dx%d, fall detector aspect %.2f", width, height, self.fall.aspect)
 
+    def context_frame(self) -> bytes | None:
+        """Return one recent unannotated JPEG for a visual question."""
+        frame = self._context_jpeg
+        return frame[1] if frame and time.monotonic() - frame[0] <= 2.5 else None
+
     def _draw(self, frames, msg, person: int) -> None:
         """Pair the detections with the frame they came from (same sequence number) and draw the boxes."""
         import cv2
@@ -224,9 +231,20 @@ class OakPresence:
         if f is None:
             return
         self.note_frame_shape(f.getWidth(), f.getHeight())
-        if not self.wanted():  # nobody has /camera open: save the Jetson's CPU (drawing plus JPEG at 10 fps)
+        preview = self.wanted()
+        now = time.monotonic()
+        context_due = self.capture_context and (
+            self._context_jpeg is None or now - self._context_jpeg[0] >= 1.0
+        )
+        if not preview and not context_due:
             return
         img = f.getCvFrame()
+        if context_due:
+            ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 78])
+            if ok:
+                self._context_jpeg = (now, buf.tobytes())
+        if not preview:
+            return
         h, w = img.shape[:2]
         best = self._biggest_person(msg.detections, person)
         for d in msg.detections:
