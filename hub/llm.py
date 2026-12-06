@@ -17,7 +17,7 @@ Jetson, a kept-open HTTPS connection on one worker thread). Key: LLM_API_KEY or 
 ElevenLabsLLM needs no Anthropic key: it talks to an ElevenLabs agent (created in their dashboard with the Kaira system
 prompt, `SYSTEM` below, and a Claude model chosen there) through the text conversation API (alpha). It uses the
 ELEVENLABS_API_KEY we already have plus ELEVENLABS_AGENT_ID. Each answer gets a fresh conversation, made in advance
-after the previous answer, so one question never sees the history of another.
+after the previous answer. The hub can include one previous chat exchange in a follow-up request.
 """
 from __future__ import annotations
 

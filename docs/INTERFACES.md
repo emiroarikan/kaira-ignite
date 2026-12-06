@@ -63,7 +63,7 @@ class HeadOrientation:
     still: bool = True    # not turning right now
     mag_ok: bool = False  # compass correction active
 
-# hub -> llm -> hub: the scoped language model (hub/llm.py, D-018, LLM_BACKEND=templates|claude|mock). Only two
+# hub -> llm -> hub: the scoped language model (hub/llm.py, D-018, LLM_BACKEND=templates|elevenlabs|claude|mock). Only two
 # kinds: "describe" rewords the template answer about the room (the facts stay), "chat" answers speech the rules do not
 # understand. Never help, fall, call, find, reminders or numbers. The reply is the model's words, or `fallback` when the
 # model is off, slower than LLM_TIMEOUT_S (1.5 s) or fails. Only the newest request is said; "stop" or a mode change drops it.
@@ -74,7 +74,7 @@ class LlmRequest:
     kind: str             # "describe" | "chat"
     text: str             # describe: the template answer; chat: what the person said
     fallback: str         # said instead when there is no model answer in time
-    context: str = ""     # chat: time, the person's name, what is in view
+    context: str = ""     # chat: time, name, what is in view and the last exchange during a follow-up
 
 @dataclass
 class LlmReply:
@@ -196,7 +196,7 @@ class UiState:
 ## Voice backends
 
 ```python
-from typing import Protocol
+from typing import AsyncIterable, Protocol
 
 class TTS(Protocol):
     def synth(self, text: str) -> bytes:
@@ -204,9 +204,13 @@ class TTS(Protocol):
 
 class STT(Protocol):
     def transcribe(self, pcm: "np.ndarray") -> str: ...   # mono float32 -1..1 at 16 kHz -> text ("" for nothing)
+
+class StreamingSTT(Protocol):
+    async def transcribe_stream(self, chunks: "AsyncIterable[np.ndarray]") -> str: ...
+    # stream mono float32 -1..1 at 16 kHz, return only the final text
 ```
 
-Backends: `piper` (default), `espeak`, `kokoro` (to try), `mock`. All run on the Jetson. The backend is chosen by `TTS_BACKEND` / `STT_BACKEND` in `.env`; see DECISIONS.md D-007. Playback stays separate from synthesis, so any backend can play through the station speaker.
+The live demo selects `elevenlabs` for `STT_BACKEND`, `LLM_BACKEND` and `TTS_BACKEND` (D-022). Scribe streams from either microphone source through the listener. Only a final transcript reaches the hub as `UserUtterance`. For speech playback, the station plays uncached ElevenLabs PCM as it arrives on ALSA and keeps a WAV cache. Whisper (`STT_BACKEND=whisper`) and local synthesis such as Piper remain selectable. The mock path runs without credentials.
 
 ## Mock rule
 

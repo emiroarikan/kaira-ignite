@@ -52,3 +52,26 @@ def test_small_talk_goes_to_the_model_but_safety_never_does():
     out = plain.handle(UserUtterance(ts=100, text="Kaira, what day is it today?"))
     assert spoken(out) == [SORRY] and not asked(out)
     assert not asked(plain.handle(UserUtterance(ts=101, text="Kaira, what's around me")))
+
+
+def test_followup_gets_one_recent_chat_exchange():
+    b = brain_with_a_cup()
+    first = asked(b.handle(UserUtterance(ts=93, text="Kaira, tell me about daisies")))[
+        0
+    ]
+    b.handle(
+        LlmReply(
+            ts=94,
+            ref=first.ref,
+            kind="chat",
+            text="Daisies turn toward light.",
+            from_model=True,
+        )
+    )
+    followup = asked(b.handle(UserUtterance(ts=97, text="Do they grow indoors?")))[0]
+    assert "tell me about daisies" in followup.context
+    assert "Daisies turn toward light." in followup.context
+    later = asked(b.handle(UserUtterance(ts=120, text="Kaira, tell me about rabbits")))[
+        0
+    ]
+    assert "daisies" not in later.context

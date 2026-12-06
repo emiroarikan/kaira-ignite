@@ -164,6 +164,14 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** the first version looked generated (cream shell, pastel tiles, coloured background per mode). One accent on black reads calmer, looks closer to a real product, and keeps the text large and high contrast for people with low vision.
 - **Consequence:** only `ui/static/index.html` changed, plus a bundled font file (`ui/static/fonts/Inter-latin-variable.woff2`, 48 KB, SIL Open Font License) so the screen needs no internet. No contract change: the same `UiState`, `UiAction` and expressions as before.
 
+## D-022 — ElevenLabs powers the live voice pipeline
+
+- **Date** 2026-12-06
+- **Status** accepted for this branch
+- **Amends D-015, D-018 and D-019.** The phone or station mic sends 16 kHz mono audio to the hub. The hub streams candidate speech turns to Scribe Live and acts only on final transcripts. The scoped ElevenLabs agent receives chat and scene wording requests. It gets the last exchange during a chat follow-up. The hub applies its wake word, reply window and emergency rules and controls all device actions.
+- **Playback.** ElevenLabs Flash supplies speech to the station speaker. On ALSA, new sentences can play while the PCM arrives. Complete sentences go into the existing WAV cache. The station uses the cached ElevenLabs voice or local synthesis if cloud speech fails before playback.
+- **Configuration and data.** The live demo uses one server-side ElevenLabs key for Scribe, the agent and TTS. Candidate microphone audio goes to ElevenLabs before the hub can check the wake word. The agent also receives the text and context it needs to answer. Use Whisper explicitly for local transcription and the mock for rehearsal without keys or hardware.
+
 ---
 
 ## Open questions

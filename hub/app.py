@@ -140,9 +140,15 @@ def _make_listener(bus: Bus, ui: UiServer, speaker, backend: str, brain: Optiona
 
     log.info("listening: %s speech to text, microphone %s", backend, getattr(mic, "kind", type(mic).__name__))
     # While the station speaks only "stop" gets through (its own voice in the microphone must trigger nothing).
-    return Listener(stt, on_text, on_speech=ui.push_listening,
-                    is_muted=speaker.muted if speaker is not None else (lambda: False), source=mic,
-                    barge_in=lambda text: intent.parse(text).kind == "stop")
+    return Listener(
+        stt,
+        on_text,
+        on_speech=ui.push_listening,
+        is_muted=speaker.muted if speaker is not None else (lambda: False),
+        source=mic,
+        mute_tail_s=0.0,  # the speaker already holds the microphone gate through its echo tail
+        barge_in=lambda text: intent.parse(text).kind == "stop",
+    )
 
 
 def _make_llm(backend: str):

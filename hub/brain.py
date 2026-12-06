@@ -207,7 +207,8 @@ class Brain:
         self._scene: Optional[SceneSnapshot] = None
         self.world = WorldModel(WorldConfig(hfov_deg=self.cfg.hfov_deg, min_conf=self.cfg.scene_min_conf))
         self._moved_said = 0.0
-        self._listen_until = 0.0  # replies without the wake word are accepted until then
+        self._listen_until = 0.0
+        self._last_chat: tuple[float, str, str] | None = None
         self._head: Optional[tuple[float, float]] = None            # (ts, yaw_deg) from the earphone
         self._anchor: Optional[tuple[float, float, float]] = None   # (facing angle rad, yaw_deg, ts) when aligned
         self._answer: Optional[str] = None          # describe / find: what was said, shown in large text
@@ -378,6 +379,8 @@ class Brain:
             return []
         log.info("heard (%s): %s", i.kind, u.text)
         k = i.kind
+        if k != "unknown" or not self.expecting_reply(now):
+            self._last_chat = None
         if k == "help":
             return [] if alert else self._ask_for_help(now)
         if k == "call" or (k == "yes" and self.mode == "fall_alert"):
@@ -418,6 +421,8 @@ class Brain:
     def _ask_llm(self, now: float, kind: str, text: str, fallback: str, expr: str, context: str = "") -> LlmRequest:
         self._llm_ref += 1
         self._llm_wait = {"ref": self._llm_ref, "kind": kind, "since": self._mode_since, "expr": expr}
+        if kind == "chat":
+            self._llm_wait["question"] = text
         return LlmRequest(ts=now, ref=self._llm_ref, kind=kind, text=text, fallback=fallback, context=context)
 
     def _llm_reply(self, r: LlmReply) -> list:
@@ -430,11 +435,19 @@ class Brain:
             if self.mode != "describe":
                 return []
             self._answer = r.text  # the screen shows the words that are spoken
+        elif r.from_model:
+            self._last_chat = (r.ts, w["question"][:320], r.text[:320])
         return self._say(r.ts, r.text, w["expr"])
 
     def _chat_context(self, now: float) -> str:
         t = time.localtime(now)
         parts = [f"It is {time.strftime('%A %-d %B, %H:%M', t)}."]
+        if self._last_chat is not None:
+            ts, question, answer = self._last_chat
+            if now - ts <= 2 * self.cfg.listen_window_s:
+                parts.append(
+                    f'The last exchange was: person: "{question}"; Kaira: "{answer}".'
+                )
         if self.cfg.person_name:
             parts.append(f"The person's name is {self.cfg.person_name}.")
         seen = sorted({friendly(x.label) for x in self.world.things(now) if self.world.visible(x, now)
@@ -485,6 +498,7 @@ class Brain:
         if self.mode in ("describe", "find", "stress", "breathing"):
             self._enter_quietly("ok", now)
         self._listen_until = 0.0  # the conversation is over: back to the wake word
+        self._last_chat = None
         self._expr_until = 0.0
         self._llm_wait = None     # and a reworded answer still on its way is not said
         return [SpeakRequest(ts=now, text="", priority="urgent", interrupt=True), self._ui(now)]
@@ -857,6 +871,7 @@ class Brain:
         """Change the mode without speaking (a looking screen runs out); the next tick shows it."""
         log.info("mode %s -> %s", self.mode, mode)
         self.mode, self._mode_since = mode, now
+        self._last_chat = None
         self._answer = self._scene_ui = self._pointer_ui = None
         self._guide = None
 
@@ -867,6 +882,7 @@ class Brain:
             # cut off before the person answered (a fall, stress, a new question): it comes back later
             self._snoozed.append((now + self.cfg.reminder_snooze_s, replace(self._asked[1], clock=None)))
         self.mode, self._mode_since = mode, now
+        self._last_chat = None
         self._answer, self._scene_ui, self._pointer_ui = answer, scene, pointer
         self._guide = None
         self._reminder_text = None  # a reminder is only shown in mode ok

@@ -30,6 +30,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Voice: flag, else TTS_BACKEND from the environment or .env, else the best one this machine has.
+if [[ -z "$VOICE" && "$MODE" == "--mock" ]]; then VOICE=mock; fi
 if [[ -z "$VOICE" ]]; then
   VOICE="$(grep -E '^TTS_BACKEND=' .env 2>/dev/null | tail -1 | cut -d= -f2 || true)"
   VOICE="${TTS_BACKEND:-$VOICE}"
@@ -41,13 +42,19 @@ if [[ -z "$VOICE" || "$VOICE" == "mock" && "$MODE" == "--live" ]]; then
   else VOICE="mock"; fi
 fi
 
+if [[ "$LISTEN" == 1 && "$MODE" == "--live" && -z "${STT_BACKEND:-}" ]]; then
+  STT_BACKEND="$(grep -E '^STT_BACKEND=' .env 2>/dev/null | tail -1 | cut -d= -f2 || true)"
+  export STT_BACKEND="${STT_BACKEND:-elevenlabs}"
+fi
+if [[ "$MODE" == "--mock" ]]; then export STT_BACKEND=mock LLM_BACKEND=templates; fi
+
 echo "== pre-flight check"
 TTS_BACKEND="$VOICE" "$PY" -m hub.doctor --port "$PORT" ${PHONE:+--phone "$PHONE"} || echo "!! the check found problems (above); starting anyway"
 
 ARGS=("$MODE" --port "$PORT" --voice "$VOICE")
 [[ -n "$OAK" ]] && ARGS+=("$OAK")
 [[ -n "$PHONE" ]] && ARGS+=(--phone "$PHONE")
-[[ "$LISTEN" == 1 ]] && ARGS+=(--listen whisper)
+[[ "$LISTEN" == 1 ]] && ARGS+=(--listen)
 echo "== starting: python -m hub ${ARGS[*]}"
 "$PY" -m hub "${ARGS[@]}" &
 HUB=$!

@@ -7,7 +7,7 @@
 #   scripts/test_jetson.sh --mock                                       # rehearsal with fake parts
 #   scripts/test_jetson.sh --sync-only                                  # only update the code on the Jetson, start nothing
 #   scripts/test_jetson.sh --phone-mic ...                              # use the phone's microphone (sets MIC_BACKEND=phone)
-#   scripts/test_jetson.sh --no-whisper ...                             # do not set up speech recognition
+#   scripts/test_jetson.sh --whisper ...                                # opt into local Whisper instead of ElevenLabs
 #   scripts/test_jetson.sh --host emirhan@10.1.2.3 --check       # skip the search, use this address
 #
 # Everything that is not --host goes to scripts/demo.sh on the Jetson. Env: JETSON_USER (default emirhan),
@@ -16,11 +16,12 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 USER_J="${JETSON_USER:-emirhan}"; DIR="${JETSON_DIR:-kaira-ignite}"; CACHE="$HOME/.kaira-jetson"
-TARGET=""; ARGS=(); NOWHISPER=0; PHONEMIC=0; SYNCONLY=0
+TARGET=""; ARGS=(); WHISPER=0; PHONEMIC=0; SYNCONLY=0
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --host) TARGET="$2"; shift 2 ;;
-    --no-whisper) NOWHISPER=1; shift ;;
+    --whisper) WHISPER=1; shift ;;
+    --no-whisper) WHISPER=0; shift ;;
     --phone-mic) PHONEMIC=1; shift ;;
     --sync-only) SYNCONLY=1; shift ;;
     -h|--help) sed -n 2,11p "$0"; exit 0 ;;
@@ -98,13 +99,18 @@ echo "$TARGET" > "$CACHE"
 echo "== 4. Jetson: get the code"
 # The Jetson has no GitHub login (HTTPS needs a token), so a failed pull falls back to copying the tracked files
 # from this Mac. Untracked files (.env, .venv, models/, data/) are never touched. This also sends unpushed edits.
-if PULL="$("${SSH[@]}" "$TARGET" "cd ~/$DIR && GIT_TERMINAL_PROMPT=0 git pull --rebase -q" 2>&1)"; then
+REV="$(git rev-parse HEAD)"
+if PULL="$("${SSH[@]}" "$TARGET" "cd ~/$DIR && GIT_TERMINAL_PROMPT=0 git pull --rebase -q && test \"\$(git rev-parse HEAD)\" = '$REV'" 2>&1)" &&
+   [[ -z "$(git status --porcelain --untracked-files=no)" ]]; then
   echo "  git pull ok"
 else
   WHY="$(echo "$PULL" | grep -E "^(error|fatal|remote):" | head -1 | cut -c1-90)"
-  echo "  git pull did not work on the Jetson (${WHY:-no reason given}; usually no GitHub login or files copied earlier), copying the files from this Mac instead"
-  if git ls-files -z | rsync -rlpt --from0 --files-from=- --exclude='hardware/' -e "ssh -o ControlPath=$SOCK" ./ "$TARGET:$DIR/" 2>&1 | tail -5; then
+  echo "  git pull did not work on the Jetson (${WHY:-the checkouts differ}), copying the files from this Mac instead"
+  if git ls-files -z | rsync -rlpt --from0 --files-from=- --exclude='hardware/' -e "ssh -o ControlPath=$SOCK" ./ "$TARGET:$DIR/"; then
     echo "  files copied ($(git rev-parse --short HEAD) + local edits)"
+  else
+    echo "  copy failed, stopping before launch"
+    exit 1
   fi
 fi
 
@@ -113,28 +119,16 @@ if [[ "$SYNCONLY" == 1 ]]; then
   exit 0
 fi
 
-if [[ "$NOWHISPER" == 0 ]]; then
-  echo "== 4b. Jetson: speech recognition (Whisper) so the station hears \"Kaira, ...\""
-  "${SSH[@]}" "$TARGET" "cd ~/$DIR && PHONEMIC=$PHONEMIC bash -s" <<'REMOTE'
-set -u
-[ -f .env ] || cp .env.example .env
-if ! ls models/whisper/* >/dev/null 2>&1; then
-  echo "  downloading the Whisper model (first time only, needs internet, a few minutes) ..."
-  bash scripts/download_whisper.sh 2>&1 | tail -3
+PROFILE=(STT_BACKEND=elevenlabs TTS_BACKEND=elevenlabs LLM_BACKEND=elevenlabs AUDIO_OUTPUT=speaker)
+if [[ "$WHISPER" == 1 ]]; then
+  echo "== 4b. Jetson: check the offline Whisper model"
+  "${SSH[@]}" "$TARGET" "cd ~/$DIR && { ls models/whisper/* >/dev/null 2>&1 || bash scripts/download_whisper.sh; }" || exit 1
+  PROFILE[0]=STT_BACKEND=whisper
 fi
-if ls models/whisper/* >/dev/null 2>&1; then
-  if grep -q '^STT_BACKEND=' .env; then sed 's/^STT_BACKEND=.*/STT_BACKEND=whisper/' .env > .env.tmp && mv .env.tmp .env; else echo 'STT_BACKEND=whisper' >> .env; fi
-  echo "  STT_BACKEND=whisper set in .env, model present"
-else
-  echo "  Whisper model missing, speech stays off (check internet, or run scripts/download_whisper.sh on the Jetson)"
-fi
-if [ "${PHONEMIC:-0}" = 1 ]; then
-  if grep -q '^MIC_BACKEND=' .env; then sed 's/^MIC_BACKEND=.*/MIC_BACKEND=phone/' .env > .env.tmp && mv .env.tmp .env; else echo 'MIC_BACKEND=phone' >> .env; fi
-  echo "  MIC_BACKEND=phone set in .env"
-fi
-REMOTE
-fi
+[[ "$PHONEMIC" == 1 ]] && PROFILE+=(MIC_BACKEND=phone)
 
-echo "== 5. Jetson: check and start (Ctrl+C stops the station)"
-# -t: a real terminal, so demo.sh can ask and show its log
-"${SSH[@]}" -t "$TARGET" "cd ~/$DIR && scripts/demo.sh ${ARGS[*]:-}"
+echo "== 5. Jetson: check and start (Ctrl+C stops everything)"
+# Allocate a terminal so demo.sh can ask and show its log.
+DEMO_ARGS=""
+[[ ${#ARGS[@]} -gt 0 ]] && printf -v DEMO_ARGS ' %q' "${ARGS[@]}"
+"${SSH[@]}" -t "$TARGET" "cd ~/$DIR && ${PROFILE[*]} scripts/demo.sh$DEMO_ARGS"

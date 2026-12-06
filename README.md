@@ -34,7 +34,7 @@ Demo story and script: [PROGRESS.md](PROGRESS.md).
  Station (NVIDIA Jetson Orin Nano, D-002)
    hub: decisions (stress, fall, find, describe, reminders)
    vision: OAK-D Lite person and object detection with depth
-   voice: ElevenLabs (cached) or Piper, Whisper for speech to text
+   voice: ElevenLabs Scribe → scoped ElevenLabs agent → ElevenLabs speech
    ui: touchscreen page in Chromium kiosk
         |
         v
@@ -67,7 +67,7 @@ docs/            INTERFACES.md (messages), RUNBOOK.md (connect and test), notes,
 hub/             orchestrator and decision logic
 earable/         OpenEarable reader and signal processing
 vision/          OAK-D camera, fall detection, scene
-voice/           speech out (elevenlabs, piper, espeak, say, mock) and in (Whisper)
+voice/           ElevenLabs speech recognition and synthesis, plus local and mock backends
 ui/              touchscreen page and server
 scripts/         run_station.sh, setup_jetson.sh, prebake_voice.py, downloads
 config/          reminders

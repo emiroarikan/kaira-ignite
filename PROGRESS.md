@@ -60,6 +60,7 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-35 | Stretch: open-vocabulary find on the Jetson GPU (NanoOWL or YOLOE with TensorRT) for things outside COCO (keys, glasses, pill bottle), on demand only | vision | | todo |
 | T-36 | The phone's microphone as the station's microphone (D-019, `voice/phonemic.py`). Done on a fake phone. Left: a real phone with Whisper on the Jetson (RUNBOOK pass B row 15), that Chrome auto-starts after reload, the locked-screen case | voice | Emirhan (Claude) | doing |
 | T-37 | Parked idea, after the demo: exercise coach. The screen shows the live camera view (the spare WowRobo USB camera, D-014) with the outline of a person in a target pose; the person moves until they fill it, and the station counts the hold and encourages them by voice. Open: pose model on the Jetson GPU (or on the OAK) and its load (T-17), how to score "filled" (keypoints or body mask against the outline), gentle poses that are safe for older people | vision / ui | | todo |
+| T-38 | ElevenLabs pipeline from the station or phone microphone through Scribe and the scoped agent to the station speaker | voice / hub | Codex | done |
 
 ## Blocked
 
@@ -118,3 +119,8 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
   Found, not fixed (in `hub/`, your call): the station answers room talk with "Sorry, I didn't catch that" (the greeting opens the reply window) and greets again every ~16 s (presence flickers); "How am I" was once heard as "Help, am I?" and started a fall alert; Whisper tiny sometimes takes 4 to 23 s per phrase and drops speech while the camera runs. Next: fix those, then `tegrastats` for 10 minutes (T-17) and the rest of the test table.
 - **2026-12-05 23:45 (Claude, for Emirhan):** UI: the thin outlines are stronger. The robot's shell and ears have a 2 px border at 42% / 36% white (was 1 px at 14%), the listening glow border 70%; on the radar the range rings, the metre labels, the furniture footprints, the station's head and the view cone are brighter and thicker; `--line` (pills, chips, tiles) 14% -> 28%. Only `ui/static/index.html`, colours and widths, no layout change.
   Tested: 319 pytest pass, `python -m hub --mock` starts, screenshots of the face and the radar in headless Chrome at 1024x600. Not seen on the real 7" screen yet. New: `scripts/test_jetson.sh --sync-only` updates the Jetson's code and starts nothing.
+
+- **2026-12-06 09:16 (Codex, T-38):** The `bahadir/voice-elevenlabs` branch streams live microphone turns to ElevenLabs Scribe, uses the scoped agent for chat and scene wording, and streams uncached speech to the ALSA speaker.
+  Minimal changes in Emirhan's `voice/` and `hub/` modules wire the new backends, keep one recent chat exchange for follow-ups, and retain the hub's command and alert rules.
+  Verified on the Jetson with synthetic PCM through the HTTPS phone microphone and the `kaira` speaker device. Two agent replies and the check-in started in 1.10–1.91 s. “Stop” interrupted playback. The Mac mock returned HTTP 200 without credentials, and pytest reported 321 passed and 2 skipped.
+  Next physical check: rehearse with the real microphone in the demo room. The running station was left in place during the isolated test. Its live configuration needs the existing ElevenLabs agent ID when rolling out this branch.
