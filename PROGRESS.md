@@ -61,10 +61,13 @@ Status values: `todo`, `doing`, `done`, `blocked`. Claim a task by putting your 
 | T-36 | The phone's microphone as the station's microphone (D-019, `voice/phonemic.py`). Done on a fake phone. Left: a real phone with Whisper on the Jetson (RUNBOOK pass B row 15), that Chrome auto-starts after reload, the locked-screen case | voice | Emirhan (Claude) | doing |
 | T-37 | Parked idea, after the demo: exercise coach. The screen shows the live camera view (the spare WowRobo USB camera, D-014) with the outline of a person in a target pose; the person moves until they fill it, and the station counts the hold and encourages them by voice. Open: pose model on the Jetson GPU (or on the OAK) and its load (T-17), how to score "filled" (keypoints or body mask against the outline), gentle poses that are safe for older people | vision / ui | | todo |
 | T-38 | ElevenLabs pipeline from the station or phone microphone through Scribe and the scoped agent to the station speaker | voice / hub | Codex | done |
+| T-39 | Give ElevenLabs fallback requests recent utterances and an on-demand room image. Code and API verified with synthetic frames. | vision / hub | Codex | done |
 
 ## Blocked
 
 Nothing yet. Format: `T-xx: what is blocking, what was tried, who can help`.
+
+T-39 live OAK check: the Jetson did not answer at its last hotspot address or USB-C address, and its local hostname did not resolve. Check again on the current hotspot.
 
 ## Log
 
@@ -128,3 +131,7 @@ Newest at the bottom. Each entry has 3-5 lines: who (human or agent), what chang
 - **2026-12-06 09:46 (Codex, T-34):** Verified the configured ElevenLabs agent is Qwen3.5-397B-A17B and selected it in the Jetson's ignored `.env` using the existing backend. The fallback deadline is 3 s.
   Three Jetson API replies took 0.59–0.80 s. An unhandled synthetic utterance through the Jetson hub produced a Qwen reply and a speech request. The station log also showed the ElevenLabs backend on launch.
   Qwen has text input in this workspace. The OAK detector still supplies the object labels. On the next live run, rehearse an unfamiliar spoken request.
+
+- **2026-12-06 10:02 (Codex, T-39):** Added a private Gemini 3.5 Flash-Lite agent through ElevenLabs for vision fallback, a one-frame in-memory camera cache, and the last three relevant utterances for follow-ups. Changes to `vision/` and `hub/` are scoped to this path.
+  Verified the existing key can create a text-mode vision agent and submit a JPEG. Synthetic eyeglasses and a positional follow-up both received grounded replies in 2.25–2.38 s. Ordinary chat used Qwen without requesting a frame.
+  Tests: 325 passed, 2 skipped. The credential-free mock returned HTTP 200. The physical Jetson camera check is pending because SSH is unavailable.

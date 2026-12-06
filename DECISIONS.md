@@ -172,6 +172,13 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Playback.** ElevenLabs Flash supplies speech to the station speaker. On ALSA, new sentences can play while the PCM arrives. Complete sentences go into the existing WAV cache. The station uses the cached ElevenLabs voice or local synthesis if cloud speech fails before playback.
 - **Configuration and data.** The live demo uses one server-side ElevenLabs key for Scribe, the agent and TTS. Candidate microphone audio goes to ElevenLabs before the hub can check the wake word. The agent also receives the text and context it needs to answer. Use Whisper explicitly for local transcription and the mock for rehearsal without keys or hardware.
 
+## D-023 — Give visual fallback requests a current room image
+
+- **Date** 2026-12-06
+- **Status** accepted for this branch
+- **Amends D-018 and D-022.** A separate private ElevenLabs agent with image input handles visual questions and searches that the local room model cannot answer. The hub attaches one recent unannotated JPEG from the OAK-D and includes up to three recent requests and the last reply from the current conversation. Plain chat continues through Qwen.
+- The camera keeps one JPEG in memory. An upload happens only for a visual fallback when `ELEVENLABS_VISION_AGENT_ID` is set and a fresh frame is available. The response describes what is visible. Metric guidance and alerts rely on local inputs.
+
 ---
 
 ## Open questions

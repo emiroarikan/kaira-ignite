@@ -120,6 +120,10 @@ if [[ "$SYNCONLY" == 1 ]]; then
 fi
 
 PROFILE=(STT_BACKEND=elevenlabs TTS_BACKEND=elevenlabs LLM_BACKEND=elevenlabs AUDIO_OUTPUT=speaker)
+VISION_ID="${ELEVENLABS_VISION_AGENT_ID:-$(sed -n 's/^ELEVENLABS_VISION_AGENT_ID=//p' .env 2>/dev/null | tail -1)}"
+if [[ "$VISION_ID" =~ ^agent_[a-zA-Z0-9]+$ ]]; then
+  PROFILE+=(ELEVENLABS_VISION_AGENT_ID="$VISION_ID")
+fi
 if [[ "$WHISPER" == 1 ]]; then
   echo "== 4b. Jetson: check the offline Whisper model"
   "${SSH[@]}" "$TARGET" "cd ~/$DIR && { ls models/whisper/* >/dev/null 2>&1 || bash scripts/download_whisper.sh; }" || exit 1
