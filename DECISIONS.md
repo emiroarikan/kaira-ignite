@@ -206,6 +206,12 @@ Status values: `proposed` (being discussed), `accepted`, `superseded`.
 - **Why:** things that are not there were drawn: one global threshold (0.5), a thing seen for one frame counted at once, and out-of-sight things were remembered at any confidence for 6 hours ("I remember a skateboard near the table").
 - **Consequence:** a memory file from an older version has no confidence in it, so its things stay hidden until the camera sees them again. Watch the log line `thing confirmed: <kind>, confidence 0.xx` on the real camera and adjust; `world.dropped` counts what a threshold threw away per kind. No contract change (`SceneSnapshot` and `SeenObject` are as before).
 
+## D-027: The companion is called Jonathan
+- **Date:** 2026-12-06
+- **Status:** accepted (Emirhan)
+- **Decision:** the companion on the screen and its wake word are "Jonathan" (was "Kaira"). The project and repo stay KAIRA. `hub/intent.py` accepts the usual spellings (Johnathan, Jonathon, Jonatan ...) and, so a slip in the demo is not ignored, still the old name and its spellings. The agent prompt (`SYSTEM` in `hub/llm.py`), the Whisper prompt and the Scribe keyterm (`ELEVENLABS_STT_KEYTERMS`, also set by `scripts/test_jetson.sh`) say Jonathan.
+- **Consequence:** the two ElevenLabs agents keep their own system prompts in the ElevenLabs dashboard: change "Kaira" to "Jonathan" there by hand. Internal names stay (`AUDIO_DEVICE=kaira`, `/tmp/kaira_*`, the `kaira-alert` webhook path).
+
 ---
 
 ## Open questions
