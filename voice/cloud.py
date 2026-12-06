@@ -21,8 +21,12 @@ import ssl
 import threading
 import time
 import wave
+from collections.abc import AsyncIterator
+from contextlib import aclosing
 from pathlib import Path
 from typing import Optional
+
+import aiohttp
 
 log = logging.getLogger(__name__)
 
@@ -80,9 +84,15 @@ class ElevenLabsTTS:
         if conn is not None:
             conn.close()
 
+    def _payload(self, text: str) -> dict:
+        return {
+            "text": text,
+            "model_id": self.model,
+            "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "style": 0.2},
+        }
+
     def synth(self, text: str) -> bytes:
-        body = json.dumps({"text": text, "model_id": self.model,
-                           "voice_settings": {"stability": 0.6, "similarity_boost": 0.8, "style": 0.2}}).encode()
+        body = json.dumps(self._payload(text)).encode()
         headers = {"xi-api-key": self.api_key, "Content-Type": "application/json", "Accept": "audio/pcm"}
         path = PATH.format(voice=self.voice_id, rate=self.rate)
         while True:
@@ -103,6 +113,24 @@ class ElevenLabsTTS:
             raise RuntimeError(f"ElevenLabs returned {len(pcm)} bytes")
         return pcm_to_wav(pcm, self.rate)
 
+    async def stream(self, text: str) -> AsyncIterator[bytes]:
+        """Yield 16-bit mono PCM as it arrives for playback on the station."""
+        url = f"https://{HOST}/v1/text-to-speech/{self.voice_id}/stream"
+        timeout = aiohttp.ClientTimeout(
+            sock_connect=self.timeout_s, sock_read=self.timeout_s
+        )
+        async with aiohttp.ClientSession(timeout=timeout) as session:
+            async with session.post(
+                url,
+                params={"output_format": f"pcm_{self.rate}"},
+                headers={"xi-api-key": self.api_key},
+                json=self._payload(text),
+                ssl=tls_context(),
+            ) as response:
+                response.raise_for_status()
+                async for chunk in response.content.iter_chunked(4096):
+                    yield chunk
+
 
 class CachedFallbackTTS:
     """Cloud voice first (from the disk cache if said before), the on-device voice when the cloud fails."""
@@ -120,6 +148,48 @@ class CachedFallbackTTS:
     def cached(self, text: str) -> bool:
         return self._path(text).exists()
 
+    @property
+    def stream_rate(self) -> int:
+        return self.primary.rate
+
+    def can_stream(self, text: str) -> bool:
+        return (
+            hasattr(self.primary, "stream")
+            and time.time() >= self._down_until
+            and not self.cached(text)
+        )
+
+    def _store(self, path: Path, wav: bytes) -> None:
+        self.cache_dir.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(f".{threading.get_ident()}.tmp")
+        tmp.write_bytes(wav)
+        tmp.replace(path)  # only complete WAV files are visible to readers
+
+    def _cloud_failed(self, exc: Exception) -> None:
+        self._down_until = time.time() + self.retry_after_s
+        log.warning(
+            "cloud voice failed (%s); on-device voice for the next %.0f s",
+            exc,
+            self.retry_after_s,
+        )
+
+    async def stream(self, text: str) -> AsyncIterator[bytes]:
+        pcm = bytearray()
+        try:
+            async with aclosing(self.primary.stream(text)) as chunks:
+                async for chunk in chunks:
+                    pcm.extend(chunk)
+                    yield chunk
+            if len(pcm) < 200 or len(pcm) % 2:
+                raise RuntimeError(f"ElevenLabs returned {len(pcm)} PCM bytes")
+        except (aiohttp.ClientError, OSError, RuntimeError) as exc:
+            self._cloud_failed(exc)
+            raise
+        try:
+            self._store(self._path(text), pcm_to_wav(pcm, self.stream_rate))
+        except OSError:
+            log.warning("could not cache streamed speech", exc_info=True)
+
     def synth(self, text: str) -> bytes:
         p = self._path(text)
         if p.exists():
@@ -127,12 +197,8 @@ class CachedFallbackTTS:
         if time.time() >= self._down_until:
             try:
                 wav = self.primary.synth(text)
-                self.cache_dir.mkdir(parents=True, exist_ok=True)
-                tmp = p.with_suffix(f".{threading.get_ident()}.tmp")  # warm-up and speaker may write the same text
-                tmp.write_bytes(wav)
-                tmp.replace(p)  # whole file or none: a half-written wav must never count as cached
+                self._store(p, wav)
                 return wav
-            except (OSError, RuntimeError, ValueError) as e:
-                self._down_until = time.time() + self.retry_after_s
-                log.warning("cloud voice failed (%s); on-device voice for the next %.0f s", e, self.retry_after_s)
+            except (OSError, RuntimeError, ValueError) as exc:
+                self._cloud_failed(exc)
         return self.fallback.synth(text)

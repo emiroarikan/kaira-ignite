@@ -23,6 +23,7 @@ import logging
 import re
 import time
 from collections import OrderedDict, deque
+from collections.abc import AsyncIterator
 from typing import Awaitable, Callable, Optional
 
 from hub.messages import SpeakRequest
@@ -83,9 +84,12 @@ class Speaker:
         try:
             await self.player.play(wav)
         finally:
-            self._playing = False
-            self._last_end = time.time()
-            self._quiet_until = self._last_end + 0.6  # the room echo dies down
+            self._finished_playing()
+
+    def _finished_playing(self) -> None:
+        self._playing = False
+        self._last_end = time.time()
+        self._quiet_until = self._last_end + 0.6  # the room echo dies down
 
     async def _filler(self) -> None:
         names = [f for f in self.fillers if f in self._filler_wavs]
@@ -114,7 +118,45 @@ class Speaker:
                 out.append(s)
         return [p for p in out if p]
 
+    async def _try_stream(self, req: SpeakRequest) -> bool:
+        can_stream = getattr(self.tts, "can_stream", None)
+        if (
+            not getattr(self.player, "supports_pcm_stream", False)
+            or self._is_cached(req.text)
+            or not can_stream
+            or not can_stream(req.text)
+        ):
+            return False
+
+        async def audio(
+            first: bytes, rest: AsyncIterator[bytes]
+        ) -> AsyncIterator[bytes]:
+            yield first
+            async for chunk in rest:
+                yield chunk
+
+        started = False
+        try:
+            async with contextlib.aclosing(self.tts.stream(req.text)) as chunks:
+                first = await anext(
+                    chunks
+                )  # fallback can still start cleanly if the request fails here
+                self._playing = started = True
+                if self.on_start:
+                    await self.on_start(req.text, req.priority == "urgent")
+                await self.player.play_pcm(audio(first, chunks), self.tts.stream_rate)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("streamed speech failed: %s", exc)
+        finally:
+            if started:
+                self._finished_playing()
+        if started:
+            self._notify_end(req.text)
+        return started
+
     async def _say(self, req: SpeakRequest) -> None:
+        if await self._try_stream(req):
+            return
         urgent = req.priority == "urgent"
         parts = self.parts(req.text)
         nxt: Optional[asyncio.Future] = asyncio.ensure_future(self.synth(parts[0]))
@@ -143,9 +185,12 @@ class Speaker:
         finally:
             if nxt is not None and not nxt.done():
                 nxt.cancel()
+        self._notify_end(req.text)
+
+    def _notify_end(self, text: str) -> None:
         if self.on_end:  # not reached when the sentence was cut off (CancelledError)
             try:
-                self.on_end(req.text)
+                self.on_end(text)
             except Exception:  # noqa: BLE001
                 log.exception("on_end failed")
 
