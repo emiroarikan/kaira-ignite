@@ -83,6 +83,8 @@ def parse(text: str) -> Intent:
         return Intent(kind, target, addressed, t)
     if not t:
         return it("wake" if addressed else "unknown")
+    if t == "help am i":
+        return it("check_in")  # a known misrecognition of "how am I?"
     if re.search(_NOT_OK, t):
         return it("help")
     if re.search(_NO_HELP, t):

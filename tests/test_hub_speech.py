@@ -159,3 +159,10 @@ def test_not_yet_still_snoozes_a_reminder():
     b.tick(100)
     out = say(b, 103, "not yet")
     assert "remind you again" in spoken(out) and b.mode == "ok"
+
+
+def test_garbled_check_in_does_not_trigger_a_fall():
+    b = Brain(BrainConfig())
+    assert say(b, 100, "Help, am I?") == []
+    assert "heart" in spoken(say(b, 101, "Kaira, help, am I?"))
+    assert mode(say(b, 102, "Help!")) == "fall_alert"
