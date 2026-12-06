@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 
 ROOT = Path(__file__).resolve().parent.parent
 MODEL_DIR = ROOT / "models" / "whisper"
-PROMPT = ("Kaira. What's around me? Where is my phone, cup, remote, glasses, keys? How am I? "
+PROMPT = ("Jonathan. What's around me? Where is my phone, cup, remote, glasses, keys? How am I? "
           "Help! I fell. I'm okay. Call for help. Breathe.")
 # What Whisper makes up on silence or noise. "okay" is NOT here: it is a real answer ("are you okay?").
 HALLUCINATIONS = {"thanks for watching", "thank you for watching",

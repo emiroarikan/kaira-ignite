@@ -50,7 +50,7 @@ def main() -> None:
         const="configured",
         default=None,
         metavar="{elevenlabs,whisper,mock}",
-        help="speech to text (default with this flag: STT_BACKEND or ElevenLabs); say 'Kaira, ...'",
+        help="speech to text (default with this flag: STT_BACKEND or ElevenLabs); say 'Jonathan, ...'",
     )
     p.add_argument("--llm", choices=("templates", "claude", "elevenlabs", "mock"), default=None,
                    help="words: fixed templates, or a language model that rewords describe answers and answers small "

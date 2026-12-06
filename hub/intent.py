@@ -1,7 +1,7 @@
 """What did the person say? Spoken text (from voice/stt.py) -> one Intent. Pure, no I/O, deterministic rules.
 
 The station listens all the time, so most speech in the room is not for it. The brain only acts when:
-- the wake word was said ("Kaira, where is my phone?"; Whisper's spellings of it are accepted), or
+- the wake word was said ("Jonathan, where is my phone?"; the usual spellings of it are accepted), or
 - the station just spoke or asked something (a short conversation window, see Brain), or
 - it is an emergency ("help", "I fell", "I can't get up"): those always count.
 """
@@ -11,8 +11,10 @@ import re
 from dataclasses import dataclass
 from typing import Optional
 
-# How Whisper tends to write "Kaira"
-WAKE_WORDS = ("kaira", "kayra", "kaera", "keira", "kira", "kyra", "kiera", "cara", "kara", "kyrah", "kairah")
+# The companion is called Jonathan (renamed from Kaira on 6 Dec 2026), and how speech to text tends to write it.
+# The old name and its spellings still count, so a slip during the demo is not ignored.
+WAKE_WORDS = ("jonathan", "johnathan", "jonathon", "johnathon", "jonatan", "jonothan", "jonathen", "jonathin",
+              "kaira", "kayra", "kaera", "keira", "kira", "kyra", "kiera", "cara", "kara", "kyrah", "kairah")
 
 _NOT_OK = r"\b(i'?m|i am) not (okay|ok|fine|alright|all right|good)\b"
 _NO_HELP = r"\b(don'?t|do not|no) need (any )?help\b|\bno help\b(?! me\b)"  # "no, help me!" is a call for help

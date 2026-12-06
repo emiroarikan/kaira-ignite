@@ -4,18 +4,21 @@ from hub.intent import parse
 
 CASES = [
     # (what Whisper might write, kind, target, addressed)
-    ("Kaira, where is my phone?", "find", "phone", True),
+    ("Jonathan, where is my phone?", "find", "phone", True),
     ("Hey Kira, where are my glasses", "find", "glasses", True),
-    ("Keira where did I put the remote", "find", "remote", True),
-    ("Kaira, I can't find my keys", "find", "keys", True),
-    ("Kaira, have you seen my cup please?", "find", "cup", True),
-    ("Kaira what's around me", "describe", None, True),
-    ("Kaira, what can you see?", "describe", None, True),
-    ("Kaira, where am I?", "describe", None, True),
-    ("Kaira how am I", "check_in", None, True),
-    ("Kaira, how's my heart?", "check_in", None, True),
-    ("Kaira, I'm stressed", "relax", None, True),
-    ("Kaira, let's breathe", "relax", None, True),
+    ("Keira where did I put the remote", "find", "remote", True),   # the old name still counts
+    ("Kaira, how am I", "check_in", None, True),
+    ("Johnathan, what's around me?", "describe", None, True),
+    ("Jonathon where is my phone", "find", "phone", True),
+    ("Jonathan, I can't find my keys", "find", "keys", True),
+    ("Jonathan, have you seen my cup please?", "find", "cup", True),
+    ("Jonathan what's around me", "describe", None, True),
+    ("Jonathan, what can you see?", "describe", None, True),
+    ("Jonathan, where am I?", "describe", None, True),
+    ("Jonathan how am I", "check_in", None, True),
+    ("Jonathan, how's my heart?", "check_in", None, True),
+    ("Jonathan, I'm stressed", "relax", None, True),
+    ("Jonathan, let's breathe", "relax", None, True),
     ("Help!", "help", None, False),
     ("Somebody help", "help", None, False),
     ("Please help me, I fell", "help", None, False),
@@ -24,20 +27,20 @@ CASES = [
     # what Whisper tiny made of "how am I" and "what's around me": not a call for help
     ("Help, am I?", "check_in", None, False),
     ("Cup, am I?", "check_in", None, False),
-    ("Kaira, less around me", "describe", None, True),
+    ("Jonathan, less around me", "describe", None, True),
     ("Help me", "help", None, False),
     ("I fell", "help", None, False),
     ("I've fallen and I can't get up", "help", None, False),
     ("I'm not okay", "help", None, False),
     ("Call for help", "call", None, False),
-    ("Kaira call my daughter", "call", None, True),
+    ("Jonathan call my daughter", "call", None, True),
     ("I'm okay", "im_ok", None, False),
     ("I'm fine, I don't need help", "im_ok", None, False),
     ("Yes please", "yes", None, False),
     ("No", "no", None, False),
     ("Thank you.", "thanks", None, False),
     ("Stop", "stop", None, False),                       # "stop" means stop talking, not "I'm okay"
-    ("Kaira, stop talking", "stop", None, True),
+    ("Jonathan, stop talking", "stop", None, True),
     ("That's enough", "stop", None, False),
     ("Be quiet please", "stop", None, False),
     ("Stop, I fell", "help", None, False),               # an emergency still wins
@@ -56,10 +59,10 @@ CASES = [
     ("No help needed", "im_ok", None, False),
     ("No, I don't need help", "im_ok", None, False),
     ("No thanks", "no", None, False),
-    ("Kaira", "wake", None, True),
-    ("Hey Kaira", "wake", None, True),
-    ("Kaira, good morning", "greeting", None, True),
-    ("Kaira, what is the capital of France", "unknown", None, True),
+    ("Jonathan", "wake", None, True),
+    ("Hey Jonathan", "wake", None, True),
+    ("Jonathan, good morning", "greeting", None, True),
+    ("Jonathan, what is the capital of France", "unknown", None, True),
     ("so I told him the meeting is at five", "unknown", None, False),
     ("that was very helpful", "unknown", None, False),   # 'helpful' is not 'help'
 ]
@@ -72,7 +75,7 @@ def test_parse(text, kind, target, addressed):
 
 
 def test_emergency_flag():
-    assert parse("help").emergency and parse("call an ambulance").emergency and not parse("Kaira, how am I").emergency
+    assert parse("help").emergency and parse("call an ambulance").emergency and not parse("Jonathan, how am I").emergency
 
 
 # ---- T-38: many ways to say the same thing (what Whisper writes: "what is around", "whats around", ...) ----
@@ -91,11 +94,11 @@ DESCRIBE_VARIANTS = [
 @pytest.mark.parametrize("said", DESCRIBE_VARIANTS)
 def test_describe_has_many_wordings(said):
     assert parse(said).kind == "describe"
-    assert parse("Kaira, " + said).kind == "describe" and parse("Kaira, " + said).addressed
+    assert parse("Jonathan, " + said).kind == "describe" and parse("Jonathan, " + said).addressed
 
 
 @pytest.mark.parametrize("said,kind,target", [
-    ("help me find my phone", "find", "phone"), ("Kaira help me find my keys", "find", "keys"),
+    ("help me find my phone", "find", "phone"), ("Jonathan help me find my keys", "find", "keys"),
     ("can you help me find my glasses", "find", "glasses"), ("do you know where my keys are", "find", "keys"),
     ("where might my phone be", "find", "phone"), ("where could the remote be", "find", "remote"),
     ("can you find my cup", "find", "cup"), ("where did I leave my glasses", "find", "glasses"),

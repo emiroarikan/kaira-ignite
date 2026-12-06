@@ -147,7 +147,7 @@ if [[ "$SYNCONLY" == 1 ]]; then
   exit 0
 fi
 
-PROFILE=(STT_BACKEND=elevenlabs TTS_BACKEND=elevenlabs LLM_BACKEND=elevenlabs AUDIO_OUTPUT=speaker)
+PROFILE=(STT_BACKEND=elevenlabs TTS_BACKEND=elevenlabs LLM_BACKEND=elevenlabs AUDIO_OUTPUT=speaker ELEVENLABS_STT_KEYTERMS=Jonathan)
 VISION_ID="${ELEVENLABS_VISION_AGENT_ID:-$(sed -n 's/^ELEVENLABS_VISION_AGENT_ID=//p' .env 2>/dev/null | tail -1)}"
 if [[ "$VISION_ID" =~ ^agent_[a-zA-Z0-9]+$ ]]; then
   PROFILE+=(ELEVENLABS_VISION_AGENT_ID="$VISION_ID")

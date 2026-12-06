@@ -2,16 +2,11 @@ import shutil
 import subprocess
 import time
 import wave
-from pathlib import Path
 
 import numpy as np
 import pytest
 
 from voice.stt import MockSTT, WhisperSTT, clean, get_stt
-
-SCRATCH = Path("/private/tmp/claude-501/-Users-emirhan-Desktop-Workspace-KAIRA-IGNITE/"
-               "644f66a6-5368-4d4f-94ef-788978a2de35/scratchpad/stt")
-
 
 def test_mock_and_factory(monkeypatch):
     assert MockSTT().transcribe(np.zeros(16000, np.float32)) == ""
@@ -31,7 +26,7 @@ def test_hallucinations_dropped(text):
 
 def test_real_text_kept():
     assert clean("  Where is   my phone? ") == "Where is my phone?"
-    assert clean("Thank you, Kaira") == "Thank you, Kaira"
+    assert clean("Thank you, Jonathan") == "Thank you, Jonathan"
     assert clean("Thank you.", expecting_reply=True) == "Thank you."   # right after an answer it is real
     assert clean("Thanks for watching!", expecting_reply=True) == ""
     assert clean("Okay.") == "Okay."
@@ -43,7 +38,7 @@ def test_whisper_on_synthesised_speech(tmp_path):
         pytest.skip("needs macOS `say` to synthesise speech silently")
     wav = tmp_path / "phone.wav"
     subprocess.run(["say", "-o", str(wav), "--file-format=WAVE", "--data-format=LEI16@16000",
-                    "Kaira, where is my phone"], check=True)
+                    "Jonathan, where is my phone"], check=True)
     with wave.open(str(wav)) as w:
         pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
     stt = WhisperSTT()

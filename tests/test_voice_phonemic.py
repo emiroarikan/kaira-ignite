@@ -55,7 +55,7 @@ def test_websocket_audio_reaches_the_listener_and_is_transcribed():
         async def on_text(t: str) -> None:
             heard.append(t)
 
-        listener = Listener(MockSTT("hello kaira"), on_text, source=mic)
+        listener = Listener(MockSTT("hello jonathan"), on_text, source=mic)
         task = asyncio.create_task(listener.run())
         for _ in range(100):
             await asyncio.sleep(0.02)
@@ -79,7 +79,7 @@ def test_websocket_audio_reaches_the_listener_and_is_transcribed():
         assert not mic.connected
         task.cancel()
         await mic.stop()
-        assert heard == ["hello kaira"], "no segment reached the speech to text"
+        assert heard == ["hello jonathan"], "no segment reached the speech to text"
     asyncio.run(go())
 
 

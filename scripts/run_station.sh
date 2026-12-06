@@ -6,7 +6,7 @@
 #   scripts/run_station.sh --no-oak --phone ws://...                # without the camera
 #   scripts/run_station.sh --mock                                   # no hardware at all (fake parts)
 #   scripts/run_station.sh --camera-window                          # also open the camera debug view
-#   scripts/run_station.sh --listen --phone ws://...                # also listen: "Kaira, where is my phone?"
+#   scripts/run_station.sh --listen --phone ws://...                # also listen: "Jonathan, where is my phone?"
 #
 # Options: --phone URL (or EARABLE_WS_URL in .env), --no-oak, --voice elevenlabs|piper|espeak|say|mock, --listen,
 #          --mock (fake what is missing instead of leaving it out), --port N, --no-browser, --camera-window

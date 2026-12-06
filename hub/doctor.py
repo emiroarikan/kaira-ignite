@@ -256,12 +256,12 @@ def check_stt(deep: bool) -> None:
             tmp = Path("/tmp/kaira_stt_doctor.wav")
             if shutil.which("say"):  # macOS: synthesise to a file, plays nothing
                 subprocess.run(["say", "-o", str(tmp), "--file-format=WAVE", "--data-format=LEI16@16000",
-                                "Kaira, where is my phone"], check=True, capture_output=True)
+                                "Jonathan, where is my phone"], check=True, capture_output=True)
                 import wave
 
                 with wave.open(str(tmp)) as w:
                     pcm = np.frombuffer(w.readframes(w.getnframes()), np.int16).astype(np.float32) / 32768.0
-                what = "'Kaira, where is my phone'"
+                what = "'Jonathan, where is my phone'"
             stt.transcribe(pcm)  # loads the model
             t = time.time()
             text = stt.transcribe(pcm)
@@ -326,7 +326,7 @@ def check_llm(deep: bool) -> None:
     report("ok", "words", f"LLM_BACKEND={backend} ({getattr(llm, 'model', type(llm).__name__)})")
     if deep:
         limit = float(os.environ.get("LLM_TIMEOUT_S", "1.5"))
-        req = LlmRequest(ts=time.time(), ref=0, kind="chat", text="hello kaira", fallback="", context="")
+        req = LlmRequest(ts=time.time(), ref=0, kind="chat", text="hello jonathan", fallback="", context="")
         try:
             if hasattr(llm, "warm_up"):
                 llm.warm_up()

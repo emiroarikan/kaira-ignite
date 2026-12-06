@@ -107,7 +107,7 @@ echo "  voice=${TTS:-mock}  listen=${STT:-mock}  mic=${MICB:-auto}  words=${LLMB
 if [[ "$MOCK" == 0 ]]; then
   [[ "$TTS" == "elevenlabs" && -z "$(envval ELEVENLABS_API_KEY)" ]] && bad "TTS_BACKEND=elevenlabs but ELEVENLABS_API_KEY is empty in .env (Piper will be the fallback)"
   [[ "$TTS" == "mock" || -z "$TTS" ]] && warn "TTS_BACKEND is mock: the station will not speak (set elevenlabs or piper in .env)"
-  [[ "$STT" != "whisper" && "$STT" != "elevenlabs" ]] && warn "STT_BACKEND=${STT:-mock}: the station cannot hear \"Kaira, ...\" (set elevenlabs)"
+  [[ "$STT" != "whisper" && "$STT" != "elevenlabs" ]] && warn "STT_BACKEND=${STT:-mock}: the station cannot hear \"Jonathan, ...\" (set elevenlabs)"
   [[ "$STT" == "elevenlabs" && -z "$(envval ELEVENLABS_API_KEY)" ]] && bad "STT_BACKEND=elevenlabs needs ELEVENLABS_API_KEY"
   [[ "$LLMB" == "elevenlabs" && -z "$(envval ELEVENLABS_AGENT_ID)" ]] && warn "LLM_BACKEND=elevenlabs needs ELEVENLABS_AGENT_ID: fixed sentences are used instead"
   [[ "$STT" == "whisper" ]] && ! ls models/whisper >/dev/null 2>&1 && bad "STT_BACKEND=whisper but models/whisper is empty: bash scripts/download_whisper.sh (internet)"
@@ -229,7 +229,7 @@ Always (people and gear):
   - 19 V supply on the Jetson, screen powered, enclosure not covering the camera.
   - Camera sees the demo spot and a floor mat for the fall beat; room lit; one clear spot to stand.
   - Phone: hotspot on, screen on and unlocked, app in the foreground. If you use the phone microphone, put the app and Chrome side by side (split screen): a backgrounded app stops the heart rate, a backgrounded page stops the microphone. Mic page: https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ (tap Start microphone).
-  - Say "Kaira, ..." to talk. Wait ~30 s after a fall rehearsal before the next one (re-arm delay).
+  - Say "Jonathan, ..." to talk. Wait ~30 s after a fall rehearsal before the next one (re-arm delay).
 EOF
 [[ "$CHECK" == 1 ]] && { echo "(--check: nothing started)"; exit "$BAD"; }
 if [[ "$BAD" -gt 0 && "$YES" == 0 ]]; then

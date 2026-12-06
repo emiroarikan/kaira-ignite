@@ -15,13 +15,13 @@ async def test_scribe_streams_before_end_of_speech_and_dispatches_only_the_final
 ):
     monkeypatch.setenv("ELEVENLABS_API_KEY", "test-token")
     monkeypatch.setenv("ELEVENLABS_STT_MODEL", "scribe_v3_live")
-    monkeypatch.setenv("ELEVENLABS_STT_KEYTERMS", "Kaira,remote")
+    monkeypatch.setenv("ELEVENLABS_STT_KEYTERMS", "Jonathan,remote")
     flags, heard, frames = [], [], []
 
     async def socket(request):
         assert request.headers["xi-api-key"] == "test-token"
         assert request.query["model_id"] == "scribe_v3_live"
-        assert request.query.getall("keyterms") == ["Kaira", "remote"]
+        assert request.query.getall("keyterms") == ["Jonathan", "remote"]
         ws = web.WebSocketResponse()
         await ws.prepare(request)
         await ws.send_json({"message_type": "session_started"})
@@ -32,7 +32,7 @@ async def test_scribe_streams_before_end_of_speech_and_dispatches_only_the_final
             )
             if data["commit"]:
                 await ws.send_json(
-                    {"message_type": "committed_transcript", "text": "Kaira, how am I?"}
+                    {"message_type": "committed_transcript", "text": "Jonathan, how am I?"}
                 )
             else:
                 await ws.send_json(
@@ -69,7 +69,7 @@ async def test_scribe_streams_before_end_of_speech_and_dispatches_only_the_final
         await runner.cleanup()
 
     assert flags == [True, False]
-    assert heard == ["Kaira, how am I?"]
+    assert heard == ["Jonathan, how am I?"]
     assert frames[0][0:2] == (False, True)
     assert frames[-1][0:2] == (True, False)
     assert sum(commit for commit, _, _ in frames) == 1

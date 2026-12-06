@@ -881,7 +881,7 @@ function showHeard(text) {
 // Key t: type a sentence as if it was spoken (demo backup when the hall is too loud for the microphone)
 addEventListener("keydown", e => {
   if (e.key !== "t" || !window.debugOn) return;
-  const text = prompt("Say to the station (as if spoken):", "Kaira, where is my phone?");
+  const text = prompt("Say to the station (as if spoken):", "Jonathan, where is my phone?");
   if (text) send({ type: "say", text });
 });
 // Mock runs only: keys 1-8 (ok, stress, breathing, fall_alert, calling, guiding, fall_imu, presence), 9 move_object, 0 reminder.

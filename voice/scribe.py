@@ -37,7 +37,7 @@ class ScribeSTT:
             ("language_code", "en"),
             ("commit_strategy", "manual"),
         ]
-        for term in os.environ.get("ELEVENLABS_STT_KEYTERMS", "Kaira").split(","):
+        for term in os.environ.get("ELEVENLABS_STT_KEYTERMS", "Jonathan").split(","):
             if term.strip():
                 self._params.append(("keyterms", term.strip()))
 

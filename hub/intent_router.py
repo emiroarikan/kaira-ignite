@@ -173,7 +173,7 @@ class Refiner:
             return text
         if not said:
             return text
-        new = ("kaira " if i.addressed else "") + said
+        new = ("jonathan " if i.addressed else "") + said
         checked = parse(new)
         if checked.kind not in ALLOWED:                 # never trust the router with anything else
             log.warning("intent router gave %r for %r: ignored", said, text)

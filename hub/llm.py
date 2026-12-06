@@ -15,7 +15,7 @@ never waits for the network. Every request has a fallback sentence; if the model
 ClaudeLLM calls the Messages API with the standard library only (same pattern as voice/cloud.py: no new package on the
 Jetson, a kept-open HTTPS connection on one worker thread). Key: LLM_API_KEY or ANTHROPIC_API_KEY in .env, never logged.
 
-ElevenLabsLLM needs no Anthropic key: it talks to an ElevenLabs agent (created in their dashboard with the Kaira system
+ElevenLabsLLM needs no Anthropic key: it talks to an ElevenLabs agent (created in their dashboard with the Jonathan system
 prompt, `SYSTEM` below, and a Claude model chosen there) through the text conversation API (alpha). It uses the
 ELEVENLABS_API_KEY we already have plus ELEVENLABS_AGENT_ID. Each answer gets a fresh conversation, made in advance
 after the previous answer. The hub can include recent dialogue in follow-up requests.
@@ -42,7 +42,7 @@ HOST = "api.anthropic.com"
 API_VERSION = "2026-10-21"
 DEFAULT_MODEL = "claude-haiku-5-5"  # the fast Haiku: the answer is spoken, latency matters more than depth
 
-SYSTEM = """You are Kaira, a small, warm companion robot on a table in the home of an older person who may not see well.
+SYSTEM = """You are Jonathan, a small, warm companion robot on a table in the home of an older person who may not see well.
 Everything you write is spoken aloud by a text-to-speech voice, so write plain spoken English: one or two short
 sentences, at most 35 words, no lists, no markdown, no emojis, no stage directions.
 Never give medical advice and never make up numbers, facts about the room, or things you cannot know.
@@ -54,12 +54,12 @@ your own voice."""
 
 DESCRIBE = """Here is what the camera sees right now, already worded correctly:
 "{text}"
-Say the same thing again, warmly and naturally, as Kaira. Keep every object, every direction (left, right, ahead,
+Say the same thing again, warmly and naturally, as Jonathan. Keep every object, every direction (left, right, ahead,
 behind) and every distance exactly as given; do not add, drop or guess anything. Answer with the sentence only."""
 
 CHAT = """{context}
 The person just said: "{text}"
-Answer as Kaira. Answer with the spoken reply only."""
+Answer as Jonathan. Answer with the spoken reply only."""
 
 
 VISION = """Recent context: {context}

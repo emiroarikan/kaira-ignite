@@ -319,7 +319,7 @@ def test_turning_the_head_changes_the_directions():
     def ask(b, t, yaw):
         b.handle(SceneSnapshot(ts=t, objects=[obj("cup", 0.6, 2.0), obj("person", 0.0, 2.0)]))
         b.handle(HeadOrientation(ts=t, yaw_deg=yaw))
-        out = b.handle(UserUtterance(ts=t + 0.2, text="Kaira, what's around me?"))
+        out = b.handle(UserUtterance(ts=t + 0.2, text="Jonathan, what's around me?"))
         b.handle(UserUtterance(ts=t + 0.4, text="thank you"))
         return spoken(out)
 
@@ -360,7 +360,7 @@ def test_guided_find_after_a_head_turn_says_ahead_not_towards_me():
     b.handle(UiAction(ts=103, action="check_in"))             # tap: facing the station, aligned
     b.handle(HeadOrientation(ts=104, yaw_deg=180.0))         # turned round: the cup (near the station) is behind
     b.handle(PresenceEvent(ts=104, x=0.0, distance_m=3.0))
-    text = spoken(b.handle(UserUtterance(ts=104.2, text="Kaira, where is my cup?")))
+    text = spoken(b.handle(UserUtterance(ts=104.2, text="Jonathan, where is my cup?")))
     # the cup lies between them and the station: "back" is right, "away from me" (old wording) was wrong
     assert "steps back" in text and "away from me" not in text and "towards me" not in text, text
 

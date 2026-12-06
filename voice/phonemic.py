@@ -50,7 +50,7 @@ button.on{background:#2a2f3a}
 #lvl{height:100%;width:0;background:#6fdc8c;transition:width .08s}
 #st{min-height:3em;opacity:.85}
 </style></head><body>
-<h2>KAIRA hears through this phone</h2>
+<h2>Jonathan hears through this phone</h2>
 <button id="b">Start microphone</button>
 <div id="bar"><div id="lvl"></div></div>
 <div id="st">Keep this page open and the screen on.</div>

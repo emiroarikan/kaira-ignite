@@ -493,7 +493,7 @@ class Brain:
         if self._last_chat is not None:
             ts, _, answer = self._last_chat
             if 0 <= now - ts <= max_age:
-                parts.append(f'Kaira last replied: "{answer}".')
+                parts.append(f'Jonathan last replied: "{answer}".')
         if self.cfg.person_name:
             parts.append(f"The person's name is {self.cfg.person_name}.")
         seen = sorted({friendly(x.label) for x in self.world.things(now) if self.world.visible(x, now)

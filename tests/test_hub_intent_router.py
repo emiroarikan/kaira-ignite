@@ -12,15 +12,15 @@ def fuzzy():
 
 def test_rules_backend_changes_nothing():
     r = get_refiner("rules")
-    assert r.router is None and r.refine("Kaira, wear is my fone") == "Kaira, wear is my fone"
+    assert r.router is None and r.refine("Jonathan, wear is my fone") == "Jonathan, wear is my fone"
 
 
 @pytest.mark.parametrize("said,expect", [
-    ("Kaira, wear is my fone", "kaira where is my fone"),
-    ("Kaira watch around me", "kaira what's around me"),
-    ("Kaira what is aroun me", "kaira what's around me"),
-    ("Kaira, how is my hart", "kaira how am i"),
-    ("Kaira lets breeth", "kaira let's breathe"),
+    ("Jonathan, wear is my fone", "jonathan where is my fone"),
+    ("Jonathan watch around me", "jonathan what's around me"),
+    ("Jonathan what is aroun me", "jonathan what's around me"),
+    ("Jonathan, how is my hart", "jonathan how am i"),
+    ("Jonathan lets breeth", "jonathan let's breathe"),
 ])
 def test_fuzzy_repairs_what_whisper_tiny_hears(fuzzy, said, expect):
     assert fuzzy.refine(said) == expect
@@ -28,13 +28,13 @@ def test_fuzzy_repairs_what_whisper_tiny_hears(fuzzy, said, expect):
 
 @pytest.mark.parametrize("said", [
     "I'm pretty hungry.", "I'm in there. Yeah. Bye.", "Just come here.", "Okay okay okay", "so anyway the car",
-    "Kaira tell me a joke", "Kaira what time is it", "Kaira whats the weather",
+    "Jonathan tell me a joke", "Jonathan what time is it", "Jonathan whats the weather",
 ])
 def test_fuzzy_leaves_room_talk_and_other_requests_alone(fuzzy, said):
     assert fuzzy.refine(said) == said
 
 
-@pytest.mark.parametrize("said", ["Help", "help me", "I fell", "call for help", "stop", "yes", "no", "I'm okay", "Kaira, I'm okay"])
+@pytest.mark.parametrize("said", ["Help", "help me", "I fell", "call for help", "stop", "yes", "no", "I'm okay", "Jonathan, I'm okay"])
 def test_the_router_is_never_asked_about_what_the_rules_understand(said):
     class Boom:
         def route(self, text):
@@ -47,17 +47,17 @@ def test_a_router_cannot_produce_a_safety_intent():
         def route(self, text):
             return "call for help"   # a rogue or confused model
     r = Refiner(Evil())
-    assert r.refine("Kaira, blah blah") == "Kaira, blah blah"
-    assert parse("kaira help me").kind not in ALLOWED   # and help is not on the allowed list at all
+    assert r.refine("Jonathan, blah blah") == "Jonathan, blah blah"
+    assert parse("jonathan help me").kind not in ALLOWED   # and help is not on the allowed list at all
 
 
 def test_what_the_rules_already_understand_is_left_alone(fuzzy):
-    assert parse("Kaira lets breath").kind == "relax" and fuzzy.refine("Kaira lets breath") == "Kaira lets breath"
+    assert parse("Jonathan lets breath").kind == "relax" and fuzzy.refine("Jonathan lets breath") == "Jonathan lets breath"
 
 
 def test_the_wake_word_is_kept_only_if_it_was_said(fuzzy):
     assert fuzzy.refine("watch around me").startswith("what's around")
-    assert fuzzy.refine("Kaira watch around me").startswith("kaira what's")
+    assert fuzzy.refine("Jonathan watch around me").startswith("jonathan what's")
 
 
 # ---- gemma: a fake model, the real one is gated and not installed here ----
@@ -89,22 +89,22 @@ def test_parse_functiongemma_text_format():
 def test_gemma_router_end_to_end_with_a_fake_model():
     llm = FakeLlama({"content": "<start_function_call>call:describe_surroundings{}<end_function_call>"})
     r = Refiner(GemmaRouter("none.gguf", fallback=FuzzyRouter(), llm=llm))
-    assert r.refine("Kaira, could you tell me about this room") == "kaira what's around me"
+    assert r.refine("Jonathan, could you tell me about this room") == "jonathan what's around me"
     assert llm.calls and llm.calls[0]["temperature"] == 0.0
 
 
 def test_gemma_router_falls_back_to_fuzzy_when_the_model_fails_or_is_unsure():
     broken = GemmaRouter("missing.gguf", fallback=FuzzyRouter(), llm=FakeLlama(error=RuntimeError("no model")))
-    assert Refiner(broken).refine("Kaira, wear is my fone") == "kaira where is my fone"
+    assert Refiner(broken).refine("Jonathan, wear is my fone") == "jonathan where is my fone"
     unsure = GemmaRouter("x.gguf", fallback=FuzzyRouter(), llm=FakeLlama({"content": "hmm"}))
-    assert Refiner(unsure).refine("Kaira watch around me") == "kaira what's around me"
-    assert Refiner(unsure).refine("Kaira tell me a joke") == "Kaira tell me a joke"
+    assert Refiner(unsure).refine("Jonathan watch around me") == "jonathan what's around me"
+    assert Refiner(unsure).refine("Jonathan tell me a joke") == "Jonathan tell me a joke"
 
 
 def test_gemma_without_the_package_still_works(monkeypatch):
     monkeypatch.setenv("INTENT_MODEL", "models/nothing.gguf")
     r = get_refiner("gemma")   # llama_cpp is not installed here: the fuzzy router answers
-    assert r.refine("Kaira watch around me") == "kaira what's around me"
+    assert r.refine("Jonathan watch around me") == "jonathan what's around me"
 
 
 def test_unknown_backend_is_an_error():
@@ -138,11 +138,11 @@ def test_the_listener_gives_the_brain_the_repaired_text(monkeypatch):
     assert listener is not None
 
     async def go():
-        await listener.on_text("Kaira, watch around me")
+        await listener.on_text("Jonathan, watch around me")
         return await asyncio.wait_for(q.get(), 1)
 
     msg = asyncio.run(go())
-    assert msg.text == "kaira what's around me" and ui.heard == ["Kaira, watch around me"]
+    assert msg.text == "jonathan what's around me" and ui.heard == ["Jonathan, watch around me"]
 
 
 def test_a_router_that_raises_gives_back_the_text_as_heard():
@@ -152,4 +152,4 @@ def test_a_router_that_raises_gives_back_the_text_as_heard():
         def route(self, text):
             raise RuntimeError("boom")
 
-    assert Refiner(Broken()).refine("Kaira, less around me") == "Kaira, less around me"
+    assert Refiner(Broken()).refine("Jonathan, less around me") == "Jonathan, less around me"

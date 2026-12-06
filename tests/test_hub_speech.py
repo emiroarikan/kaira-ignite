@@ -26,9 +26,9 @@ def test_wake_word_then_find_and_describe():
     b = Brain(CFG)
     for t in range(90, 93):
         b.handle(SceneSnapshot(ts=t, objects=[SeenObject("cell phone", 0.9, 0.4, 1.5)]))
-    out = say(b, 93, "Kaira, where is my phone?")
+    out = say(b, 93, "Jonathan, where is my phone?")
     assert mode(out) == "find" and "Your phone is" in spoken(out)
-    out = say(b, 95, "Kaira, what's around me")          # a new question replaces the open answer
+    out = say(b, 95, "Jonathan, what's around me")          # a new question replaces the open answer
     assert mode(out) == "describe" and "I can see a phone" in spoken(out)
     out = say(b, 97, "thank you")                         # a reply right after it spoke: no wake word needed
     assert mode(out) == "ok"
@@ -36,7 +36,7 @@ def test_wake_word_then_find_and_describe():
 
 def test_wake_word_alone_opens_a_conversation():
     b = Brain(CFG)
-    assert "I'm listening" in spoken(say(b, 100, "Kaira"))
+    assert "I'm listening" in spoken(say(b, 100, "Jonathan"))
     assert "heart" in spoken(say(b, 105, "how am I"))     # within the window
     assert say(b, 140, "how am I") == []                  # window closed
 
@@ -65,7 +65,7 @@ def test_help_with_no_answer_calls_after_the_countdown():
 
 def test_unknown_request_gets_a_gentle_hint():
     b = Brain(CFG)
-    assert "didn't catch that" in spoken(say(b, 100, "Kaira, what is the capital of France"))
+    assert "didn't catch that" in spoken(say(b, 100, "Jonathan, what is the capital of France"))
 
 
 def test_look_again_and_find_something_else_buttons_work_on_an_open_answer():
@@ -92,7 +92,7 @@ def test_stop_cuts_the_answer_off_and_closes_the_find_screen():
     b = Brain(CFG)
     for t in range(90, 93):
         b.handle(SceneSnapshot(ts=t, objects=[SeenObject("cell phone", 0.9, 0.4, 1.5)]))
-    assert mode(say(b, 93, "Kaira, where is my phone?")) == "find"
+    assert mode(say(b, 93, "Jonathan, where is my phone?")) == "find"
     out = say(b, 94, "stop")                               # no wake word: it is said while the station talks
     assert stopped(out) and spoken(out).strip() == "" and mode(out) == "ok"
     assert say(b, 96, "how am I") == []                    # the conversation is over: wake word again
@@ -100,7 +100,7 @@ def test_stop_cuts_the_answer_off_and_closes_the_find_screen():
 
 def test_stop_ends_breathing_quietly():
     b = Brain(CFG)
-    assert mode(say(b, 100, "Kaira, let's breathe")) == "breathing"
+    assert mode(say(b, 100, "Jonathan, let's breathe")) == "breathing"
     out = say(b, 105, "be quiet")
     assert stopped(out) and mode(out) == "ok"
 
@@ -114,7 +114,7 @@ def test_stop_during_a_fall_alert_still_means_im_okay():
 
 def test_reply_window_starts_when_the_speech_ends():
     b = Brain(CFG)
-    say(b, 100, "Kaira")                                   # "Yes? I'm listening." asked at 100, window 12 s
+    say(b, 100, "Jonathan")                                   # "Yes? I'm listening." asked at 100, window 12 s
     b.speech_finished(110)                                 # ... but it only finished playing at 110
     assert "heart" in spoken(say(b, 120, "how am I"))     # 10 s after the end: still a reply
     say(b, 130, "stop")
@@ -172,12 +172,12 @@ def test_sentences_that_ask_nothing_do_not_open_the_reply_window():
     assert said and "lovely to see you" in said[0].text
     assert b.expecting_reply(101) is False
     assert b.handle(UserUtterance(ts=102, text="I'm pretty hungry")) == []          # room talk after the greeting
-    b.handle(UserUtterance(ts=110, text="Kaira, thanks"))
+    b.handle(UserUtterance(ts=110, text="Jonathan, thanks"))
     assert b.expecting_reply(111) is False                                          # "you're welcome" asks nothing
-    b.handle(UserUtterance(ts=120, text="Kaira, blah blah"))                         # "Sorry, I didn't catch that"
+    b.handle(UserUtterance(ts=120, text="Jonathan, blah blah"))                         # "Sorry, I didn't catch that"
     assert b.expecting_reply(121) is False
     assert b.handle(UserUtterance(ts=122, text="so anyway")) == []
-    b.handle(UserUtterance(ts=130, text="Kaira"))                                    # "Yes? I'm listening." does ask
+    b.handle(UserUtterance(ts=130, text="Jonathan"))                                    # "Yes? I'm listening." does ask
     assert b.expecting_reply(131) is True
 
 
@@ -195,7 +195,7 @@ def test_a_mis_heard_how_am_i_is_not_an_emergency():
 def test_garbled_check_in_does_not_trigger_a_fall():
     b = Brain(BrainConfig())
     assert say(b, 100, "Help, am I?") == []
-    assert "heart" in spoken(say(b, 101, "Kaira, help, am I?"))
+    assert "heart" in spoken(say(b, 101, "Jonathan, help, am I?"))
     assert mode(say(b, 102, "Help!")) == "fall_alert"
 
 
@@ -205,7 +205,7 @@ def test_a_sentence_that_asks_nothing_does_not_reopen_the_window_when_it_ends():
     from hub.messages import PresenceEvent
 
     b = Brain(CFG)
-    say(b, 100, "Kaira")                                    # a window, long over by 200
+    say(b, 100, "Jonathan")                                    # a window, long over by 200
     b.speech_finished(103)
     b.handle(PresenceEvent(ts=200, x=0.0))                   # "Good ..., it's lovely to see you": asks nothing
     b.speech_finished(204)
@@ -220,7 +220,7 @@ def test_the_chat_fallback_sorry_does_not_open_the_reply_window():
     from hub.messages import LlmReply, LlmRequest
 
     b = Brain(BrainConfig(llm=True, listen_window_s=12))
-    req = [m for m in say(b, 100, "Kaira, tell me a joke") if isinstance(m, LlmRequest)][0]
+    req = [m for m in say(b, 100, "Jonathan, tell me a joke") if isinstance(m, LlmRequest)][0]
     assert req.fallback == SORRY
     b.handle(LlmReply(ts=102, ref=req.ref, kind="chat", text=SORRY, from_model=False))
     b.speech_finished(103)
