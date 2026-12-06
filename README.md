@@ -2,6 +2,10 @@
 
 Built at the KA:IGNITE hardware hackathon (KIT nova, Karlsruhe, 4-6 December 2026), Personal Companion track.
 
+[![KAIRA demo video on YouTube](https://img.youtube.com/vi/Fog_js5hTiw/maxresdefault.jpg)](https://youtu.be/Fog_js5hTiw)
+
+**Demo video:** https://youtu.be/Fog_js5hTiw
+
 KAIRA is a small station for the living room, and the companion on its screen is called Jonathan. The person wears an OpenEarable 2.0 earphone that measures heart rate and head motion. A camera on the station sees the room. A Jetson Orin Nano combines both, decides what is going on, and talks to the person through their phone and a small robot face on a 7" touchscreen. It greets them, tells them how their heart is doing, says what is around them and where their phone is, talks them through a breathing exercise when they get stressed, and asks "Are you alright?" when they fall, then alerts a family member if nobody answers.
 
 Status and tasks: [PROGRESS.md](PROGRESS.md). Settled choices: [DECISIONS.md](DECISIONS.md).
