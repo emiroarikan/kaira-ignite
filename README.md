@@ -72,7 +72,7 @@ pip install -r requirements.txt
 cp .env.example .env
 python -m hub --mock            # open http://127.0.0.1:8080
 python -m hub --mock --replay   # heart rate from a real earable recording
-python -m pytest -q             # 457 passed, 1 skipped (as of 6 Dec)
+python -m pytest -q             # 465 passed, 1 skipped (as of 6 Dec)
 ```
 
 `--mock` fakes every part that is not given for real. In the browser, debug keys play the story: `2` stress, `4` fall by camera, `7` fall by IMU, `5` call, `8` person arrives, `9` things move, `0` reminder, `t` type a sentence as if spoken. The full list is in [docs/RUNBOOK.md](docs/RUNBOOK.md). `python -m hub --help` lists every flag.
@@ -81,13 +81,15 @@ Real parts can be added one at a time: `--phone ws://<phone-ip>:8765/ws` (real e
 
 ### The live station on the Jetson
 
-From the Mac, with the Jetson on the same network (the phone's hotspot):
+From the Mac, with the Mac, the Jetson and the phone on the same network (the phone's hotspot), one command:
 
 ```bash
-scripts/test_jetson.sh --phone-mic --phone ws://<phone-ip>:8765/ws
+scripts/test_jetson.sh
 ```
 
-This finds the Jetson, copies the working tree to it, and starts `scripts/demo.sh` there. `demo.sh` checks the network, phone relay, camera, screen and speaker, prebakes the voice, then starts `scripts/run_station.sh` (hub plus Chromium kiosk). Useful options: `--check` (only check), `--mock` (rehearse with fake parts), `--sync-only`, `--probe` (report what the Jetson's GPU can do), `--whisper` (offline speech to text), `--env NAME=value` (set a value in the Jetson's `.env`), `--host user@address`.
+It finds the Jetson (by name, then the last address if still on the same network, then a scan), asks for the ssh password once, copies the working tree to it, and starts `scripts/demo.sh` there. `demo.sh` stops a station left over from an earlier run, finds the phone relay on the network by itself, allows the phone's microphone page, checks the camera, screen and speaker, prebakes the voice, then starts `scripts/run_station.sh` (hub plus Chromium kiosk). Without an ElevenLabs key or internet it falls back to Whisper, Piper and fixed sentences. Just before the start it prints the address to open on the phone for the microphone (`https://<jetson-ip>:8443/`, tap Start microphone).
+
+Useful options: `--phone ws://<ip>:8765/ws` (use this phone address), `--check` (only check), `--mock` (rehearse with fake parts), `--sync-only`, `--probe` (report what the Jetson's GPU can do), `--whisper` (offline speech to text), `--no-phone-mic`, `--env NAME=value` (set a value in the Jetson's `.env`), `--host user@address`.
 
 First-time Jetson setup (`scripts/setup_jetson.sh`), the test table and troubleshooting: [docs/RUNBOOK.md](docs/RUNBOOK.md).
 
