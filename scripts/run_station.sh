@@ -58,7 +58,8 @@ ARGS=("$MODE" --port "$PORT" --voice "$VOICE")
 echo "== starting: python -m hub ${ARGS[*]}"
 "$PY" -m hub "${ARGS[@]}" &
 HUB=$!
-trap 'kill $HUB 2>/dev/null; wait $HUB 2>/dev/null' EXIT INT TERM
+mkdir -p models; echo "$HUB" > models/station.pid   # scripts/demo.sh uses it to stop this station on the next run
+trap 'kill $HUB 2>/dev/null; wait $HUB 2>/dev/null; rm -f models/station.pid' EXIT INT TERM
 
 for _ in $(seq 1 40); do  # wait until the screen server answers
   curl -s -o /dev/null "http://127.0.0.1:$PORT/" && break

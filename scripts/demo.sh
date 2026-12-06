@@ -2,14 +2,15 @@
 # One command for the demo: checks every part, fixes what it can, tells you which cable or phone step is still
 # yours, then starts the station (hub + 7" screen) through scripts/run_station.sh. Run it ON THE JETSON.
 #
-#   scripts/demo.sh --phone ws://<phone-ip>:8765/ws     # the real demo
-#   scripts/demo.sh                                       # phone URL from EARABLE_WS_URL in .env
+#   scripts/demo.sh                                       # the real demo: the phone relay is FOUND on the network
+#   scripts/demo.sh --phone ws://<phone-ip>:8765/ws     # same, but use this phone address (tried first)
 #   scripts/demo.sh --mock                                # rehearsal with fake parts (works on the Mac too)
 #   scripts/demo.sh --check                               # only the checks, start nothing
 #
 # Options: --phone URL, --mock, --check, --yes (do not ask, start anyway), --update (git pull --rebase first),
 #          --no-oak, --no-sound (skip the spoken test), --skip-prebake, --with-reminders (keep config/reminders.json)
-# Everything it prints is also saved to ~/kaira-demo.log.
+# Everything it prints is also saved to ~/kaira-demo.log. An old station (hub, kiosk) is stopped first, so you can
+# simply run it again. No ElevenLabs key or no internet: speech to text and words fall back to local ones.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 PY="${PY:-.venv/bin/python}"
@@ -25,7 +26,7 @@ while [[ $# -gt 0 ]]; do
     --no-sound) NOSOUND=1; shift ;;
     --skip-prebake) NOPREBAKE=1; shift ;;
     --with-reminders) REMINDERS=1; shift ;;
-    -h|--help) sed -n 2,12p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,13p "$0"; exit 0 ;;
     *) echo "unknown option $1 (see --help)"; exit 2 ;;
   esac
 done
@@ -45,6 +46,30 @@ fi
 
 echo "=== KAIRA demo start $(date '+%a %d %b %H:%M:%S') ==="
 
+# Stop a station left over from the last run FIRST: it still holds the OAK camera and port 8080, which would make
+# every check below fail. Only this project's own processes: the pid that run_station.sh wrote, and (on the Jetson,
+# where nothing else runs a hub) any "python -m hub" of this user.
+stop_old_station() {
+  local pidf="models/station.pid" pid found=0
+  if [[ -f "$pidf" ]]; then
+    pid="$(cat "$pidf" 2>/dev/null)"
+    if [[ "$pid" =~ ^[0-9]+$ ]] && ps -p "$pid" -o command= 2>/dev/null | grep -q -- "-m hub"; then kill "$pid" 2>/dev/null; found=1; fi
+    rm -f "$pidf"
+  fi
+  if [[ "$IS_MAC" == 0 ]]; then
+    pgrep -u "$(id -u)" -f "[-]m hub( |$)" >/dev/null 2>&1 && { pkill -u "$(id -u)" -f "[-]m hub( |$)"; found=1; }
+    pkill -u "$(id -u)" -f "chromium.*--kiosk" 2>/dev/null
+  fi
+  if [[ "$found" == 1 ]]; then
+    for _ in 1 2 3 4 5 6 7 8 9 10; do   # up to 5 s to let go of the camera and the port, then force it
+      pgrep -u "$(id -u)" -f "[-]m hub( |$)" >/dev/null 2>&1 || break; sleep 0.5
+    done
+    [[ "$IS_MAC" == 0 ]] && pkill -9 -u "$(id -u)" -f "[-]m hub( |$)" 2>/dev/null
+    sleep 1; ok "stopped the old station (camera and port are free again)"
+  fi
+}
+stop_old_station
+
 echo "== 1. code and python"
 if [[ ! -x "$PY" ]]; then bad "no $PY: run  bash scripts/setup_jetson.sh  (or python -m venv .venv && pip install -r requirements.txt)"; exit 1; fi
 if [[ "$UPDATE" == 1 ]]; then git pull --rebase -q && ok "git pull done" || warn "git pull failed (local changes?), going on with what is here"; fi
@@ -56,6 +81,28 @@ echo "== 2. settings (.env)"
 TTS="$(envval TTS_BACKEND)"; STT="$(envval STT_BACKEND)"; MICB="$(envval MIC_BACKEND)"; LLMB="$(envval LLM_BACKEND)"
 [[ -z "$PHONE" ]] && PHONE="$(envval EARABLE_WS_URL)"
 [[ "$PHONE" == *"<phone-ip>"* ]] && PHONE=""
+# No ElevenLabs key, or no internet: do not die, use what works offline. The hub's own voice already falls back to the
+# cached sentences and Piper; speech to text and the words need a switch here.
+if [[ "$MOCK" == 0 ]]; then
+  CLOUD=0; [[ "$TTS" == elevenlabs || "$STT" == elevenlabs || "$LLMB" == elevenlabs ]] && CLOUD=1
+  if [[ "$CLOUD" == 1 ]]; then
+    WHY=""
+    if [[ -z "$(envval ELEVENLABS_API_KEY)" ]]; then WHY="no ELEVENLABS_API_KEY"
+    elif ! "$PY" -c "import socket; socket.create_connection(('api.elevenlabs.io', 443), 4).close()" 2>/dev/null; then WHY="no internet (api.elevenlabs.io not reachable)"; fi
+    if [[ -n "$WHY" ]]; then
+      warn "$WHY: using local speech recognition and fixed sentences instead of ElevenLabs"
+      if [[ "$STT" == elevenlabs ]]; then
+        if ls models/whisper/* >/dev/null 2>&1; then export STT_BACKEND=whisper; else export STT_BACKEND=mock; warn "no models/whisper either: the station cannot hear (touchscreen and keys only). bash scripts/download_whisper.sh with internet"; fi
+        STT="$STT_BACKEND"
+      fi
+      [[ "$LLMB" == elevenlabs ]] && { export LLM_BACKEND=templates; LLMB=templates; }
+      if [[ "$TTS" == elevenlabs && -z "$(envval ELEVENLABS_API_KEY)" ]]; then
+        if ls models/piper/*.onnx >/dev/null 2>&1; then TTS=piper; elif command -v espeak-ng >/dev/null; then TTS=espeak; else TTS=mock; fi
+        export TTS_BACKEND="$TTS"
+      fi   # with a key but no internet the hub itself falls back to the cached sentences, then Piper
+    fi
+  fi
+fi
 echo "  voice=${TTS:-mock}  listen=${STT:-mock}  mic=${MICB:-auto}  words=${LLMB:-templates}  phone=${PHONE:-none}"
 if [[ "$MOCK" == 0 ]]; then
   [[ "$TTS" == "elevenlabs" && -z "$(envval ELEVENLABS_API_KEY)" ]] && bad "TTS_BACKEND=elevenlabs but ELEVENLABS_API_KEY is empty in .env (Piper will be the fallback)"
@@ -79,19 +126,60 @@ except OSError:
 EOF
 )"
 if [[ -n "$MYIP" ]]; then ok "this station: $MYIP"; else bad "no network address: join the phone's hotspot  (nmcli dev wifi connect <hotspot> password <pw>)"; todo "Phone: switch the hotspot on, join it with the Jetson"; fi
+phone_up() {   # phone_up URL: does its relay port answer?
+  local hp; hp="$("$PY" -c "from urllib.parse import urlparse as u; p=u('$1'); print(p.hostname, p.port or 8765)" 2>/dev/null)" || return 1
+  "$PY" -c "import socket; socket.create_connection(('${hp% *}', int('${hp#* }')), 3).close()" 2>/dev/null
+}
+find_phone() {  # every address in this /24 with something on port 8765 (the OpenWearables relay), one per line
+  "$PY" - "$MYIP" <<'PYEOF' 2>/dev/null
+import socket, sys
+from concurrent.futures import ThreadPoolExecutor
+me = sys.argv[1]; net = me.rsplit(".", 1)[0]
+def probe(i):
+    ip = f"{net}.{i}"
+    if ip == me: return None
+    try:
+        socket.create_connection((ip, 8765), 0.8).close(); return ip
+    except OSError:
+        return None
+with ThreadPoolExecutor(128) as ex:
+    for ip in ex.map(probe, range(1, 255)):
+        if ip: print(ip)
+PYEOF
+}
+PHONE_IP=""
 if [[ "$MOCK" == 0 ]]; then
-  if [[ -z "$PHONE" ]]; then
-    bad "no phone URL: pass --phone ws://<phone-ip>:8765/ws or set EARABLE_WS_URL"
-    todo "Phone: OpenWearables app > Settings > Connectors > Network Connector ON, note the IP it shows"
+  if [[ -n "$PHONE" ]] && phone_up "$PHONE"; then
+    :
   else
-    HP="$("$PY" -c "from urllib.parse import urlparse as u; p=u('$PHONE'); print(p.hostname, p.port or 8765)")"
-    if "$PY" -c "import socket,sys; socket.create_connection(('${HP% *}', int('${HP#* }')), 3).close()" 2>/dev/null; then
-      ok "phone relay answers at ${HP% *}:${HP#* }"
-    else
-      bad "phone relay not reachable at ${HP% *}:${HP#* } (app open in the foreground? same network? screen on?)"
-      todo "Phone: open the OpenWearables app, connect the earphone, switch the Network Connector on, keep the screen on"
+    [[ -n "$PHONE" ]] && echo "  phone relay not answering at $PHONE (old address?), looking for it on the network ..." || echo "  no phone address given, looking for the relay on ${MYIP%.*}.0/24 (port 8765) ..."
+    FOUNDP=(); [[ -n "$MYIP" ]] && while IFS= read -r l; do [[ -n "$l" ]] && FOUNDP+=("$l"); done < <(find_phone)
+    if [[ ${#FOUNDP[@]} -gt 0 ]]; then
+      PHONE="ws://${FOUNDP[0]}:8765/ws"; ok "found the phone relay: ${FOUNDP[0]}"
+      [[ ${#FOUNDP[@]} -gt 1 ]] && warn "more than one device has port 8765 open (${FOUNDP[*]}); using the first. Pass --phone ws://<ip>:8765/ws to choose"
     fi
   fi
+  if [[ -z "$PHONE" ]]; then
+    bad "no phone relay found on this network (and no --phone / EARABLE_WS_URL)"
+    todo "Phone: same network as the Jetson. OpenWearables app > Settings > Connectors > Network Connector ON, app in front, screen on"
+  elif phone_up "$PHONE"; then
+    PH="$("$PY" -c "from urllib.parse import urlparse as u; print(u('$PHONE').hostname)")"
+    ok "phone relay answers at $PH"; PHONE_IP="$PH"
+  else
+    bad "phone relay not reachable at $PHONE (app open in the foreground? same network? screen on?)"
+    todo "Phone: open the OpenWearables app, connect the earphone, switch the Network Connector on, keep the screen on"
+  fi
+fi
+if [[ -n "$PHONE_IP" ]]; then
+  # The phone's microphone page may come from another address of the same phone: allow every address this
+  # network knows for the relay's MAC, plus the relay itself and whatever .env already allows.
+  ALLOW="$(envval PHONE_MIC_ALLOW),$PHONE_IP"
+  if command -v ip >/dev/null 2>&1; then
+    MAC="$(ip neigh show "$PHONE_IP" 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="lladdr"){print $(i+1); exit}}')"
+    [[ -n "$MAC" ]] && ALLOW="$ALLOW,$(ip neigh show 2>/dev/null | awk -v m="$MAC" '$0 ~ m && $1 ~ /^[0-9.]+$/ {printf "%s,", $1}')"
+  fi
+  export PHONE_MIC_ALLOW="$(echo "$ALLOW" | tr ',' '\n' | awk 'NF && !s[$0]++' | paste -sd, -)"
+  echo "  phone microphone allowed from: $PHONE_MIC_ALLOW"
 fi
 
 if [[ "$MOCK" == 1 ]]; then
@@ -150,8 +238,7 @@ if [[ "$BAD" -gt 0 && "$YES" == 0 ]]; then
 fi
 
 echo "== 7. clean start"
-if pgrep -f "python.* -m hub" >/dev/null 2>&1; then pkill -f "python.* -m hub"; sleep 1; ok "stopped an old hub"; fi
-[[ "$IS_MAC" == 0 ]] && pkill -f "chromium.*--kiosk" 2>/dev/null
+stop_old_station   # again, in case something started during the checks
 if [[ "$REMINDERS" == 0 ]]; then mkdir -p models; echo "[]" > models/reminders_demo.json; export REMINDERS_FILE="$PWD/models/reminders_demo.json"; ok "reminders off, nothing fires mid-pitch (--with-reminders to keep them)"; fi
 
 ARGS=()
@@ -159,4 +246,11 @@ if [[ "$MOCK" == 1 ]]; then ARGS+=(--mock); else [[ -n "$PHONE" ]] && ARGS+=(--p
 [[ "$NOOAK" == 1 || "$MOCK" == 1 && "$IS_MAC" == 1 ]] && ARGS+=(--no-oak)
 [[ "$MOCK" == 0 && ( "$STT" == "whisper" || "$STT" == "elevenlabs" ) ]] && ARGS+=(--listen)
 echo "== starting: scripts/run_station.sh ${ARGS[*]}"
-exec scripts/run_station.sh "${ARGS[@]}"
+MICPORT="$(envval PHONE_MIC_PORT)"; MICPORT="${MICPORT:-8443}"
+if [[ "$MOCK" == 0 && -n "$MYIP" ]]; then
+  echo
+  echo "  >>> PHONE MICROPHONE: open  https://$MYIP:$MICPORT/  in Chrome on the phone, tap Start microphone <<<"
+  [[ "$(envval MIC_BACKEND)" != phone ]] && echo "      (MIC_BACKEND is not 'phone', so it is set MIC_BACKEND=phone in .env, or start with scripts/test_jetson.sh)"
+  echo
+fi
+exec scripts/run_station.sh ${ARGS[@]+"${ARGS[@]}"}
