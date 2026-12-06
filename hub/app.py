@@ -75,7 +75,8 @@ async def _mock_voice(q: asyncio.Queue, ui: UiServer) -> None:
 def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "speaker", brain: Optional[Brain] = None):
     """The real voice (voice/speaker.py), or None for the log-only mock voice.
 
-    audio_out: speaker (station), earphone (through the phone relay, station speaker as fallback) or both."""
+    audio_out: speaker (station), phone (the phone microphone page plays it, D-028), earphone (through the phone
+    relay, station speaker as fallback) or both."""
     if backend == "mock":
         return None
     from voice import get_tts
@@ -94,7 +95,19 @@ def _make_speaker(ui: UiServer, backend: str, earable=None, audio_out: str = "sp
             return None
         log.error("voice %r not available (%s); using the on-device voice %s instead", backend, e, type(tts).__name__)
     player = get_player()
-    if audio_out in ("earphone", "both"):
+    if audio_out == "phone":
+        from voice.phonemic import PhoneMic
+        from voice.phoneout import PhonePagePlayer
+
+        fallback = player
+        if isinstance(earable, PhoneEarable):  # page closed: the relay app plays it on the phone, then the station
+            from voice.earphone import EarphonePlayer
+
+            fallback = EarphonePlayer(lambda: earable.client, fallback=player)
+        player = PhonePagePlayer(lambda: PhoneMic.active, fallback=fallback)
+        if os.environ.get("MIC_BACKEND", "").lower() != "phone":
+            log.warning("AUDIO_OUTPUT=phone needs the phone page: set MIC_BACKEND=phone and start with --listen")
+    elif audio_out in ("earphone", "both"):
         if isinstance(earable, PhoneEarable):
             from voice.earphone import EarphonePlayer
 

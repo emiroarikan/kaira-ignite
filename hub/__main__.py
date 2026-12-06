@@ -41,9 +41,10 @@ def main() -> None:
     p.add_argument("--voice", choices=("mock", "piper", "espeak", "say", "elevenlabs"), default=None,
                    help="speech: elevenlabs (cloud, falls back to on-device), piper (Jetson), espeak, say (Mac), "
                         "mock (log only). Env TTS_BACKEND")
-    p.add_argument("--audio-out", choices=("speaker", "earphone", "both"), default=None,
-                   help="where speech plays: station speaker, the earphone (needs --phone; falls back to the "
-                        "speaker) or both. Env AUDIO_OUTPUT")
+    p.add_argument("--audio-out", choices=("speaker", "phone", "earphone", "both"), default=None,
+                   help="where speech plays: station speaker, phone (the phone microphone page plays it; needs "
+                        "MIC_BACKEND=phone and --listen), the earphone (needs --phone; falls back to the speaker) "
+                        "or both. Env AUDIO_OUTPUT")
     p.add_argument(
         "--listen",
         nargs="?",
@@ -72,8 +73,8 @@ def main() -> None:
         "mock" if a.mock else os.environ.get("TTS_BACKEND", "mock").lower()
     )
     a.audio_out = a.audio_out or os.environ.get("AUDIO_OUTPUT", "speaker").lower()
-    if a.audio_out not in ("speaker", "earphone", "both"):
-        p.error(f"AUDIO_OUTPUT must be speaker, earphone or both, not {a.audio_out!r}")
+    if a.audio_out not in ("speaker", "phone", "earphone", "both"):
+        p.error(f"AUDIO_OUTPUT must be speaker, phone, earphone or both, not {a.audio_out!r}")
     env_stt = os.environ.get("STT_BACKEND", "").lower()
     if a.listen == "configured":
         a.listen = "mock" if a.mock else env_stt or "elevenlabs"

@@ -78,6 +78,7 @@ ok "$(git log -1 --format='%h %s' | cut -c1-70)  ($(git rev-parse --abbrev-ref H
 [[ -f .env ]] || { warn "no .env: copy .env.example to .env and fill it"; cp .env.example .env; }
 
 echo "== 2. settings (.env)"
+OUT="$(envval AUDIO_OUTPUT)"; OUT="${OUT:-speaker}"
 TTS="$(envval TTS_BACKEND)"; STT="$(envval STT_BACKEND)"; MICB="$(envval MIC_BACKEND)"; LLMB="$(envval LLM_BACKEND)"
 [[ -z "$PHONE" ]] && PHONE="$(envval EARABLE_WS_URL)"
 [[ "$PHONE" == *"<phone-ip>"* ]] && PHONE=""
@@ -103,7 +104,7 @@ if [[ "$MOCK" == 0 ]]; then
     fi
   fi
 fi
-echo "  voice=${TTS:-mock}  listen=${STT:-mock}  mic=${MICB:-auto}  words=${LLMB:-templates}  phone=${PHONE:-none}"
+echo "  voice=${TTS:-mock} out=$OUT  listen=${STT:-mock}  mic=${MICB:-auto}  words=${LLMB:-templates}  phone=${PHONE:-none}"
 if [[ "$MOCK" == 0 ]]; then
   [[ "$TTS" == "elevenlabs" && -z "$(envval ELEVENLABS_API_KEY)" ]] && bad "TTS_BACKEND=elevenlabs but ELEVENLABS_API_KEY is empty in .env (Piper will be the fallback)"
   [[ "$TTS" == "mock" || -z "$TTS" ]] && warn "TTS_BACKEND is mock: the station will not speak (set elevenlabs or piper in .env)"
@@ -192,7 +193,7 @@ DOC="$(TTS_BACKEND="${TTS:-mock}" "$PY" -m hub.doctor ${PHONE:+--phone "$PHONE"}
 echo "$DOC" | grep -E "FAIL|warn" | sed 's/^/  /'
 if [[ "$MOCK" == 0 ]]; then
   echo "$DOC" | grep -q "FAIL.*OAK" && { bad "OAK camera not found"; todo "Camera: OAK-D Lite in a USB 3 port with the SHORT original cable (USB-C end into the camera)"; }
-  echo "$DOC" | grep -q "FAIL.*speaker" && todo "Speaker: Hama plug in the screen's 3.5 mm headphone jack, USB-A of the Hama into a Jetson USB port for power, volume up"
+  [[ "$OUT" != phone ]] && echo "$DOC" | grep -q "FAIL.*speaker" && todo "Speaker: Hama plug in the screen's 3.5 mm headphone jack, USB-A of the Hama into a Jetson USB port for power, volume up"
   echo "$DOC" | grep -qi "FAIL.*phone relay" && todo "Phone: the OpenWearables app must be IN FRONT with the screen on (Android pauses it in the background, the relay then times out). With the microphone page in Chrome too, use split screen so both are visible"
   echo "$DOC" | grep -qi "FAIL.*microphone" && todo "Microphone: open https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ on the phone, tap Start microphone (first time: Advanced, Proceed)"
 fi
@@ -202,7 +203,10 @@ if [[ "$IS_MAC" == 0 ]] && command -v xrandr >/dev/null; then
 fi
 
 echo "== 5. sound"
-if [[ "$NOSOUND" == 0 && "$MOCK" == 0 ]]; then
+if [[ "$OUT" == phone && "$MOCK" == 0 ]]; then
+  ok "speech plays on the PHONE (AUDIO_OUTPUT=phone, through the microphone page): phone media volume up, page open"
+  [[ "$(envval MIC_BACKEND)" != phone ]] && { bad "AUDIO_OUTPUT=phone needs MIC_BACKEND=phone (the page carries the sound)"; todo "Set MIC_BACKEND=phone (scripts/test_jetson.sh does it)"; }
+elif [[ "$NOSOUND" == 0 && "$MOCK" == 0 ]]; then
   if TTS_BACKEND="${TTS:-mock}" "$PY" -m voice "The station is getting ready." -o /tmp/kaira_check.wav >/dev/null 2>&1; then
     if [[ "$IS_MAC" == 1 ]]; then afplay /tmp/kaira_check.wav; PLAYED=$?
     elif ! command -v aplay >/dev/null; then PLAYED=1; echo "  aplay missing: sudo apt install alsa-utils"
@@ -228,7 +232,7 @@ Always (people and gear):
   - Earphone in the ear, snug (the pulse needs skin contact), battery charged. Wear it ~60 s before the stress beat so the baseline is learned.
   - 19 V supply on the Jetson, screen powered, enclosure not covering the camera.
   - Camera sees the demo spot and a floor mat for the fall beat; room lit; one clear spot to stand.
-  - Phone: hotspot on, screen on and unlocked, app in the foreground. If you use the phone microphone, put the app and Chrome side by side (split screen): a backgrounded app stops the heart rate, a backgrounded page stops the microphone. Mic page: https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ (tap Start microphone).
+  - Phone: hotspot on, screen on and unlocked, app in the foreground. Put the app and Chrome side by side (split screen): a backgrounded app stops the heart rate, a backgrounded page stops the microphone AND the voice (with AUDIO_OUTPUT=phone the station speaks through that page). Media volume up. Page: https://${MYIP:-<jetson-ip>}:$(envval PHONE_MIC_PORT | sed 's/^$/8443/')/ (tap Start microphone).
   - Say "Jonathan, ..." to talk. Wait ~30 s after a fall rehearsal before the next one (re-arm delay).
 EOF
 [[ "$CHECK" == 1 ]] && { echo "(--check: nothing started)"; exit "$BAD"; }
@@ -249,8 +253,9 @@ echo "== starting: scripts/run_station.sh ${ARGS[*]}"
 MICPORT="$(envval PHONE_MIC_PORT)"; MICPORT="${MICPORT:-8443}"
 if [[ "$MOCK" == 0 && -n "$MYIP" ]]; then
   echo
-  echo "  >>> PHONE MICROPHONE: open  https://$MYIP:$MICPORT/  in Chrome on the phone, tap Start microphone <<<"
-  [[ "$(envval MIC_BACKEND)" != phone ]] && echo "      (MIC_BACKEND is not 'phone', so it is set MIC_BACKEND=phone in .env, or start with scripts/test_jetson.sh)"
+  echo "  >>> PHONE: open  https://$MYIP:$MICPORT/  in Chrome on the phone, tap Start microphone <<<"
+  [[ "$OUT" == phone ]] && echo "      The station's voice comes out of that page too: media volume up; if it says 'Tap anywhere to turn on the sound', tap once."
+  [[ "$(envval MIC_BACKEND)" != phone ]] && echo "      (MIC_BACKEND is not 'phone': set MIC_BACKEND=phone in .env, or start with scripts/test_jetson.sh)"
   echo
 fi
 exec scripts/run_station.sh ${ARGS[@]+"${ARGS[@]}"}

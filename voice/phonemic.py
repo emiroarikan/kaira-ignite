@@ -17,6 +17,7 @@ a new connection replaces the old one.
 """
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -40,7 +41,7 @@ CERT_DIR = Path(__file__).resolve().parent.parent / "models" / "phone_mic"
 
 PAGE = """<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>KAIRA microphone</title>
+<title>Jonathan</title>
 <style>
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px;
 background:#14161c;color:#eef;font:18px system-ui,sans-serif;text-align:center;padding:16px;box-sizing:border-box}
@@ -50,21 +51,28 @@ button.on{background:#2a2f3a}
 #lvl{height:100%;width:0;background:#6fdc8c;transition:width .08s}
 #st{min-height:3em;opacity:.85}
 </style></head><body>
-<h2>Jonathan hears through this phone</h2>
+<h2>Jonathan hears and speaks through this phone</h2>
 <button id="b">Start microphone</button>
 <div id="bar"><div id="lvl"></div></div>
-<div id="st">Keep this page open and the screen on.</div>
+<div id="st">Keep this page open, the screen on and the media volume up.</div>
+<div id="snd" style="display:none;color:#ffcf5b">Tap anywhere to turn on the sound</div>
 <script>
 const OUT = 16000, SEND = 480; // station wants 16 kHz; send 30 ms frames
 const st = document.getElementById('st'), btn = document.getElementById('b'), lvl = document.getElementById('lvl');
 let ws = null, ctx = null, stream = null, wake = null, running = false, queue = [], acc = 0, accN = 0, pos = 0;
+let playing = [], playEnd = 0;   // the station's speech, played on this phone (AUDIO_OUTPUT=phone)
+const snd = document.getElementById('snd');
 const say = t => st.textContent = t;
 
 function connect() {
   if (!running) return;
   ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { ws.send(JSON.stringify({rate: OUT})); say('Connected: the station can hear you.'); };
+  ws.onopen = () => { ws.send(JSON.stringify({rate: OUT})); report(); say('Connected: the station can hear you.'); };
+  ws.onmessage = e => {
+    if (typeof e.data !== 'string') { playWav(e.data); return; }
+    try { if (JSON.parse(e.data).type === 'stop') stopSound(); } catch (err) {}
+  };
   ws.onclose = () => { if (running) { say('Lost the station, reconnecting...'); setTimeout(connect, 1500); } };
 }
 
@@ -86,6 +94,25 @@ function feed(input, sr) {          // input: Float32Array at sr -> box-average 
   lvl.style.width = Math.min(100, peak * 300) + '%';
 }
 
+function report() {                 // tell the station whether this page can make sound
+  const on = !!ctx && ctx.state === 'running';
+  snd.style.display = running && !on ? '' : 'none';
+  if (ws && ws.readyState === 1) ws.send(JSON.stringify({sound: on ? 'on' : 'off'}));
+}
+function stopSound() {
+  playing.forEach(s => { try { s.stop(); } catch (e) {} }); playing = []; playEnd = 0;
+}
+function playWav(buf) {             // one sentence (a WAV file) from the station, queued after the one playing
+  if (!ctx) return;
+  if (ctx.state !== 'running') ctx.resume().catch(() => {});
+  ctx.decodeAudioData(buf.slice(0)).then(b => {
+    const s = ctx.createBufferSource(); s.buffer = b; s.connect(ctx.destination);
+    const t = Math.max(ctx.currentTime, playEnd); s.start(t); playEnd = t + b.duration;
+    playing.push(s); s.onended = () => { playing = playing.filter(x => x !== s); };
+  }).catch(() => {});
+}
+document.addEventListener('pointerdown', () => { if (ctx && ctx.state !== 'running') ctx.resume().then(report, report); });
+
 const WORKLET = `class P extends AudioWorkletProcessor{process(i){const c=i[0][0];if(c)this.port.postMessage(c.slice(0));return true}}
 registerProcessor('p',P)`;
 
@@ -105,7 +132,9 @@ async function start() {
     node.onaudioprocess = e => feed(e.inputBuffer.getChannelData(0), ctx.sampleRate);
     src.connect(node); node.connect(mute);
   }
-  await ctx.resume();
+  ctx.onstatechange = report;
+  await ctx.resume().catch(() => {});   // without a tap the browser may keep it suspended: report() asks for one
+  report();
 }
 
 async function keepAwake() {
@@ -128,7 +157,7 @@ async function go() {
 btn.onclick = async () => {
   if (running) {
     running = false; if (ws) ws.close(); if (stream) stream.getTracks().forEach(t => t.stop());
-    if (ctx) ctx.close(); if (wake) wake.release().catch(() => {});
+    stopSound(); if (ctx) ctx.close(); if (wake) wake.release().catch(() => {});
     btn.textContent = 'Start microphone'; btn.classList.remove('on'); lvl.style.width = '0'; say('Stopped.');
     try { localStorage.removeItem('kaira-mic'); } catch (e) {}
     return;
@@ -189,6 +218,7 @@ def resample(pcm: np.ndarray, rate: int) -> np.ndarray:
 
 class PhoneMic(MicSource):
     name = "phone"
+    active: "Optional[PhoneMic]" = None  # the running one, for the phone speech output (voice/phoneout.py)
 
     def __init__(self, port: Optional[int] = None, tls: bool = True, cert_dir: Path = CERT_DIR,
                  allow_from: Optional[list[str]] = None) -> None:
@@ -201,6 +231,7 @@ class PhoneMic(MicSource):
         self.connected = False
         self._pending = np.zeros(0, np.float32)
         self._ws: Optional[web.WebSocketResponse] = None
+        self.sound = "unknown"  # what the page says about its audio output: on | off (needs a tap) | unknown
         self._runner: Optional[web.AppRunner] = None
 
     # ------------------------------------------------------------------------------------ server
@@ -223,9 +254,12 @@ class PhoneMic(MicSource):
         site = web.TCPSite(self._runner, "0.0.0.0", self.port, ssl_context=ctx)
         await site.start()
         self.port = site._server.sockets[0].getsockname()[1]  # when asked for port 0
+        PhoneMic.active = self
         log.info("microphone: the phone. Open %s on the phone, tap Start microphone", "  or  ".join(self.urls))
 
     async def stop(self) -> None:
+        if PhoneMic.active is self:
+            PhoneMic.active = None
         if self._ws is not None:
             with contextlib.suppress(Exception):
                 await self._ws.close()
@@ -259,10 +293,17 @@ class PhoneMic(MicSource):
         try:
             async for msg in ws:
                 if msg.type == WSMsgType.TEXT:
-                    with contextlib.suppress(ValueError, TypeError, KeyError):
-                        r = int(json.loads(msg.data)["rate"])
-                        if 8000 <= r <= 96000:
-                            rate = r
+                    with contextlib.suppress(ValueError, TypeError, KeyError, AttributeError):
+                        m = json.loads(msg.data)
+                        if "sound" in m and m["sound"] != self.sound:
+                            self.sound = str(m["sound"])
+                            (log.info if self.sound == "on" else log.warning)(
+                                "phone page sound: %s%s", self.sound,
+                                "" if self.sound == "on" else " (tap the phone screen once to turn it on)")
+                        if "rate" in m:
+                            r = int(m["rate"])
+                            if 8000 <= r <= 96000:
+                                rate = r
                 elif msg.type == WSMsgType.BINARY:
                     self.feed_pcm16(msg.data, rate)
         finally:
@@ -270,6 +311,30 @@ class PhoneMic(MicSource):
                 self.connected = False
                 log.warning("phone microphone disconnected: the station cannot hear until the page reconnects")
         return ws
+
+    # -------------------------------------------------------------------------------- audio out
+    async def send_wav(self, wav: bytes) -> bool:
+        """Send one sentence to the page to play on the phone. False if no page is connected."""
+        ws = self._ws
+        if ws is None or ws.closed or not self.connected:
+            return False
+        try:
+            await ws.send_bytes(wav)
+            return True
+        except Exception as e:  # noqa: BLE001 - a dropped page must not stop the speaker
+            log.warning("phone page: could not send speech (%s)", e)
+            return False
+
+    def stop_sound(self) -> None:
+        """Stop what the phone is playing (an urgent sentence cut in)."""
+        ws = self._ws
+        if ws is not None and not ws.closed:
+            asyncio.ensure_future(self._send_stop(ws))
+
+    @staticmethod
+    async def _send_stop(ws: web.WebSocketResponse) -> None:
+        with contextlib.suppress(Exception):
+            await ws.send_str('{"type": "stop"}')
 
     # --------------------------------------------------------------------------------- audio in
     def feed_pcm16(self, data: bytes, rate: int = RATE) -> None:

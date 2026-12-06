@@ -9,7 +9,7 @@
 #   scripts/test_jetson.sh --sync-only                                  # only update the code on the Jetson, start nothing
 #   scripts/test_jetson.sh --env INTENT_BACKEND=fuzzy --env STT_DEVICE=cuda ...   # set values in the Jetson's .env first
 #   scripts/test_jetson.sh --probe                                      # update the code, report what the Jetson's GPU can do
-#   scripts/test_jetson.sh --no-phone-mic ...                           # do not use the phone's microphone (default: MIC_BACKEND=phone)
+#   scripts/test_jetson.sh --no-phone-mic ...                           # no phone page: station mic and speaker (default: the phone hears AND speaks)
 #   scripts/test_jetson.sh --whisper ...                                # opt into local Whisper instead of ElevenLabs
 #   scripts/test_jetson.sh --host emirhan@10.1.2.3 --check       # skip the search, use this address
 #
@@ -147,7 +147,7 @@ if [[ "$SYNCONLY" == 1 ]]; then
   exit 0
 fi
 
-PROFILE=(STT_BACKEND=elevenlabs TTS_BACKEND=elevenlabs LLM_BACKEND=elevenlabs AUDIO_OUTPUT=speaker ELEVENLABS_STT_KEYTERMS=Jonathan)
+PROFILE=(STT_BACKEND=elevenlabs TTS_BACKEND=elevenlabs LLM_BACKEND=elevenlabs AUDIO_OUTPUT=phone ELEVENLABS_STT_KEYTERMS=Jonathan)
 VISION_ID="${ELEVENLABS_VISION_AGENT_ID:-$(sed -n 's/^ELEVENLABS_VISION_AGENT_ID=//p' .env 2>/dev/null | tail -1)}"
 if [[ "$VISION_ID" =~ ^agent_[a-zA-Z0-9]+$ ]]; then
   PROFILE+=(ELEVENLABS_VISION_AGENT_ID="$VISION_ID")
@@ -157,7 +157,8 @@ if [[ "$WHISPER" == 1 ]]; then
   "${SSH[@]}" "$TARGET" "cd ~/$DIR && { ls models/whisper/* >/dev/null 2>&1 || bash scripts/download_whisper.sh; }" || exit 1
   PROFILE[0]=STT_BACKEND=whisper
 fi
-[[ "$PHONEMIC" == 1 ]] && PROFILE+=(MIC_BACKEND=phone)
+if [[ "$PHONEMIC" == 1 ]]; then PROFILE+=(MIC_BACKEND=phone)
+else PROFILE[3]=AUDIO_OUTPUT=speaker; fi   # no phone page: the voice needs the station speaker again
 # The hub lets real environment variables beat .env (python-dotenv override=False), so a profile value here would
 # silently win over a value set with --env. A value the user set explicitly with --env stays out of the profile.
 if [[ ${#ENVSETS[@]} -gt 0 ]]; then
