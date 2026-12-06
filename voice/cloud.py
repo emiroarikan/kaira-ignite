@@ -21,6 +21,7 @@ import ssl
 import threading
 import time
 import wave
+from functools import lru_cache
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from pathlib import Path
@@ -36,6 +37,7 @@ DEFAULT_VOICE = "21m00Tcm4TlvDq8ikWAM"   # "Rachel", a calm premade voice; set E
 DEFAULT_MODEL = "eleven_flash_v2_5"      # the low-latency model
 
 
+@lru_cache(maxsize=1)
 def tls_context() -> ssl.SSLContext:
     """HTTPS that also works with python.org Python on macOS, which trusts no certificates until its
     'Install Certificates' step has run (CERTIFICATE_VERIFY_FAILED): use certifi's bundle when it is there."""

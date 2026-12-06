@@ -143,15 +143,22 @@ class UiServer:
         await ws.prepare(request)
         self._clients.add(ws)
         await ws.send_str(self._payload())
-        async for msg in ws:
-            if msg.type != WSMsgType.TEXT:
-                continue
-            try:
-                data = json.loads(msg.data)
-            except ValueError:
-                continue
-            await self._handle(data)
-        self._clients.discard(ws)
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    data = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                try:
+                    await self._handle(data)
+                except Exception:  # noqa: BLE001 - a failing handler must not drop the touchscreen's socket
+                    log.exception("ui message failed")
+        finally:
+            self._clients.discard(ws)
         return ws
 
     async def _handle(self, data: dict) -> None:

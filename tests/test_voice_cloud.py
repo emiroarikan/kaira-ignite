@@ -131,3 +131,9 @@ def test_a_write_that_dies_halfway_is_not_cached(tmp_path, monkeypatch):
     tts = CachedFallbackTTS(Primary(), Local(), cache_dir=tmp_path)
     assert tts.synth("one") == b"LOCAL:one"
     assert not tts.cached("one")  # a half-written wav must not be served as the voice next time
+
+
+def test_tls_context_is_built_once():
+    from voice.cloud import tls_context
+
+    assert tls_context() is tls_context()

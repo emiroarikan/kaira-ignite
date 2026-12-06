@@ -151,10 +151,9 @@ def local_ips() -> list[str]:
     """This machine's usable IPv4 addresses (the one with a route out first)."""
     ips: list[str] = []
     with contextlib.suppress(Exception):
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("10.255.255.255", 1))  # no packet is sent: this only picks the interface
-        ips.append(s.getsockname()[0])
-        s.close()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))  # no packet is sent: this only picks the interface
+            ips.append(s.getsockname()[0])
     with contextlib.suppress(Exception):
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ip = info[4][0]

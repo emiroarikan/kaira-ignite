@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -113,3 +114,36 @@ async def test_find_action_carries_the_target(setup):
         await ws.send_str(json.dumps({"type": "action", "action": "find", "target": "cup"}))
         await ws.close()
     assert actions[0]["action"] == "find" and actions[0]["target"] == "cup"
+
+
+async def test_socket_survives_a_failing_handler_and_odd_json():
+    calls: list[str] = []
+
+    async def on_action(a: dict) -> None:
+        calls.append(a["action"])
+        if a["action"] == "call":
+            raise RuntimeError("hub handler broke")
+
+    server = UiServer(on_action=on_action)
+    client = TestClient(TestServer(server.app))
+    await client.start_server()
+    try:
+        async with client.ws_connect("/ws") as ws:
+            await ws.receive()
+            await ws.send_str("[1, 2]")  # valid JSON, not an object
+            await ws.send_str(json.dumps({"type": "action", "action": "call"}))
+            await ws.send_str(json.dumps({"type": "action", "action": "im_ok"}))
+            await ws.send_str(json.dumps({"type": "ping"}))
+            for _ in range(50):
+                if calls == ["call", "im_ok"]:
+                    break
+                await asyncio.sleep(0.02)
+            assert calls == ["call", "im_ok"]  # the socket stayed open after the error
+            assert not ws.closed
+        for _ in range(50):
+            if not server._clients:
+                break
+            await asyncio.sleep(0.02)
+        assert not server._clients
+    finally:
+        await client.close()
